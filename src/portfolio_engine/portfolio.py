@@ -12,32 +12,41 @@ from portfolio_engine.instruments import Instrument
 
 @dataclass(frozen=True, slots=True)
 class Position:
-    """A non-negative quantity held in one instrument."""
+    """A finite quantity held in one instrument; negative values are short."""
 
     instrument: Instrument
     quantity: float
 
     def __post_init__(self) -> None:
-        if not isfinite(self.quantity) or self.quantity <= 0.0:
-            raise ValueError("quantity must be finite and strictly positive")
+        if not isfinite(self.quantity) or self.quantity == 0.0:
+            raise ValueError("quantity must be finite and non-zero")
 
 
 @dataclass(frozen=True, slots=True)
 class Allocation:
-    """Long-only target instrument and cash weights summing to one."""
+    """Target instrument and cash weights summing to one.
+
+    Long-only weights are the default. Set ``allow_leverage=True`` to model
+    short positions or borrowing explicitly.
+    """
 
     weights: Mapping[Instrument, float]
     cash_weight: float = 0.0
+    allow_leverage: bool = False
 
     def __post_init__(self) -> None:
         copied_weights = dict(self.weights)
         for instrument, weight in copied_weights.items():
             if not isinstance(instrument, Instrument):
                 raise TypeError("allocation weights must use Instrument keys")
-            if not isfinite(weight) or weight < 0.0:
-                raise ValueError("allocation weights must be finite and non-negative")
-        if not isfinite(self.cash_weight) or self.cash_weight < 0.0:
-            raise ValueError("cash_weight must be finite and non-negative")
+            if not isfinite(weight):
+                raise ValueError("allocation weights must be finite")
+            if not self.allow_leverage and weight < 0.0:
+                raise ValueError("long-only allocation weights must be non-negative")
+        if not isfinite(self.cash_weight):
+            raise ValueError("cash_weight must be finite")
+        if not self.allow_leverage and self.cash_weight < 0.0:
+            raise ValueError("long-only cash_weight must be non-negative")
         if not isclose(
             sum(copied_weights.values()) + self.cash_weight,
             1.0,
@@ -50,7 +59,7 @@ class Allocation:
 
 @dataclass(frozen=True, slots=True)
 class Portfolio:
-    """A long-only portfolio valued in a single base currency."""
+    """A single-currency portfolio, including short positions or borrowing."""
 
     positions: tuple[Position, ...] = ()
     cash: float = 0.0
@@ -60,8 +69,8 @@ class Portfolio:
         currency = self.base_currency.strip().upper()
         if len(currency) != 3 or not currency.isalpha():
             raise ValueError("base_currency must be a three-letter code")
-        if not isfinite(self.cash) or self.cash < 0.0:
-            raise ValueError("cash must be finite and non-negative")
+        if not isfinite(self.cash):
+            raise ValueError("cash must be finite")
         symbols = [position.instrument.symbol for position in self.positions]
         if len(symbols) != len(set(symbols)):
             raise ValueError("portfolio positions must have unique symbols")
@@ -94,7 +103,7 @@ class Portfolio:
 def rebalance(
     portfolio: Portfolio, allocation: Allocation, prices: Mapping[str, float]
 ) -> Portfolio:
-    """Apply a zero-cost, same-price rebalance to a long-only allocation.
+    """Apply a zero-cost, same-price rebalance to a target allocation.
 
     This phase intentionally has no orders, execution delay, transaction costs,
     borrowing, or leverage. Those accounting concerns belong to phase 3.
@@ -108,7 +117,7 @@ def rebalance(
     positions = tuple(
         Position(instrument, nav * weight / _price_for(instrument, prices))
         for instrument, weight in allocation.weights.items()
-        if weight > 0.0
+        if weight != 0.0
     )
     return Portfolio(
         positions=positions,
