@@ -1,0 +1,121 @@
+"""Deterministic, next-observation execution backtesting."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from math import isfinite
+from typing import cast
+
+import numpy as np
+import pandas as pd
+
+from portfolio_engine.backtest_types import BacktestResult, ExecutedFill
+from portfolio_engine.execution import ExecutionConfig, apply_financing, execute_orders
+from portfolio_engine.orders import orders_for_target
+from portfolio_engine.portfolio import Allocation, Portfolio
+
+
+def run_backtest(
+    prices: pd.DataFrame,
+    signals: Mapping[pd.Timestamp, Allocation],
+    initial_cash: float,
+    execution_config: ExecutionConfig | None = None,
+) -> BacktestResult:
+    """Run a portfolio backtest with every signal executed at the next price.
+
+    A signal dated ``t`` is observed only after the price at ``t`` is known and
+    is executed using the next supplied price row. Signals on the final price
+    date are rejected because no valid execution observation exists.
+    """
+    price_values = _validate_prices(prices)
+    price_index = cast(pd.DatetimeIndex, prices.index)
+    if not isfinite(initial_cash) or initial_cash <= 0.0:
+        raise ValueError("initial_cash must be finite and strictly positive")
+    _validate_signals(signals, price_index)
+    config = execution_config or ExecutionConfig()
+
+    portfolio = Portfolio(cash=initial_cash)
+    nav_values: list[float] = []
+    holding_rows: list[dict[str, float]] = []
+    executed_fills: list[ExecutedFill] = []
+    symbols = list(prices.columns)
+    for row_number, timestamp in enumerate(prices.index):
+        current_prices = _prices_at(symbols, price_values, row_number)
+        if row_number > 0:
+            previous_prices = _prices_at(symbols, price_values, row_number - 1)
+            portfolio = apply_financing(portfolio, previous_prices, config)
+            signal = signals.get(prices.index[row_number - 1])
+            if signal is not None:
+                orders = orders_for_target(portfolio, signal, current_prices)
+                portfolio, fills = execute_orders(
+                    portfolio, orders, current_prices, config
+                )
+                executed_fills.extend(ExecutedFill(timestamp, fill) for fill in fills)
+
+        nav_values.append(portfolio.value(current_prices))
+        quantities = {
+            position.instrument.symbol: position.quantity
+            for position in portfolio.positions
+        }
+        holding_rows.append(
+            {symbol: quantities.get(symbol, 0.0) for symbol in symbols}
+            | {"CASH": portfolio.cash}
+        )
+
+    return BacktestResult(
+        nav=pd.Series(nav_values, index=prices.index, name="NAV", dtype=float),
+        holdings=pd.DataFrame(holding_rows, index=prices.index, dtype=float),
+        fills=tuple(executed_fills),
+        execution_config=config,
+    )
+
+
+def _validate_prices(prices: pd.DataFrame) -> np.ndarray:
+    if not isinstance(prices, pd.DataFrame):
+        raise TypeError("prices must be a pandas DataFrame")
+    if not isinstance(prices.index, pd.DatetimeIndex):
+        raise TypeError("prices must have a DatetimeIndex")
+    if prices.index.empty or not len(prices.columns):
+        raise ValueError("prices must have at least one timestamp and symbol")
+    if (
+        prices.index.hasnans
+        or prices.index.has_duplicates
+        or not prices.index.is_monotonic_increasing
+    ):
+        raise ValueError(
+            "prices index must be strictly increasing, unique, and non-missing"
+        )
+    if prices.columns.has_duplicates or not all(
+        isinstance(symbol, str) and symbol for symbol in prices.columns
+    ):
+        raise ValueError("prices columns must be unique non-empty symbols")
+    try:
+        values = prices.to_numpy(dtype=float)
+    except (TypeError, ValueError) as error:
+        raise ValueError("prices must be numeric") from error
+    if not np.isfinite(values).all() or (values <= 0.0).any():
+        raise ValueError("prices must be finite and strictly positive")
+    return values
+
+
+def _validate_signals(
+    signals: Mapping[pd.Timestamp, Allocation], price_index: pd.DatetimeIndex
+) -> None:
+    for timestamp, allocation in signals.items():
+        if not isinstance(timestamp, pd.Timestamp):
+            raise TypeError("signal timestamps must be pandas Timestamps")
+        if not isinstance(allocation, Allocation):
+            raise TypeError("signals must contain Allocation values")
+        if timestamp not in price_index:
+            raise ValueError("signal timestamps must be in the price index")
+        if timestamp == price_index[-1]:
+            raise ValueError("signals on the final price date cannot be executed")
+
+
+def _prices_at(
+    symbols: list[str], values: np.ndarray, row_number: int
+) -> dict[str, float]:
+    return {
+        symbol: float(values[row_number, column])
+        for column, symbol in enumerate(symbols)
+    }
