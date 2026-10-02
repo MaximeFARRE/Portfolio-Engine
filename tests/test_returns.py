@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from typing import cast
 
 import pandas as pd
@@ -10,10 +11,16 @@ import pytest
 
 from portfolio_engine.returns import (
     annualized_arithmetic_return,
+    annualized_volatility,
     cagr,
+    calmar_ratio,
     cumulative_returns,
+    drawdown_series,
     log_returns,
+    maximum_drawdown,
+    sharpe_ratio,
     simple_returns,
+    sortino_ratio,
 )
 
 
@@ -305,3 +312,108 @@ def test_arithmetic_annualized_return_rejects_invalid_loss() -> None:
 
     with pytest.raises(ValueError, match="less than -100%"):
         annualized_arithmetic_return(returns)
+
+
+def test_annualized_volatility_matches_manual_sample_reference() -> None:
+    returns = _prices([0.01, 0.03, 0.02])
+
+    # Sample variance: ((-.01)^2 + .01^2 + 0^2) / (3 - 1) = 0.0001.
+    assert annualized_volatility(returns, periods_per_year=4.0) == pytest.approx(0.02)
+
+
+def test_annualized_volatility_requires_two_complete_returns() -> None:
+    with pytest.raises(ValueError, match="at least two"):
+        annualized_volatility(_prices([0.01]))
+    with pytest.raises(ValueError, match="missing"):
+        annualized_volatility(_prices([0.01, math.nan]))
+
+
+def test_drawdowns_match_manual_compounded_wealth_reference() -> None:
+    returns = _prices([0.1, -0.2, 0.125])
+
+    # Wealth is 1.10, 0.88, 0.99; its running peak remains 1.10.
+    _assert_values(drawdown_series(returns), [0.0, -0.2, -0.1])
+    assert maximum_drawdown(returns) == pytest.approx(-0.2)
+
+
+def test_drawdown_allows_a_complete_loss() -> None:
+    returns = _prices([0.1, -1.0, 0.1])
+
+    _assert_values(drawdown_series(returns), [0.0, -1.0, -1.0])
+    assert maximum_drawdown(returns) == pytest.approx(-1.0)
+
+
+def test_sharpe_ratio_matches_manual_zero_risk_free_reference() -> None:
+    returns = _prices([0.01, 0.03, 0.02])
+
+    # Mean = 2%, sample volatility = 1%, and sqrt(4) annualization gives 4.
+    assert sharpe_ratio(returns, periods_per_year=4.0) == pytest.approx(4.0)
+
+
+def test_sharpe_converts_effective_annual_risk_free_rate_to_periodic_rate() -> None:
+    periodic_risk_free_rate = math.sqrt(1.21) - 1.0
+    returns = _prices([periodic_risk_free_rate + 0.01, periodic_risk_free_rate + 0.03])
+
+    assert sharpe_ratio(
+        returns, periods_per_year=2.0, annual_risk_free_rate=0.21
+    ) == pytest.approx(2.0)
+
+
+def test_sortino_ratio_matches_all_period_downside_deviation_reference() -> None:
+    returns = _prices([0.01, -0.01, 0.03])
+
+    # Mean = 1%; downside deviation = sqrt((0^2 + -1%^2 + 0^2) / 3).
+    expected = 0.01 / math.sqrt(0.0001 / 3.0) * math.sqrt(4.0)
+    assert sortino_ratio(returns, periods_per_year=4.0) == pytest.approx(expected)
+
+
+def test_calmar_ratio_uses_geometric_annualized_return() -> None:
+    returns = _prices([0.1, -0.2, 0.125])
+
+    # Total compounded return is -1%; maximum drawdown is -20%.
+    assert calmar_ratio(returns, periods_per_year=3.0) == pytest.approx(-0.05)
+
+
+@pytest.mark.parametrize(
+    ("function", "message"),
+    [
+        (lambda returns: sharpe_ratio(returns), "zero volatility"),
+        (lambda returns: sortino_ratio(returns), "zero downside"),
+        (lambda returns: calmar_ratio(returns), "maximum drawdown"),
+    ],
+)
+def test_undefined_risk_adjusted_ratios_raise_value_error(
+    function: Callable[[pd.Series[float]], float], message: str
+) -> None:
+    returns = _prices([0.01, 0.01, 0.01])
+
+    with pytest.raises(ValueError, match=message):
+        function(returns)
+
+
+@pytest.mark.parametrize(
+    "function",
+    [
+        annualized_volatility,
+        drawdown_series,
+        maximum_drawdown,
+        sharpe_ratio,
+        sortino_ratio,
+        calmar_ratio,
+    ],
+)
+def test_risk_analytics_reject_empty_missing_and_impossible_returns(
+    function: Callable[[pd.Series[float]], float | pd.Series[float]],
+) -> None:
+    empty = cast(
+        "pd.Series[float]", pd.Series([], index=pd.DatetimeIndex([]), dtype=float)
+    )
+    missing = _prices([0.01, math.nan])
+    impossible = _prices([-1.01, 0.01])
+
+    with pytest.raises(ValueError):
+        function(empty)
+    with pytest.raises(ValueError):
+        function(missing)
+    with pytest.raises(ValueError):
+        function(impossible)
