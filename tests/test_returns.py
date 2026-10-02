@@ -35,6 +35,25 @@ def test_constant_prices_have_zero_returns() -> None:
     _assert_values(cumulative_returns(simple_returns(prices)), [math.nan, 0.0, 0.0])
 
 
+def test_integer_prices_are_supported() -> None:
+    prices = pd.Series(
+        [100, 110],
+        index=pd.date_range("2024-01-02", periods=2, freq="B"),
+    )
+
+    _assert_values(simple_returns(prices), [math.nan, 0.1])
+
+
+def test_empty_datetime_series_remains_empty() -> None:
+    empty = cast(
+        "pd.Series[float]", pd.Series([], index=pd.DatetimeIndex([]), dtype=float)
+    )
+
+    assert simple_returns(empty).empty
+    assert log_returns(empty).empty
+    assert cumulative_returns(empty).empty
+
+
 def test_known_prices_match_independent_manual_reference() -> None:
     prices = _prices([100.0, 110.0, 99.0, 108.9])
 
@@ -124,3 +143,32 @@ def test_non_datetime_index_is_rejected() -> None:
 
     with pytest.raises(TypeError, match="DatetimeIndex"):
         simple_returns(prices)
+
+
+@pytest.mark.parametrize(
+    "index",
+    [
+        pd.to_datetime(["2024-01-02", "2024-01-02"]),
+        pd.to_datetime(["2024-01-03", "2024-01-02"]),
+        pd.DatetimeIndex([pd.Timestamp("2024-01-02"), pd.NaT]),
+    ],
+)
+def test_invalid_datetime_indexes_are_rejected(index: pd.DatetimeIndex) -> None:
+    prices = pd.Series([100.0, 110.0], index=index)
+
+    with pytest.raises(ValueError):
+        simple_returns(prices)
+
+
+def test_log_returns_reject_invalid_prices() -> None:
+    prices = _prices([100.0, 0.0])
+
+    with pytest.raises(ValueError, match="strictly positive"):
+        log_returns(prices)
+
+
+def test_cumulative_returns_reject_infinite_input() -> None:
+    returns = _prices([0.0, math.inf])
+
+    with pytest.raises(ValueError, match="infinite"):
+        cumulative_returns(returns)
