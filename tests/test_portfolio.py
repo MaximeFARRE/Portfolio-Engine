@@ -47,8 +47,8 @@ def test_rebalance_can_liquidate_to_cash() -> None:
     assert rebalanced.cash == pytest.approx(250.0)
 
 
-@pytest.mark.parametrize("quantity", [0.0, -1.0, math.inf, math.nan])
-def test_position_rejects_non_positive_or_non_finite_quantity(quantity: float) -> None:
+@pytest.mark.parametrize("quantity", [0.0, math.inf, math.nan])
+def test_position_rejects_zero_or_non_finite_quantity(quantity: float) -> None:
     with pytest.raises(ValueError, match="quantity"):
         Position(SPY, quantity)
 
@@ -69,6 +69,14 @@ def test_allocation_rejects_invalid_weights(
 
     with pytest.raises(ValueError):
         Allocation(weights, cash_weight)
+
+
+def test_leveraged_allocation_and_short_position_are_explicitly_allowed() -> None:
+    allocation = Allocation({SPY: 1.5, AGG: -0.5}, allow_leverage=True)
+    portfolio = Portfolio(positions=(Position(SPY, -1.0),), cash=-10.0)
+
+    assert allocation.weights[SPY] == pytest.approx(1.5)
+    assert portfolio.value({"SPY": 100.0}) == pytest.approx(-110.0)
 
 
 def test_portfolio_rejects_duplicate_symbols_and_foreign_currency() -> None:
