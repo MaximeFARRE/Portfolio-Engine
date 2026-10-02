@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from typing import cast
 
 import pandas as pd
 import pytest
@@ -99,6 +100,23 @@ def test_invalid_prices_are_rejected(invalid_price: float) -> None:
 
     with pytest.raises(ValueError):
         simple_returns(prices)
+
+
+def test_boolean_prices_are_rejected() -> None:
+    prices = pd.Series(
+        [True, False],
+        index=pd.date_range("2024-01-02", periods=2, freq="B"),
+    )
+
+    with pytest.raises(TypeError, match="numeric dtype"):
+        simple_returns(cast("pd.Series[float]", prices))
+
+
+def test_return_below_negative_one_hundred_percent_is_rejected() -> None:
+    returns = _prices([0.0, -1.01])
+
+    with pytest.raises(ValueError, match="less than -100%"):
+        cumulative_returns(returns)
 
 
 def test_non_datetime_index_is_rejected() -> None:

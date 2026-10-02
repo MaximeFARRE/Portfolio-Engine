@@ -76,9 +76,12 @@ def cumulative_returns(returns: pd.Series[float]) -> pd.Series[float]:
     Raises:
         TypeError: If the input is not a numeric Series with a DatetimeIndex.
         ValueError: If timestamps are not strictly increasing and unique, or
-            an observed return is non-finite.
+            an observed return is non-finite or less than -100%.
     """
     _validate_timestamped_numeric_series(returns, "returns")
+    observed_returns = returns.dropna().to_numpy(dtype=float)
+    if (observed_returns < -1.0).any():
+        raise ValueError("returns must not be less than -100%")
 
     cumulative = (1.0 + returns).cumprod(skipna=True) - 1.0
     missing_positions = np.flatnonzero(returns.isna().to_numpy())
@@ -98,7 +101,9 @@ def _validate_timestamped_numeric_series(series: pd.Series[float], name: str) ->
         raise TypeError(f"{name} must be a pandas Series")
     if not isinstance(series.index, pd.DatetimeIndex):
         raise TypeError(f"{name} must have a DatetimeIndex")
-    if not pd.api.types.is_numeric_dtype(series.dtype):
+    if pd.api.types.is_bool_dtype(series.dtype) or not pd.api.types.is_numeric_dtype(
+        series.dtype
+    ):
         raise TypeError(f"{name} must have a numeric dtype")
     if series.index.has_duplicates or not series.index.is_monotonic_increasing:
         raise ValueError(f"{name} index must be strictly increasing and unique")
