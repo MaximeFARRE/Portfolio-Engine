@@ -1,0 +1,40 @@
+[build-system]
+requires = ["hatchling>=1.27.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "portfolio-engine"
+version = "0.1.0"
+description = "A reproducible foundation for quantitative portfolio research."
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "MIT" }
+authors = [{ name = "Portfolio Engine Contributors" }]
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "mypy>=1.15.0,<2.0.0",
+    "pytest>=8.3.0,<9.0.0",
+    "ruff>=0.9.0,<1.0.0",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/portfolio_engine"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["-ra"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 88
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["src", "tests"]
+warn_unused_configs = true
