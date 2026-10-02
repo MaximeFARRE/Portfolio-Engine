@@ -27,6 +27,19 @@ from portfolio_engine.returns import (
     sortino_ratio,
 )
 from portfolio_engine.valuation import portfolio_nav_series
+from portfolio_engine.validation_analysis import (
+    compare_to_benchmark,
+    parameter_sensitivity,
+    robustness_report,
+)
+from portfolio_engine.validation_splits import (
+    TimeSplit,
+    rolling_oos_splits,
+    train_test_split,
+    walk_forward_splits,
+)
+from portfolio_engine.validation_types import BenchmarkComparison, RobustnessReport
+from portfolio_engine.walk_forward import WalkForwardResult, walk_forward_evaluate
 
 __all__ = [
     "annualized_arithmetic_return",
@@ -34,9 +47,11 @@ __all__ = [
     "Allocation",
     "apply_financing",
     "BacktestResult",
+    "BenchmarkComparison",
     "calmar_ratio",
     "cagr",
     "configure_logging",
+    "compare_to_benchmark",
     "cumulative_returns",
     "drawdown_series",
     "ExecutedFill",
@@ -52,9 +67,18 @@ __all__ = [
     "Portfolio",
     "Position",
     "portfolio_nav_series",
+    "parameter_sensitivity",
     "rebalance",
+    "rolling_oos_splits",
+    "robustness_report",
+    "RobustnessReport",
     "run_backtest",
     "sharpe_ratio",
     "simple_returns",
     "sortino_ratio",
+    "TimeSplit",
+    "train_test_split",
+    "walk_forward_evaluate",
+    "WalkForwardResult",
+    "walk_forward_splits",
 ]
