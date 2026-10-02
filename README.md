@@ -44,3 +44,13 @@ They do not adjust raw prices or infer distributions, splits, or total returns.
 For investment performance, callers must provide an explicitly documented
 adjusted-price or total-return series; data-source and adjustment methodology
 belong to the future data layer.
+
+## SPY demonstration
+
+```bash
+uv run python examples/spy_summary.py
+```
+
+The demonstration downloads Yahoo Finance daily adjusted prices for SPY and
+prints the currently implemented return metrics. Yahoo's requested end date is
+exclusive; the data remains subject to Yahoo's adjustment methodology.
