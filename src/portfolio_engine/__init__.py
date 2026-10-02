@@ -1,6 +1,7 @@
 """Portfolio Research Engine package."""
 
 from portfolio_engine.data import load_yahoo_adjusted_close
+from portfolio_engine.instruments import Instrument
 from portfolio_engine.logging import configure_logging
 from portfolio_engine.returns import (
     annualized_arithmetic_return,
@@ -24,6 +25,7 @@ __all__ = [
     "configure_logging",
     "cumulative_returns",
     "drawdown_series",
+    "Instrument",
     "load_yahoo_adjusted_close",
     "log_returns",
     "maximum_drawdown",
