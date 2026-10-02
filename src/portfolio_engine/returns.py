@@ -214,6 +214,104 @@ def annualized_arithmetic_return(
     return float(returns.mean()) * periods_per_year
 
 
+def annualized_volatility(
+    returns: pd.Series[float], periods_per_year: float = 252.0
+) -> float:
+    """Calculate sample volatility annualized from periodic simple returns.
+
+    The calculation is ``std(returns, ddof=1) * sqrt(periods_per_year)``.
+    It therefore requires at least two complete return observations.
+    """
+    _validate_complete_simple_returns(returns)
+    _validate_positive_finite(periods_per_year, "periods_per_year")
+    if len(returns) < 2:
+        raise ValueError("returns must contain at least two observations")
+
+    return float(returns.std(ddof=1)) * float(np.sqrt(periods_per_year))
+
+
+def drawdown_series(returns: pd.Series[float]) -> pd.Series[float]:
+    """Calculate drawdowns from periodic simple returns.
+
+    The first observation is treated as the first investable return. Drawdown
+    at time ``t`` is current compounded wealth divided by its prior peak,
+    minus one. A drawdown is consequently always in ``[-1, 0]``.
+    """
+    _validate_complete_simple_returns(returns)
+
+    wealth = (1.0 + returns).cumprod()
+    return wealth / wealth.cummax() - 1.0
+
+
+def maximum_drawdown(returns: pd.Series[float]) -> float:
+    """Return the most negative drawdown of periodic simple returns."""
+    return float(drawdown_series(returns).min())
+
+
+def sharpe_ratio(
+    returns: pd.Series[float],
+    periods_per_year: float = 252.0,
+    annual_risk_free_rate: float = 0.0,
+) -> float:
+    """Calculate the annualized Sharpe ratio using sample volatility.
+
+    ``annual_risk_free_rate`` is a scalar effective annual simple rate. It is
+    converted to a per-period rate by geometric compounding before excess
+    returns are calculated. A zero volatility excess-return series has no
+    defined Sharpe ratio and raises ``ValueError``.
+    """
+    excess_returns = _excess_returns(returns, periods_per_year, annual_risk_free_rate)
+    volatility = float(excess_returns.std(ddof=1))
+    if volatility == 0.0:
+        raise ValueError("Sharpe ratio is undefined for zero volatility")
+
+    return float(excess_returns.mean()) / volatility * float(np.sqrt(periods_per_year))
+
+
+def sortino_ratio(
+    returns: pd.Series[float],
+    periods_per_year: float = 252.0,
+    annual_risk_free_rate: float = 0.0,
+) -> float:
+    """Calculate annualized Sortino ratio with all-period downside deviation.
+
+    Downside deviation is ``sqrt(mean(min(excess_return, 0)^2))`` over every
+    supplied period. The target is the scalar risk-free rate converted to a
+    periodic effective rate. The ratio is undefined when there is no downside
+    deviation.
+    """
+    excess_returns = _excess_returns(returns, periods_per_year, annual_risk_free_rate)
+    downside_deviation = float(
+        np.sqrt(np.mean(np.minimum(excess_returns.to_numpy(dtype=float), 0.0) ** 2))
+    )
+    if downside_deviation == 0.0:
+        raise ValueError("Sortino ratio is undefined for zero downside deviation")
+
+    return (
+        float(excess_returns.mean())
+        / downside_deviation
+        * float(np.sqrt(periods_per_year))
+    )
+
+
+def calmar_ratio(returns: pd.Series[float], periods_per_year: float = 252.0) -> float:
+    """Calculate annualized geometric return divided by absolute max drawdown.
+
+    The annualized return assumes the supplied returns are evenly spaced at
+    ``periods_per_year``. Calmar is undefined for a series with no drawdown.
+    """
+    _validate_complete_simple_returns(returns)
+    _validate_positive_finite(periods_per_year, "periods_per_year")
+
+    max_drawdown = maximum_drawdown(returns)
+    if max_drawdown == 0.0:
+        raise ValueError("Calmar ratio is undefined when maximum drawdown is zero")
+
+    compounded_return = float(np.prod(1.0 + returns.to_numpy(dtype=float)))
+    annualized_return = compounded_return ** (periods_per_year / len(returns)) - 1.0
+    return float(annualized_return / abs(max_drawdown))
+
+
 def _validate_timestamped_numeric_series(
     series: pd.Series[float] | pd.Series[int], name: str
 ) -> None:
@@ -239,6 +337,39 @@ def _validate_prices(prices: pd.Series[float] | pd.Series[int]) -> None:
     observed_prices = prices.dropna().to_numpy(dtype=float)
     if (observed_prices <= 0.0).any():
         raise ValueError("prices must be strictly positive")
+
+
+def _validate_complete_simple_returns(returns: pd.Series[float]) -> None:
+    _validate_timestamped_numeric_series(returns, "returns")
+    if returns.empty:
+        raise ValueError("returns must not be empty")
+    if returns.isna().any():
+        raise ValueError("returns must not contain missing values")
+    if (returns.to_numpy(dtype=float) < -1.0).any():
+        raise ValueError("returns must not be less than -100%")
+
+
+def _excess_returns(
+    returns: pd.Series[float],
+    periods_per_year: float,
+    annual_risk_free_rate: float,
+) -> pd.Series[float]:
+    _validate_complete_simple_returns(returns)
+    _validate_positive_finite(periods_per_year, "periods_per_year")
+    if not np.isfinite(annual_risk_free_rate) or annual_risk_free_rate <= -1.0:
+        raise ValueError("annual_risk_free_rate must be finite and greater than -100%")
+    if len(returns) < 2:
+        raise ValueError("returns must contain at least two observations")
+
+    periodic_risk_free_rate = (1.0 + annual_risk_free_rate) ** (
+        1.0 / periods_per_year
+    ) - 1.0
+    return pd.Series(
+        returns.to_numpy(dtype=float) - periodic_risk_free_rate,
+        index=returns.index,
+        name=returns.name,
+        dtype=float,
+    )
 
 
 def _validate_positive_finite(value: float, name: str) -> None:

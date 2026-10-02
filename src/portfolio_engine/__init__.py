@@ -4,18 +4,30 @@ from portfolio_engine.data import load_yahoo_adjusted_close
 from portfolio_engine.logging import configure_logging
 from portfolio_engine.returns import (
     annualized_arithmetic_return,
+    annualized_volatility,
     cagr,
+    calmar_ratio,
     cumulative_returns,
+    drawdown_series,
     log_returns,
+    maximum_drawdown,
+    sharpe_ratio,
     simple_returns,
+    sortino_ratio,
 )
 
 __all__ = [
     "annualized_arithmetic_return",
+    "annualized_volatility",
+    "calmar_ratio",
     "cagr",
     "configure_logging",
     "cumulative_returns",
+    "drawdown_series",
     "load_yahoo_adjusted_close",
     "log_returns",
+    "maximum_drawdown",
+    "sharpe_ratio",
     "simple_returns",
+    "sortino_ratio",
 ]
