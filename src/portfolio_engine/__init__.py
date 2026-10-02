@@ -17,6 +17,7 @@ from portfolio_engine.returns import (
     simple_returns,
     sortino_ratio,
 )
+from portfolio_engine.valuation import portfolio_nav_series
 
 __all__ = [
     "annualized_arithmetic_return",
@@ -33,6 +34,7 @@ __all__ = [
     "maximum_drawdown",
     "Portfolio",
     "Position",
+    "portfolio_nav_series",
     "rebalance",
     "sharpe_ratio",
     "simple_returns",
