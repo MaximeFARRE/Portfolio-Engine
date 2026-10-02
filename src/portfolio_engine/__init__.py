@@ -3,6 +3,7 @@
 from portfolio_engine.data import load_yahoo_adjusted_close
 from portfolio_engine.instruments import Instrument
 from portfolio_engine.logging import configure_logging
+from portfolio_engine.portfolio import Allocation, Portfolio, Position, rebalance
 from portfolio_engine.returns import (
     annualized_arithmetic_return,
     annualized_volatility,
@@ -20,6 +21,7 @@ from portfolio_engine.returns import (
 __all__ = [
     "annualized_arithmetic_return",
     "annualized_volatility",
+    "Allocation",
     "calmar_ratio",
     "cagr",
     "configure_logging",
@@ -29,6 +31,9 @@ __all__ = [
     "load_yahoo_adjusted_close",
     "log_returns",
     "maximum_drawdown",
+    "Portfolio",
+    "Position",
+    "rebalance",
     "sharpe_ratio",
     "simple_returns",
     "sortino_ratio",
