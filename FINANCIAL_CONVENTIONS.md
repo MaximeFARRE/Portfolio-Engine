@@ -90,3 +90,19 @@ annual borrowing rates, converted geometrically to the backtest frequency.
 Positive cash earns no interest in this initial execution model. Market impact,
 volume constraints, partial fills, taxes and corporate-action processing are
 not modeled.
+
+## Validation
+
+Train/test, walk-forward, and rolling out-of-sample folds are chronological:
+every test period begins strictly after its associated training period. A model
+is refitted independently for each fold, and returned OOS observations must
+match that fold's test dates exactly. Overlapping OOS test windows cannot be
+combined because that would double-count observations.
+
+Parameter sensitivity evaluates every supplied finite parameter combination in
+deterministic order. Robustness reports describe the supplied metric
+distribution; they do not claim that a historical maximum is meaningful.
+
+Strategy and benchmark simple returns must have identical, complete calendars.
+Relative return compares terminal compounded wealth and is undefined when the
+benchmark terminal wealth is zero.
