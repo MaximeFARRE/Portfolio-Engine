@@ -3,7 +3,8 @@
 A reproducible, testable foundation for quantitative portfolio research.
 
 The project is in Phase 1. It currently provides canonical simple,
-logarithmic, and cumulative return calculations. It does not yet include
+logarithmic, cumulative, CAGR, and arithmetic annualized return calculations.
+It does not yet include
 portfolio models, strategies, execution, or backtesting.
 
 ## Requirements
