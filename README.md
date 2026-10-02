@@ -35,3 +35,11 @@ tests/                 Automated tests
 
 Future domain modules will be introduced only when their corresponding roadmap
 phase begins.
+
+## Return data convention
+
+Return functions calculate the return of the exact series supplied to them.
+They do not adjust raw prices or infer distributions, splits, or total returns.
+For investment performance, callers must provide an explicitly documented
+adjusted-price or total-return series; data-source and adjustment methodology
+belong to the future data layer.
