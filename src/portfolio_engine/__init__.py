@@ -26,7 +26,6 @@ from portfolio_engine.returns import (
     simple_returns,
     sortino_ratio,
 )
-from portfolio_engine.valuation import portfolio_nav_series
 from portfolio_engine.validation_analysis import (
     compare_to_benchmark,
     parameter_sensitivity,
@@ -39,6 +38,7 @@ from portfolio_engine.validation_splits import (
     walk_forward_splits,
 )
 from portfolio_engine.validation_types import BenchmarkComparison, RobustnessReport
+from portfolio_engine.valuation import portfolio_nav_series
 from portfolio_engine.walk_forward import WalkForwardResult, walk_forward_evaluate
 
 __all__ = [
