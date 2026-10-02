@@ -64,3 +64,13 @@ No forward filling of market returns or prices unless explicitly requested and j
 ## Currency
 
 Asset currency, quotation currency and economic currency exposure are distinct concepts.
+
+## Phase 2 Portfolio Core
+
+Portfolio valuation uses the supplied price at each timestamp and a single
+explicit base currency. No FX conversion is inferred. Portfolio positions,
+cash, and allocation weights are long-only in this phase; borrowing and
+leverage are deferred to the execution and financing model in phase 3.
+
+Phase 2 rebalances are idealized, instantaneous, and zero-cost at supplied
+prices. This convention must not be used as a backtest execution assumption.

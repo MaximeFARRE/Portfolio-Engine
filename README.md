@@ -2,11 +2,11 @@
 
 A reproducible, testable foundation for quantitative portfolio research.
 
-The project is in Phase 1. It provides canonical simple, logarithmic,
+The project is in Phase 2. It provides canonical simple, logarithmic,
 cumulative, CAGR, arithmetic annualized return, volatility, drawdown, and
-risk-adjusted return calculations.
-It does not yet include
-portfolio models, strategies, execution, or backtesting.
+risk-adjusted return calculations, plus a long-only single-currency portfolio
+core with positions, target weights, cash, valuation, rebalancing, and NAV.
+It does not yet include strategies, execution, or backtesting.
 
 ## Requirements
 
@@ -66,3 +66,15 @@ exclusive; the data remains subject to Yahoo's adjustment methodology.
   as its target.
 - Calmar is geometric annualized return divided by absolute maximum drawdown.
   It is undefined when there has been no drawdown.
+
+## Portfolio-core conventions
+
+- Instruments and portfolios use a single explicit base currency; no FX rate is
+  inferred or applied.
+- Phase 2 portfolios are long-only, with non-negative cash and weights that
+  sum to 100% including cash.
+- Rebalancing is instantaneous at the supplied prices, with zero transaction
+  costs. Orders, execution timing, costs, financing, borrowing and leverage
+  are deliberately deferred to Phase 3.
+- NAV valuation requires positive, finite, timestamped prices and never
+  forward-fills missing data.
