@@ -65,12 +65,28 @@ No forward filling of market returns or prices unless explicitly requested and j
 
 Asset currency, quotation currency and economic currency exposure are distinct concepts.
 
-## Phase 2 Portfolio Core
+## Portfolio Core
 
 Portfolio valuation uses the supplied price at each timestamp and a single
 explicit base currency. No FX conversion is inferred. Portfolio positions,
 cash, and allocation weights are long-only in this phase; borrowing and
 leverage are deferred to the execution and financing model in phase 3.
 
-Phase 2 rebalances are idealized, instantaneous, and zero-cost at supplied
-prices. This convention must not be used as a backtest execution assumption.
+The direct `rebalance` helper is idealized, instantaneous, and zero-cost at
+supplied prices. This convention must not be used as a backtest execution
+assumption.
+
+## Backtesting Execution
+
+A target allocation signalled from the closing price at t is executed only at
+the next supplied price observation. A signal on the final available price
+date is invalid because no non-look-ahead execution price exists.
+
+Transaction costs are proportional to executed absolute notional. Slippage is
+adverse: buy executions occur above the marked price and sell executions below
+it. Negative cash and short market value accrue separate configurable effective
+annual borrowing rates, converted geometrically to the backtest frequency.
+
+Positive cash earns no interest in this initial execution model. Market impact,
+volume constraints, partial fills, taxes and corporate-action processing are
+not modeled.

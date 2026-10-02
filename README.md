@@ -2,11 +2,13 @@
 
 A reproducible, testable foundation for quantitative portfolio research.
 
-The project is in Phase 2. It provides canonical simple, logarithmic,
+The project is in Phase 3. It provides canonical simple, logarithmic,
 cumulative, CAGR, arithmetic annualized return, volatility, drawdown, and
 risk-adjusted return calculations, plus a long-only single-currency portfolio
 core with positions, target weights, cash, valuation, rebalancing, and NAV.
-It does not yet include strategies, execution, or backtesting.
+It also provides a deterministic backtesting engine with next-observation
+execution, proportional costs, slippage, financing and explicit leverage.
+Strategies are not yet included.
 
 ## Requirements
 
@@ -78,3 +80,14 @@ exclusive; the data remains subject to Yahoo's adjustment methodology.
   are deliberately deferred to Phase 3.
 - NAV valuation requires positive, finite, timestamped prices and never
   forward-fills missing data.
+
+## Backtest conventions
+
+- A target allocation signalled using prices at `t` is executed at the next
+  supplied price observation, never at `t`.
+- Transaction costs apply to absolute executed notional. Buys receive adverse
+  upward slippage and sells adverse downward slippage.
+- Cash borrowing and short borrowing are charged at configurable effective
+  annual rates, converted geometrically to the supplied period frequency.
+- The engine records fills, holdings and NAV deterministically. It has no
+  implicit forward filling, price inference, or cost-free same-bar execution.
