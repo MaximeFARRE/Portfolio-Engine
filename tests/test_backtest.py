@@ -1,0 +1,91 @@
+"""Reference tests for next-observation backtest execution."""
+
+from __future__ import annotations
+
+import pandas as pd
+import pytest
+
+from portfolio_engine.backtest import run_backtest
+from portfolio_engine.execution import ExecutionConfig
+from portfolio_engine.instruments import Instrument
+from portfolio_engine.portfolio import Allocation
+
+
+def _prices(values: list[float]) -> pd.DataFrame:
+    return pd.DataFrame(
+        {"SPY": values},
+        index=pd.date_range("2024-01-02", periods=len(values), freq="B"),
+    )
+
+
+def test_signal_executes_at_next_observation_without_look_ahead() -> None:
+    prices = _prices([100.0, 110.0, 121.0])
+    result = run_backtest(
+        prices,
+        {prices.index[0]: Allocation({Instrument("SPY"): 1.0})},
+        initial_cash=1_000.0,
+    )
+
+    assert result.nav.tolist() == pytest.approx([1_000.0, 1_000.0, 1_100.0])
+    assert result.holdings["SPY"].tolist() == pytest.approx(
+        [0.0, 1_000.0 / 110.0, 1_000.0 / 110.0]
+    )
+    assert result.fills[0].timestamp == prices.index[1]
+
+
+def test_transaction_cost_reduces_nav_on_execution_date() -> None:
+    prices = _prices([100.0, 100.0])
+    result = run_backtest(
+        prices,
+        {prices.index[0]: Allocation({Instrument("SPY"): 1.0})},
+        initial_cash=1_000.0,
+        execution_config=ExecutionConfig(transaction_cost_rate=0.01),
+    )
+
+    assert result.nav.tolist() == pytest.approx([1_000.0, 990.0])
+    assert result.holdings["CASH"].iloc[-1] == pytest.approx(-10.0)
+
+
+def test_financing_is_charged_before_the_next_execution_opportunity() -> None:
+    prices = _prices([100.0, 100.0, 100.0])
+    result = run_backtest(
+        prices,
+        {
+            prices.index[0]: Allocation(
+                {Instrument("SPY"): 2.0}, cash_weight=-1.0, allow_leverage=True
+            )
+        },
+        initial_cash=1_000.0,
+        execution_config=ExecutionConfig(
+            annual_cash_borrow_rate=0.25, periods_per_year=1.0
+        ),
+    )
+
+    assert result.nav.tolist() == pytest.approx([1_000.0, 1_000.0, 750.0])
+
+
+def test_final_date_signal_is_rejected_to_prevent_look_ahead() -> None:
+    prices = _prices([100.0, 101.0])
+
+    with pytest.raises(ValueError, match="final"):
+        run_backtest(
+            prices,
+            {prices.index[-1]: Allocation({Instrument("SPY"): 1.0})},
+            initial_cash=1_000.0,
+        )
+
+
+def test_backtest_rejects_missing_prices_and_non_trading_signal_dates() -> None:
+    prices = _prices([100.0, 101.0])
+    prices.loc[prices.index[1], "SPY"] = float("nan")
+
+    with pytest.raises(ValueError, match="finite"):
+        run_backtest(prices, {}, initial_cash=1_000.0)
+
+    valid_prices = _prices([100.0, 101.0])
+    with pytest.raises(ValueError, match="price index"):
+        run_backtest(
+            valid_prices,
+            {pd.Timestamp("2024-01-06"): Allocation({Instrument("SPY"): 1.0})},
+            initial_cash=1_000.0,
+        )
