@@ -122,6 +122,98 @@ def cumulative_returns(returns: pd.Series[float]) -> pd.Series[float]:
     return cumulative
 
 
+@overload
+def cagr(wealth: pd.Series[float], days_per_year: float = 365.0) -> float: ...
+
+
+@overload
+def cagr(wealth: pd.Series[int], days_per_year: float = 365.0) -> float: ...
+
+
+def cagr(
+    wealth: pd.Series[float] | pd.Series[int], days_per_year: float = 365.0
+) -> float:
+    r"""Calculate compound annual growth rate from wealth values.
+
+    Given positive wealth values :math:`W_0` and :math:`W_T`, CAGR is
+    :math:`(W_T / W_0)^{1/Y} - 1`, where :math:`Y` is the elapsed time in
+    years between their timestamps. A year contains ``days_per_year`` days,
+    so this calculation uses actual elapsed time rather than observation count.
+
+    Args:
+        wealth: Positive, finite wealth or index values with at least two
+            timestamps. Missing values are rejected; no value is filled or
+            skipped when selecting the observation period.
+        days_per_year: Day-count convention used to convert elapsed time into
+            years. The default is 365.0 and must be set explicitly when a
+            different convention is required.
+
+    Returns:
+        The geometrically compounded annual return.
+
+    Raises:
+        TypeError: If ``wealth`` is not a numeric Series with a DatetimeIndex.
+        ValueError: If values are invalid, missing, insufficient, or span no
+            positive elapsed time; or if ``days_per_year`` is not positive and
+            finite.
+    """
+    _validate_timestamped_numeric_series(wealth, "wealth")
+    _validate_prices(wealth)
+    _validate_positive_finite(days_per_year, "days_per_year")
+
+    if wealth.isna().any():
+        raise ValueError("wealth must not contain missing values")
+    if len(wealth) < 2:
+        raise ValueError("wealth must contain at least two observations")
+
+    elapsed_seconds = float((wealth.index[-1] - wealth.index[0]).total_seconds())
+    if elapsed_seconds <= 0.0:
+        raise ValueError("wealth observations must span positive elapsed time")
+
+    years = elapsed_seconds / (86_400.0 * days_per_year)
+    start_value = float(wealth.iloc[0])
+    end_value = float(wealth.iloc[-1])
+    return float((end_value / start_value) ** (1.0 / years) - 1.0)
+
+
+def annualized_arithmetic_return(
+    returns: pd.Series[float], periods_per_year: float = 252.0
+) -> float:
+    r"""Calculate the arithmetic annualized return of periodic simple returns.
+
+    For periodic simple returns :math:`r`, the arithmetic annualized return is
+    :math:`\bar{r} \times N`, where :math:`N` is ``periods_per_year``. This is
+    not CAGR: it does not compound returns and must not be substituted for a
+    geometrically annualized result.
+
+    Args:
+        returns: Finite, complete simple returns sampled at a known regular
+            period. Missing values are rejected rather than silently omitted.
+        periods_per_year: Number of return periods represented by one year.
+            The default 252.0 is a configurable trading-day convention; set it
+            explicitly for weekly, monthly, or other periodic data.
+
+    Returns:
+        The arithmetic mean return multiplied by ``periods_per_year``.
+
+    Raises:
+        TypeError: If ``returns`` is not a numeric Series with a DatetimeIndex.
+        ValueError: If returns are missing, invalid, or empty; or if
+            ``periods_per_year`` is not positive and finite.
+    """
+    _validate_timestamped_numeric_series(returns, "returns")
+    _validate_positive_finite(periods_per_year, "periods_per_year")
+
+    if returns.isna().any():
+        raise ValueError("returns must not contain missing values")
+    if returns.empty:
+        raise ValueError("returns must not be empty")
+    if (returns.to_numpy(dtype=float) < -1.0).any():
+        raise ValueError("returns must not be less than -100%")
+
+    return float(returns.mean()) * periods_per_year
+
+
 def _validate_timestamped_numeric_series(
     series: pd.Series[float] | pd.Series[int], name: str
 ) -> None:
@@ -147,3 +239,8 @@ def _validate_prices(prices: pd.Series[float] | pd.Series[int]) -> None:
     observed_prices = prices.dropna().to_numpy(dtype=float)
     if (observed_prices <= 0.0).any():
         raise ValueError("prices must be strictly positive")
+
+
+def _validate_positive_finite(value: float, name: str) -> None:
+    if not np.isfinite(value) or value <= 0.0:
+        raise ValueError(f"{name} must be positive and finite")
