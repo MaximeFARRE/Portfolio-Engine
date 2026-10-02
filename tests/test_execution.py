@@ -1,0 +1,62 @@
+"""Manually calculated tests for execution and financing."""
+
+from __future__ import annotations
+
+import pytest
+
+from portfolio_engine.execution import ExecutionConfig, apply_financing, execute_orders
+from portfolio_engine.instruments import Instrument
+from portfolio_engine.orders import Order
+from portfolio_engine.portfolio import Portfolio, Position
+
+SPY = Instrument("SPY")
+
+
+def test_execute_orders_applies_directional_slippage_and_transaction_cost() -> None:
+    portfolio, fills = execute_orders(
+        Portfolio(cash=1_000.0),
+        (Order(SPY, 2.0),),
+        {"SPY": 100.0},
+        ExecutionConfig(transaction_cost_rate=0.01, slippage_rate=0.02),
+    )
+
+    # Buy price is 102; notional is 204 and the cost is 2.04.
+    assert len(fills) == 1
+    assert fills[0].execution_price == pytest.approx(102.0)
+    assert fills[0].transaction_cost == pytest.approx(2.04)
+    assert portfolio.cash == pytest.approx(793.96)
+    assert portfolio.positions == (Position(SPY, 2.0),)
+
+
+def test_execute_sell_receives_lower_slipped_price() -> None:
+    portfolio, fills = execute_orders(
+        Portfolio(positions=(Position(SPY, 2.0),)),
+        (Order(SPY, -2.0),),
+        {"SPY": 100.0},
+        ExecutionConfig(slippage_rate=0.02),
+    )
+
+    assert fills[0].execution_price == pytest.approx(98.0)
+    assert portfolio.positions == ()
+    assert portfolio.cash == pytest.approx(196.0)
+
+
+def test_financing_charges_cash_and_short_borrowing_from_start_prices() -> None:
+    leveraged = Portfolio(positions=(Position(SPY, 2.0),), cash=-100.0)
+    short = Portfolio(positions=(Position(SPY, -2.0),), cash=100.0)
+    cash_config = ExecutionConfig(annual_cash_borrow_rate=0.25, periods_per_year=1.0)
+    short_config = ExecutionConfig(annual_short_borrow_rate=0.10, periods_per_year=1.0)
+
+    assert apply_financing(leveraged, {"SPY": 50.0}, cash_config).cash == pytest.approx(
+        -125.0
+    )
+    assert apply_financing(short, {"SPY": 50.0}, short_config).cash == pytest.approx(
+        90.0
+    )
+
+
+def test_execution_config_rejects_invalid_rates() -> None:
+    with pytest.raises(ValueError, match="rates"):
+        ExecutionConfig(transaction_cost_rate=-0.01)
+    with pytest.raises(ValueError, match="periods"):
+        ExecutionConfig(periods_per_year=0.0)
