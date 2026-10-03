@@ -8,7 +8,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from portfolio_engine.app.api import app
-from portfolio_engine.app.services import compute_portfolio_nav
 
 
 @pytest.fixture
@@ -39,17 +38,18 @@ def mock_aligned_prices(monkeypatch: pytest.MonkeyPatch) -> pd.DataFrame:
         index=dates,
     )
 
-    def fake_load_aligned_prices(
-        tickers: list[str], start_date: str, end_date: str
-    ) -> pd.DataFrame:
-        cols = [t for t in tickers if t in df.columns]
-        if not cols:
-            return df[["SPY", "TLT"]]
-        return df[cols]
+    def fake_load_price(
+        ticker: str, start_date: str, end_date: str
+    ) -> pd.Series[float]:
+        return df[ticker]
 
     monkeypatch.setattr(
-        "portfolio_engine.app.services.load_aligned_prices",
-        fake_load_aligned_prices,
+        "portfolio_engine.app.services.load_yahoo_adjusted_close",
+        fake_load_price,
+    )
+    monkeypatch.setattr(
+        "portfolio_engine.app.services.load_yahoo_close",
+        fake_load_price,
     )
     return df
 
@@ -183,24 +183,23 @@ def test_tearsheet_generation_endpoint(mock_aligned_prices: pd.DataFrame) -> Non
     assert "<html" in response.text.lower()
 
 
-def test_compute_portfolio_nav_edge_cases(mock_aligned_prices: pd.DataFrame) -> None:
-    weights = {"SPY": 0.5, "TLT": 0.5}
-    prices = mock_aligned_prices[["SPY", "TLT"]]
-
-    # Buy and hold
-    nav_bh = compute_portfolio_nav(
-        prices, weights, rebalance_frequency="none", initial_capital=10000.0
+def test_analysis_uses_next_observation_execution_engine(
+    mock_aligned_prices: pd.DataFrame,
+) -> None:
+    client = TestClient(app)
+    response = client.post(
+        "/api/analyze",
+        json={
+            "tickers": ["SPY", "TLT"],
+            "custom_weights": {"SPY": 0.5, "TLT": 0.5},
+            "start_date": "2020-01-01",
+            "end_date": "2020-06-01",
+            "transaction_cost_bps": 10.0,
+            "slippage_bps": 0.0,
+        },
     )
-    assert len(nav_bh) == len(prices)
-    assert not np.isnan(nav_bh.iloc[-1])
 
-    # Monthly rebalance with costs
-    nav_reb = compute_portfolio_nav(
-        prices,
-        weights,
-        rebalance_frequency="monthly",
-        initial_capital=10000.0,
-        cost_bps=10.0,
-    )
-    assert len(nav_reb) == len(prices)
-    assert not np.isnan(nav_reb.iloc[-1])
+    assert response.status_code == 200
+    timeseries = response.json()["timeseries"]
+    assert timeseries[0]["portfolio_nav"] == pytest.approx(10_000.0)
+    assert timeseries[1]["portfolio_nav"] == pytest.approx(10_000.0 / 1.001)

@@ -289,9 +289,7 @@ def compute_kpis(nav: pd.Series[float]) -> KeyPerformanceIndicators:
         if t_obs > 0
         else 0.0
     )
-    vol_val = (
-        annualized_volatility(returns, PERIODS_PER_YEAR) if t_obs > 1 else 0.0
-    )
+    vol_val = annualized_volatility(returns, PERIODS_PER_YEAR) if t_obs > 1 else 0.0
     sharpe_val = sharpe_ratio(returns, PERIODS_PER_YEAR) if t_obs > 1 else 0.0
     sortino_val = sortino_ratio(returns, PERIODS_PER_YEAR) if t_obs > 1 else 0.0
     calmar_val = calmar_ratio(returns, PERIODS_PER_YEAR) if t_obs > 1 else 0.0
@@ -382,9 +380,7 @@ def optimize_portfolio(request: OptimizationRequest) -> OptimizationResponse:
     elif strategy == "hierarchical_risk_parity":
         weights_series = hierarchical_risk_parity(covariance)
     elif strategy == "minimum_cvar":
-        weights_series = minimum_cvar(
-            returns, confidence_level=request.cvar_confidence
-        )
+        weights_series = minimum_cvar(returns, confidence_level=request.cvar_confidence)
     elif strategy == "mean_variance":
         weights_series = mean_variance(
             expected_returns, covariance, risk_aversion=request.risk_aversion
@@ -460,8 +456,11 @@ def run_studio_analysis(request: BacktestRequest) -> BacktestResponse:
     if request.benchmark and request.benchmark not in all_tickers:
         all_tickers.append(request.benchmark)
 
-    prices = load_aligned_prices(all_tickers, request.start_date, request.end_date)
-    asset_prices = prices[request.tickers]
+    market_prices, total_return_prices = load_aligned_market_and_total_return_prices(
+        all_tickers, request.start_date, request.end_date
+    )
+    asset_market_prices = market_prices[request.tickers]
+    asset_total_return_prices = total_return_prices[request.tickers]
 
     if request.custom_weights:
         weights_dict = request.custom_weights
@@ -484,14 +483,19 @@ def run_studio_analysis(request: BacktestRequest) -> BacktestResponse:
         weights_series = pd.Series(weights_dict)[request.tickers].astype(float)
         strategy_label = opt_res.strategy_label
 
-    total_cost_bps = request.transaction_cost_bps + request.slippage_bps
-    portfolio_nav = compute_portfolio_nav(
-        asset_prices,
-        weights_dict,
-        rebalance_frequency=request.rebalance_frequency,
-        initial_capital=request.initial_capital,
-        cost_bps=total_cost_bps,
+    portfolio_result = run_backtest(
+        prices=asset_market_prices,
+        signals=studio_rebalance_signals(
+            asset_market_prices, weights_dict, request.rebalance_frequency
+        ),
+        initial_cash=request.initial_capital,
+        execution_config=ExecutionConfig(
+            transaction_cost_rate=request.transaction_cost_bps / 10_000.0,
+            slippage_rate=request.slippage_bps / 10_000.0,
+        ),
+        total_return_prices=asset_total_return_prices,
     )
+    portfolio_nav = portfolio_result.nav
 
     port_kpis = compute_kpis(portfolio_nav)
     port_dd = drawdown_series(simple_returns(portfolio_nav).dropna())
@@ -501,9 +505,7 @@ def run_studio_analysis(request: BacktestRequest) -> BacktestResponse:
     rolling_vol_series = port_returns.rolling(window=60).std(ddof=1) * np.sqrt(
         PERIODS_PER_YEAR
     )
-    rolling_mean_series = (
-        port_returns.rolling(window=60).mean() * PERIODS_PER_YEAR
-    )
+    rolling_mean_series = port_returns.rolling(window=60).mean() * PERIODS_PER_YEAR
     rolling_sharpe_series = rolling_mean_series / rolling_vol_series.replace(
         0.0, np.nan
     )
@@ -513,9 +515,19 @@ def run_studio_analysis(request: BacktestRequest) -> BacktestResponse:
     bench_dd: pd.Series[float] | None = None
     bench_comparison: BenchmarkComparisonResult | None = None
 
-    if request.benchmark in prices.columns:
-        bench_raw = prices[request.benchmark]
-        bench_nav = (bench_raw / bench_raw.iloc[0]) * request.initial_capital
+    if request.benchmark in market_prices.columns:
+        benchmark_market_prices = market_prices[[request.benchmark]]
+        benchmark_total_return_prices = total_return_prices[[request.benchmark]]
+        bench_nav = run_backtest(
+            prices=benchmark_market_prices,
+            signals=studio_rebalance_signals(
+                benchmark_market_prices,
+                {request.benchmark: 1.0},
+                "none",
+            ),
+            initial_cash=request.initial_capital,
+            total_return_prices=benchmark_total_return_prices,
+        ).nav
         bench_kpis = compute_kpis(bench_nav)
         bench_dd = drawdown_series(simple_returns(bench_nav).dropna())
 
@@ -532,9 +544,7 @@ def run_studio_analysis(request: BacktestRequest) -> BacktestResponse:
             mean_diff = float(np.mean(diff) * PERIODS_PER_YEAR)
             ir = float(mean_diff / te) if te > 0.0 else 0.0
 
-            reg = capm_regression(
-                p_slice, b_slice, periods_per_year=PERIODS_PER_YEAR
-            )
+            reg = capm_regression(p_slice, b_slice, periods_per_year=PERIODS_PER_YEAR)
             beta_val = float(reg.betas.iloc[0]) if len(reg.betas) > 0 else 1.0
 
             bench_comparison = BenchmarkComparisonResult(
@@ -623,10 +633,10 @@ def run_studio_analysis(request: BacktestRequest) -> BacktestResponse:
 
     returns = pd.DataFrame(
         {
-            symbol: simple_returns(asset_prices[symbol])
-            for symbol in asset_prices.columns
+            symbol: simple_returns(asset_total_return_prices[symbol])
+            for symbol in asset_total_return_prices.columns
         },
-        index=asset_prices.index,
+        index=asset_total_return_prices.index,
     ).dropna()
     covariance = sample_covariance(returns, periods_per_year=PERIODS_PER_YEAR)
     risk_contrib_series = component_risk_contribution(weights_series, covariance)
@@ -712,8 +722,9 @@ def run_studio_analysis(request: BacktestRequest) -> BacktestResponse:
         max_single_asset_weight=0.50,
     )
     health_alerts = check_portfolio_health(
-        current_weights=weights_dict,
-        target_weights=weights_dict,
+        current_weights=_portfolio_weights_at_last_mark(
+            portfolio_result.holdings, asset_market_prices, portfolio_nav
+        ),
         risk_limits=risk_limits,
         nav_history=portfolio_nav,
         recent_returns=port_returns.tail(60),
