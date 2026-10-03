@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any, Literal, cast
+from uuid import uuid4
 
 import numpy as np
 import pandas as pd
@@ -62,6 +64,17 @@ from portfolio_engine.app.schemas import (
 from portfolio_engine.reporting.monitoring import RiskLimits
 
 PERIODS_PER_YEAR = 252.0
+
+
+@dataclass(frozen=True, slots=True)
+class StudioAnalysisRun:
+    """Immutable NAV series retained for a Studio export during this process."""
+
+    portfolio_nav: pd.Series[float]
+    benchmark_nav: pd.Series[float] | None
+
+
+STUDIO_ANALYSIS_RUNS: dict[str, StudioAnalysisRun] = {}
 
 PRESET_PORTFOLIOS: list[PresetPortfolio] = [
     PresetPortfolio(
@@ -739,7 +752,9 @@ def run_studio_analysis(request: BacktestRequest) -> BacktestResponse:
             monthly_data[year_str] = {}
         monthly_data[year_str][month_str] = float(m_ret)
 
-    return BacktestResponse(
+    run_id = uuid4().hex
+    response = BacktestResponse(
+        run_id=run_id,
         evaluation_mode=request.evaluation_mode,
         train_end_date=train_end_date,
         evaluation_start_date=portfolio_nav.index[0].strftime("%Y-%m-%d"),
@@ -757,43 +772,22 @@ def run_studio_analysis(request: BacktestRequest) -> BacktestResponse:
         monitoring_alerts=monitoring_results,
         monthly_returns=monthly_data,
     )
+    STUDIO_ANALYSIS_RUNS[run_id] = StudioAnalysisRun(portfolio_nav, bench_nav)
+    return response
 
 
 def generate_app_tearsheet(request: TearsheetRequest) -> dict[str, Any]:
-    """Generate complete HTML/JSON/Markdown tearsheet for the portfolio."""
-    all_tickers = list(request.tickers)
-    if request.benchmark and request.benchmark not in all_tickers:
-        all_tickers.append(request.benchmark)
-
-    market_prices, total_return_prices = load_aligned_market_and_total_return_prices(
-        all_tickers, request.start_date, request.end_date
-    )
-    asset_market_prices = market_prices[request.tickers]
-    asset_total_return_prices = total_return_prices[request.tickers]
-    portfolio_nav = run_backtest(
-        prices=asset_market_prices,
-        signals=studio_rebalance_signals(
-            asset_market_prices, request.weights, "monthly"
-        ),
-        initial_cash=10_000.0,
-        total_return_prices=asset_total_return_prices,
-    ).nav
-
-    bench_nav: pd.Series[float] | None = None
-    if request.benchmark in market_prices.columns:
-        benchmark_market_prices = market_prices[[request.benchmark]]
-        bench_nav = run_backtest(
-            prices=benchmark_market_prices,
-            signals=studio_rebalance_signals(
-                benchmark_market_prices, {request.benchmark: 1.0}, "none"
-            ),
-            initial_cash=10_000.0,
-            total_return_prices=total_return_prices[[request.benchmark]],
-        ).nav
+    """Generate a tearsheet from the immutable result of one Studio run."""
+    try:
+        run = STUDIO_ANALYSIS_RUNS[request.run_id]
+    except KeyError as error:
+        raise ValueError(
+            "analysis run was not found; run the analysis again"
+        ) from error
 
     tearsheet = generate_tearsheet(
-        nav_or_returns=portfolio_nav,
-        benchmark_nav_or_returns=bench_nav,
+        nav_or_returns=run.portfolio_nav,
+        benchmark_nav_or_returns=run.benchmark_nav,
         title="Portfolio Engine - Strategy Tearsheet",
         is_nav=True,
     )

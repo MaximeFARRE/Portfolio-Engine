@@ -894,11 +894,7 @@ class PortfolioStudioApp {
     this.tearsheetModal.classList.remove('hidden');
 
     const payload = {
-      tickers: this.state.tickers,
-      weights: this.state.currentResult.weights,
-      benchmark: this.state.benchmark,
-      start_date: this.state.startDate,
-      end_date: this.state.endDate,
+      run_id: this.state.currentResult.run_id,
       format: 'html',
     };
 

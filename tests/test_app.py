@@ -166,18 +166,35 @@ def test_classic_60_40_weights_are_preserved_in_analysis(
     assert response.json()["weights"] == {"SPY": 0.6, "TLT": 0.4}
 
 
-def test_tearsheet_generation_endpoint(mock_aligned_prices: pd.DataFrame) -> None:
+def test_tearsheet_generation_endpoint_uses_existing_analysis_run(
+    mock_aligned_prices: pd.DataFrame, monkeypatch: pytest.MonkeyPatch
+) -> None:
     client = TestClient(app)
-    payload = {
-        "tickers": ["SPY", "TLT"],
-        "weights": {"SPY": 0.6, "TLT": 0.4},
-        "benchmark": "SPY",
-        "start_date": "2020-01-01",
-        "end_date": "2020-06-01",
-        "format": "html",
-    }
+    analysis = client.post(
+        "/api/analyze",
+        json={
+            "tickers": ["SPY", "TLT"],
+            "custom_weights": {"SPY": 0.6, "TLT": 0.4},
+            "start_date": "2020-01-01",
+            "end_date": "2020-06-01",
+        },
+    )
+    assert analysis.status_code == 200
 
-    response = client.post("/api/tearsheet", json=payload)
+    def unexpected_data_load(*args: object, **kwargs: object) -> pd.Series[float]:
+        raise AssertionError("tearsheet export must not reload market data")
+
+    monkeypatch.setattr(
+        "portfolio_engine.app.services.load_yahoo_adjusted_close", unexpected_data_load
+    )
+    monkeypatch.setattr(
+        "portfolio_engine.app.services.load_yahoo_close", unexpected_data_load
+    )
+
+    response = client.post(
+        "/api/tearsheet",
+        json={"run_id": analysis.json()["run_id"], "format": "html"},
+    )
     assert response.status_code == 200
     assert "text/html" in response.headers["content-type"]
     assert "<html" in response.text.lower()

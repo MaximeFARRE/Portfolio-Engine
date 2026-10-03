@@ -181,6 +181,7 @@ class MonitoringAlertResult(BaseModel):
 class BacktestResponse(BaseModel):
     """Comprehensive in-sample analysis response for Portfolio Studio."""
 
+    run_id: str
     evaluation_mode: Literal["in_sample", "out_of_sample"] = "in_sample"
     train_end_date: str | None = None
     evaluation_start_date: str
@@ -200,11 +201,7 @@ class BacktestResponse(BaseModel):
 
 
 class TearsheetRequest(BaseModel):
-    """Request payload to generate formatted tearsheet export."""
+    """Request payload to export one already-computed analysis run."""
 
-    tickers: list[str]
-    weights: dict[str, float]
-    benchmark: str = "SPY"
-    start_date: str = "2015-01-01"
-    end_date: str = "2025-01-01"
+    run_id: str
     format: Literal["html", "json", "markdown"] = "html"
