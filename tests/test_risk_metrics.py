@@ -71,3 +71,13 @@ def test_risk_decomposition_rejects_label_mismatch_and_zero_volatility() -> None
             pd.Series([1.0], index=["A"]),
             pd.DataFrame([[0.0]], index=["A"], columns=["A"]),
         )
+
+
+def test_risk_decomposition_rejects_indefinite_covariance() -> None:
+    weights = pd.Series([0.5, 0.5], index=["A", "B"])
+    indefinite = pd.DataFrame(
+        [[1.0, 2.0], [2.0, 1.0]], index=weights.index, columns=weights.index
+    )
+
+    with pytest.raises(ValueError, match="positive semidefinite"):
+        portfolio_volatility(weights, indefinite)
