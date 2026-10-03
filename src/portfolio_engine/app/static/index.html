@@ -311,6 +311,10 @@
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
               <span>5. Facteurs & Stress Tests</span>
             </button>
+            <button type="button" class="subnav-tab" data-subtab="lab">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>
+              <span>6. Frontière & Optimisation</span>
+            </button>
           </nav>
 
           <!-- ================================================================= -->
@@ -602,6 +606,61 @@
                 <span class="card-hint">Sensibilité au marché, part de risque systématique vs idiosyncratique</span>
               </div>
               <div class="factors-layout" id="factors-container"></div>
+            </div>
+
+          </div>
+
+          <!-- ================================================================= -->
+          <!-- SUBTAB 6: LABORATOIRE D'OPTIMISATION & FRONTIÈRE DE MARKOWITZ     -->
+          <!-- ================================================================= -->
+          <div class="subtab-pane" id="subtab-lab">
+
+            <!-- Card 1: Frontière Efficiente Interactive -->
+            <div class="split-card">
+              <div class="card-header">
+                <div class="header-titles">
+                  <h3>Frontière Efficiente de Markowitz (Espace Risque vs Rendement)</h3>
+                  <span class="card-hint">Courbe optimale de diversification maximisant le rendement espéré pour chaque niveau de volatilité</span>
+                </div>
+                <div class="frontier-legend">
+                  <span class="legend-item"><span class="legend-dot dot-sharpe"></span> Max Sharpe (Tangence)</span>
+                  <span class="legend-item"><span class="legend-dot dot-minvar"></span> Min Volatilité</span>
+                  <span class="legend-item"><span class="legend-dot dot-erc"></span> Parité des Risques (ERC)</span>
+                  <span class="legend-item"><span class="legend-dot dot-ew"></span> Equal Weight (1/N)</span>
+                  <span class="legend-item"><span class="legend-dot dot-hrp"></span> HRP</span>
+                  <span class="legend-item"><span class="legend-dot dot-custom"></span> Portefeuille Actuel</span>
+                  <span class="legend-item"><span class="legend-dot dot-asset"></span> Actifs Individuels</span>
+                </div>
+              </div>
+              <div class="chart-wrapper">
+                <svg id="svg-frontier-chart" class="main-svg-chart" viewBox="0 0 960 380" preserveAspectRatio="xMidYMid meet"></svg>
+                <div id="frontier-tooltip" class="chart-tooltip hidden"></div>
+              </div>
+            </div>
+
+            <!-- Card 2: Matrice Comparative des Portefeuilles Optimaux -->
+            <div class="split-card">
+              <div class="card-header">
+                <h3>Matrice Comparative des Optimiseurs & Allocations Stratégiques</h3>
+                <span class="card-hint">Comparez instantanément les métriques des différents modèles et appliquez une stratégie en un clic</span>
+              </div>
+              <div class="table-container">
+                <table class="data-table" id="table-lab-strategies">
+                  <thead>
+                    <tr>
+                      <th>Modèle Stratégique</th>
+                      <th class="text-right">Rendement Espéré Annualisé (μ)</th>
+                      <th class="text-right">Volatilité Annualisée (σ)</th>
+                      <th class="text-right">Ratio de Sharpe</th>
+                      <th>Répartition des Poids par Actif</th>
+                      <th class="text-right">Action Directe</th>
+                    </tr>
+                  </thead>
+                  <tbody id="lab-strategies-tbody">
+                    <!-- Dynamically populated -->
+                  </tbody>
+                </table>
+              </div>
             </div>
 
           </div>

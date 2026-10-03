@@ -190,6 +190,11 @@ class PortfolioStudioApp {
     this.stressContainer = document.getElementById('stress-scenarios-container');
     this.factorsContainer = document.getElementById('factors-container');
 
+    // Lab & Frontier Elements
+    this.svgFrontierChart = document.getElementById('svg-frontier-chart');
+    this.frontierTooltip = document.getElementById('frontier-tooltip');
+    this.labStrategiesTbody = document.getElementById('lab-strategies-tbody');
+
     // Tearsheet Modal
     this.btnOpenTearsheet = document.getElementById('btn-open-tearsheet');
     this.tearsheetModal = document.getElementById('tearsheet-modal');
@@ -495,6 +500,28 @@ class PortfolioStudioApp {
       const data = await response.json();
       this.state.currentResult = data;
       this.renderResults(data);
+
+      // Fetch Optimization Lab & Markowitz Frontier
+      try {
+        const labRes = await fetch('/api/optimization-lab', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            tickers: this.state.tickers,
+            start_date: this.state.startDate,
+            end_date: this.state.endDate,
+            risk_free_rate: 0.0,
+            num_frontier_points: 35,
+          }),
+        });
+        if (labRes.ok) {
+          const labData = await labRes.json();
+          this.state.labData = labData;
+          this.renderOptimizationLab(labData);
+        }
+      } catch (labErr) {
+        console.warn('Optimization lab calculation failed:', labErr);
+      }
     } catch (err) {
       console.error(err);
       alert(`Erreur d'analyse : ${err.message}`);
@@ -1176,6 +1203,287 @@ class PortfolioStudioApp {
 
     tableHtml += '</tbody></table>';
     this.monthlyContainer.innerHTML = tableHtml;
+  }
+
+  renderOptimizationLab(labData) {
+    if (!labData) return;
+    this.renderFrontierChart(labData);
+    this.renderLabStrategiesTable(labData);
+  }
+
+  renderFrontierChart(labData) {
+    if (!this.svgFrontierChart) return;
+    const curve = labData.frontier_curve || [];
+    const assets = labData.individual_assets || [];
+    const ports = labData.portfolios || [];
+    const currentRes = this.state.currentResult;
+
+    const width = 960;
+    const height = 380;
+    const padding = { top: 35, right: 50, bottom: 45, left: 65 };
+    const plotW = width - padding.left - padding.right;
+    const plotH = height - padding.top - padding.bottom;
+
+    const allPoints = [];
+    curve.forEach((p) => allPoints.push({ x: p.annual_volatility * 100, y: p.expected_annual_return * 100 }));
+    assets.forEach((a) => allPoints.push({ x: a.annual_volatility * 100, y: a.expected_annual_return * 100 }));
+    ports.forEach((pr) => allPoints.push({ x: pr.annual_volatility * 100, y: pr.expected_annual_return * 100 }));
+
+    if (currentRes && currentRes.kpis) {
+      allPoints.push({
+        x: currentRes.kpis.annual_volatility * 100,
+        y: currentRes.kpis.cagr * 100,
+      });
+    }
+
+    if (!allPoints.length) {
+      this.svgFrontierChart.innerHTML = '<text x="480" y="190" text-anchor="middle" fill="#64748B">Données d\'optimisation insuffisantes</text>';
+      return;
+    }
+
+    const xVals = allPoints.map((p) => p.x);
+    const yVals = allPoints.map((p) => p.y);
+
+    const xMin = 0.0;
+    const xMax = Math.max(25.0, Math.max(...xVals) * 1.18);
+    const yMin = Math.min(0.0, Math.min(...yVals) * 1.15);
+    const yMax = Math.max(15.0, Math.max(...yVals) * 1.18);
+
+    const xScale = (val) => padding.left + ((val - xMin) / (xMax - xMin)) * plotW;
+    const yScale = (val) => padding.top + plotH - ((val - yMin) / (yMax - yMin)) * plotH;
+
+    // Grid & Labels
+    let gridSvg = '';
+    const numYSteps = 6;
+    for (let s = 0; s <= numYSteps; s++) {
+      const yVal = yMin + (s / numYSteps) * (yMax - yMin);
+      const gy = yScale(yVal);
+      gridSvg += `
+        <line x1="${padding.left}" y1="${gy}" x2="${width - padding.right}" y2="${gy}" stroke="#E2E8F0" stroke-dasharray="3,3" />
+        <text x="${padding.left - 8}" y="${gy + 4}" fill="#64748B" font-size="10" font-family="JetBrains Mono" text-anchor="end">${yVal.toFixed(1)}%</text>
+      `;
+    }
+
+    const numXSteps = 7;
+    for (let s = 0; s <= numXSteps; s++) {
+      const xVal = xMin + (s / numXSteps) * (xMax - xMin);
+      const gx = xScale(xVal);
+      gridSvg += `
+        <line x1="${gx}" y1="${padding.top}" x2="${gx}" y2="${height - padding.bottom}" stroke="#E2E8F0" stroke-dasharray="3,3" />
+        <text x="${gx}" y="${height - padding.bottom + 18}" fill="#64748B" font-size="10" font-family="JetBrains Mono" text-anchor="middle">${xVal.toFixed(1)}%</text>
+      `;
+    }
+
+    // Axis titles
+    gridSvg += `
+      <text x="${width / 2}" y="${height - 8}" fill="#475569" font-size="11" font-weight="600" font-family="Inter" text-anchor="middle">Volatilité Annualisée (σ) ➔ Risque</text>
+      <text x="18" y="${height / 2}" fill="#475569" font-size="11" font-weight="600" font-family="Inter" text-anchor="middle" transform="rotate(-90 18 ${height / 2})">Rendement Espéré Annualisé (μ)</text>
+    `;
+
+    // 1. Markowitz Efficient Frontier curve
+    let curvePathD = '';
+    if (curve.length > 1) {
+      curve.forEach((pt, i) => {
+        const cx = xScale(pt.annual_volatility * 100);
+        const cy = yScale(pt.expected_annual_return * 100);
+        if (i === 0) curvePathD += `M ${cx} ${cy}`;
+        else curvePathD += ` L ${cx} ${cy}`;
+      });
+    }
+
+    // 2. Capital Allocation Line (CAL)
+    let calSvg = '';
+    const maxSharpePort = ports.find((p) => p.strategy === 'maximum_sharpe');
+    if (maxSharpePort && maxSharpePort.annual_volatility > 0) {
+      const rf = (labData.risk_free_rate || 0.0) * 100;
+      const msX = maxSharpePort.annual_volatility * 100;
+      const msY = maxSharpePort.expected_annual_return * 100;
+      const slope = (msY - rf) / msX;
+      const endX = xMax;
+      const endY = rf + slope * endX;
+      calSvg = `
+        <line x1="${xScale(0)}" y1="${yScale(rf)}" x2="${xScale(endX)}" y2="${yScale(endY)}" stroke="#2563EB" stroke-width="1.5" stroke-dasharray="4,4" opacity="0.65" />
+        <text x="${xScale(endX) - 10}" y="${yScale(endY) - 8}" fill="#2563EB" font-size="9.5" font-family="JetBrains Mono" text-anchor="end">CAL (Sharpe max)</text>
+      `;
+    }
+
+    // 3. Individual Assets
+    let assetsSvg = '';
+    assets.forEach((a) => {
+      const ax = xScale(a.annual_volatility * 100);
+      const ay = yScale(a.expected_annual_return * 100);
+      assetsSvg += `
+        <g class="frontier-node" data-title="${a.name} (${a.ticker})" data-ret="${(a.expected_annual_return * 100).toFixed(2)}%" data-vol="${(a.annual_volatility * 100).toFixed(2)}%" data-sharpe="${a.sharpe_ratio.toFixed(2)}">
+          <circle cx="${ax}" cy="${ay}" r="5" fill="#FFFFFF" stroke="#64748B" stroke-width="2" />
+          <text x="${ax + 8}" y="${ay + 3}" fill="#334155" font-size="10" font-weight="700" font-family="JetBrains Mono">${a.ticker}</text>
+        </g>
+      `;
+    });
+
+    // 4. Strategic Portfolios
+    const stratColors = {
+      maximum_sharpe: { bg: '#2563EB', stroke: '#1D4ED8', label: 'Max Sharpe' },
+      minimum_variance: { bg: '#059669', stroke: '#047857', label: 'Min Vol' },
+      equal_risk_contribution: { bg: '#7C3AED', stroke: '#6D28D9', label: 'ERC Parité' },
+      equal_weight: { bg: '#0891B2', stroke: '#0E7490', label: '1/N' },
+      hierarchical_risk_parity: { bg: '#D97706', stroke: '#B45309', label: 'HRP' },
+      maximum_diversification: { bg: '#4F46E5', stroke: '#4338CA', label: 'Max Div' },
+    };
+
+    let portsSvg = '';
+    ports.forEach((pr) => {
+      const style = stratColors[pr.strategy] || { bg: '#64748B', stroke: '#475569', label: pr.strategy_label };
+      const px = xScale(pr.annual_volatility * 100);
+      const py = yScale(pr.expected_annual_return * 100);
+      const wSummary = Object.entries(pr.weights)
+        .sort((a, b) => b[1] - a[1])
+        .map(([t, w]) => `${t}: ${(w * 100).toFixed(1)}%`)
+        .slice(0, 4)
+        .join(', ');
+
+      portsSvg += `
+        <g class="frontier-node" data-title="${pr.strategy_label}" data-ret="${(pr.expected_annual_return * 100).toFixed(2)}%" data-vol="${(pr.annual_volatility * 100).toFixed(2)}%" data-sharpe="${pr.sharpe_ratio.toFixed(2)}" data-weights="${wSummary}">
+          <circle cx="${px}" cy="${py}" r="7.5" fill="${style.bg}" stroke="#FFFFFF" stroke-width="2.5" />
+          <text x="${px}" y="${py - 12}" fill="${style.bg}" font-size="10" font-weight="800" font-family="JetBrains Mono" text-anchor="middle">${style.label}</text>
+        </g>
+      `;
+    });
+
+    // 5. Current Portfolio Marker
+    let currentPortSvg = '';
+    if (currentRes && currentRes.kpis) {
+      const cVol = currentRes.kpis.annual_volatility * 100;
+      const cRet = currentRes.kpis.cagr * 100;
+      const cx = xScale(cVol);
+      const cy = yScale(cRet);
+      currentPortSvg = `
+        <g class="frontier-node" data-title="Portefeuille Actuel (${this.portfolioTitle.textContent})" data-ret="${cRet.toFixed(2)}%" data-vol="${cVol.toFixed(2)}%" data-sharpe="${currentRes.kpis.sharpe_ratio.toFixed(2)}">
+          <circle cx="${cx}" cy="${cy}" r="9.5" fill="none" stroke="#DC2626" stroke-width="2.5" stroke-dasharray="3,2" />
+          <circle cx="${cx}" cy="${cy}" r="5" fill="#DC2626" stroke="#FFFFFF" stroke-width="1.5" />
+          <text x="${cx}" y="${cy + 22}" fill="#DC2626" font-size="10" font-weight="800" font-family="JetBrains Mono" text-anchor="middle">Actuel</text>
+        </g>
+      `;
+    }
+
+    this.svgFrontierChart.innerHTML = `
+      ${gridSvg}
+      ${calSvg}
+      ${curvePathD ? `<path d="${curvePathD}" fill="none" stroke="#2563EB" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />` : ''}
+      ${assetsSvg}
+      ${portsSvg}
+      ${currentPortSvg}
+    `;
+
+    // Tooltips
+    const nodes = this.svgFrontierChart.querySelectorAll('.frontier-node');
+    nodes.forEach((node) => {
+      node.addEventListener('mouseenter', (e) => {
+        const title = node.dataset.title;
+        const ret = node.dataset.ret;
+        const vol = node.dataset.vol;
+        const sharpe = node.dataset.sharpe;
+        const weights = node.dataset.weights;
+
+        let content = `
+          <strong>${title}</strong><br/>
+          Rendement Espéré: <strong>${ret}</strong><br/>
+          Volatilité: <strong>${vol}</strong><br/>
+          Sharpe: <strong>${sharpe}</strong>
+        `;
+        if (weights) {
+          content += `<br/><span style="color: #64748B; font-size: 11px;">Poids : ${weights}</span>`;
+        }
+        this.frontierTooltip.innerHTML = content;
+        this.frontierTooltip.classList.remove('hidden');
+      });
+
+      node.addEventListener('mousemove', (e) => {
+        const rect = this.svgFrontierChart.getBoundingClientRect();
+        this.frontierTooltip.style.left = `${e.clientX - rect.left + 15}px`;
+        this.frontierTooltip.style.top = `${e.clientY - rect.top - 10}px`;
+      });
+
+      node.addEventListener('mouseleave', () => {
+        this.frontierTooltip.classList.add('hidden');
+      });
+    });
+  }
+
+  renderLabStrategiesTable(labData) {
+    if (!this.labStrategiesTbody) return;
+    this.labStrategiesTbody.innerHTML = '';
+    const ports = labData.portfolios || [];
+
+    const assetColors = [
+      '#2563EB', '#7C3AED', '#059669', '#D97706',
+      '#0891B2', '#DC2626', '#4F46E5', '#0D9488',
+      '#EA580C', '#475569'
+    ];
+
+    ports.forEach((p, pIdx) => {
+      const tr = document.createElement('tr');
+      const ret = (p.expected_annual_return * 100).toFixed(2);
+      const vol = (p.annual_volatility * 100).toFixed(2);
+      const sharpe = p.sharpe_ratio.toFixed(2);
+
+      let barSegments = '';
+      const tickers = Object.keys(p.weights);
+      tickers.forEach((t, tIdx) => {
+        const w = p.weights[t];
+        if (w > 0.001) {
+          const color = assetColors[tIdx % assetColors.length];
+          barSegments += `
+            <div class="weight-segment" style="width: ${(w * 100).toFixed(1)}%; background: ${color};" title="${t}: ${(w * 100).toFixed(1)}%"></div>
+          `;
+        }
+      });
+
+      const weightChips = tickers
+        .filter((t) => p.weights[t] > 0.01)
+        .map((t) => `<span style="font-size: 11px; font-family: 'JetBrains Mono'; margin-right: 6px;"><strong>${t}</strong>: ${(p.weights[t] * 100).toFixed(1)}%</span>`)
+        .join('');
+
+      tr.innerHTML = `
+        <td>
+          <div style="font-weight: 700; color: #0F172A;">${p.strategy_label}</div>
+          <div style="color: #64748B; font-size: 11px;">Algorithme : ${p.strategy}</div>
+        </td>
+        <td class="text-right" style="color: #059669; font-weight: 700; font-family: 'JetBrains Mono';">+${ret}%</td>
+        <td class="text-right" style="color: #475569; font-weight: 600; font-family: 'JetBrains Mono';">${vol}%</td>
+        <td class="text-right" style="color: #2563EB; font-weight: 700; font-family: 'JetBrains Mono';">${sharpe}</td>
+        <td>
+          <div class="strategy-weights-bar" style="margin-bottom: 4px;">${barSegments}</div>
+          <div>${weightChips}</div>
+        </td>
+        <td class="text-right">
+          <button type="button" class="btn-apply-strategy" data-idx="${pIdx}">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+            <span>Appliquer & Tester</span>
+          </button>
+        </td>
+      `;
+
+      const applyBtn = tr.querySelector('.btn-apply-strategy');
+      applyBtn.addEventListener('click', () => {
+        this.state.customWeights = { ...p.weights };
+        this.presetSelect.value = 'custom';
+        this.strategySelect.value = p.strategy;
+        this.portfolioTitle.textContent = p.strategy_label;
+        
+        // Switch to overview tab
+        this.subnavTabs.forEach((t) => t.classList.remove('active'));
+        const ovTab = document.querySelector('.subnav-tab[data-subtab="overview"]');
+        if (ovTab) ovTab.classList.add('active');
+
+        this.subtabPanes.forEach((pane) => pane.classList.remove('active'));
+        const ovPane = document.getElementById('subtab-overview');
+        if (ovPane) ovPane.classList.add('active');
+
+        this.runAnalysis();
+      });
+
+      this.labStrategiesTbody.appendChild(tr);
+    });
   }
 
   async openTearsheetModal() {
