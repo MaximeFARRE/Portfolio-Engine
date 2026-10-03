@@ -1,0 +1,154 @@
+"""Tests for DuckDB-backed DataStore."""
+
+from __future__ import annotations
+
+from datetime import UTC, date, datetime
+from pathlib import Path
+
+import pandas as pd
+
+from portfolio_engine.data import (
+    CorporateAction,
+    DataStore,
+    InstrumentRecord,
+    MacroPoint,
+    MarketBar,
+)
+
+
+def test_data_store_initialization_and_instrument_roundtrip() -> None:
+    store = DataStore()
+    instruments = [
+        InstrumentRecord(
+            symbol="SPY",
+            name="SPDR S&P 500 ETF Trust",
+            asset_class="etf",
+            currency="USD",
+            exchange="XNYS",
+        ),
+        InstrumentRecord(
+            symbol="TLT",
+            name="iShares 20+ Year Treasury Bond ETF",
+            asset_class="etf",
+            currency="USD",
+            exchange="XNAS",
+        ),
+    ]
+    store.insert_instruments(instruments)
+
+    # Upsert test
+    store.insert_instruments(
+        [
+            InstrumentRecord(
+                symbol="SPY",
+                name="SPDR S&P 500 ETF Trust Updated",
+                asset_class="etf",
+                currency="USD",
+                exchange="XNYS",
+            )
+        ]
+    )
+
+    df = store._conn.execute("SELECT * FROM instruments ORDER BY symbol").df()
+    assert len(df) == 2
+    assert (
+        df.loc[df["symbol"] == "SPY", "name"].iloc[0]
+        == "SPDR S&P 500 ETF Trust Updated"
+    )
+
+
+def test_data_store_market_bars_and_get_prices() -> None:
+    store = DataStore()
+    t1 = datetime(2024, 1, 2, 16, 0, tzinfo=UTC)
+    t2 = datetime(2024, 1, 3, 16, 0, tzinfo=UTC)
+    t3 = datetime(2024, 1, 4, 16, 0, tzinfo=UTC)
+
+    bars = [
+        MarketBar("SPY", t1, 470.0, 475.0, 469.0, 472.0, 1000.0, "stooq"),
+        MarketBar("SPY", t2, 472.0, 476.0, 471.0, 474.0, 1200.0, "stooq"),
+        MarketBar("SPY", t3, 474.0, 478.0, 473.0, 477.0, 1100.0, "stooq"),
+        MarketBar("TLT", t1, 98.0, 99.0, 97.5, 98.5, 500.0, "stooq"),
+        MarketBar("TLT", t2, 98.5, 99.5, 98.0, 99.0, 600.0, "stooq"),
+    ]
+    store.insert_market_bars(bars)
+
+    # Single series retrieval
+    spy_close = store.get_prices("SPY", field="close")
+    assert isinstance(spy_close, pd.Series)
+    assert len(spy_close) == 3
+    assert spy_close.iloc[-1] == 477.0
+
+    # Multi-symbol pivot
+    prices = store.get_prices(["SPY", "TLT"], start="2024-01-02", end="2024-01-04")
+    assert isinstance(prices, pd.DataFrame)
+    assert list(prices.columns) == ["SPY", "TLT"]
+    assert len(prices) == 2
+    ts2 = pd.Timestamp(t2)
+    assert prices.loc[ts2, "SPY"] == 474.0
+    assert prices.loc[ts2, "TLT"] == 99.0
+
+
+def test_data_store_corporate_actions() -> None:
+    store = DataStore()
+    t1 = datetime(2024, 3, 15, 9, 30, tzinfo=UTC)
+    actions = [
+        CorporateAction("SPY", t1, "dividend", 1.58, "yahoo"),
+        CorporateAction("AAPL", t1, "split", 4.0, "yahoo"),
+    ]
+    store.insert_corporate_actions(actions)
+
+    res = store.get_corporate_actions(["SPY", "AAPL"])
+    assert len(res) == 2
+    spy_act = res[res["symbol"] == "SPY"].iloc[0]
+    assert spy_act["action_type"] == "dividend"
+    assert spy_act["value"] == 1.58
+
+
+def test_data_store_macro_point_in_time_filtering() -> None:
+    store = DataStore()
+    obs_date = date(2024, 1, 1)
+
+    # First release of GDP on Jan 30
+    p1 = MacroPoint(
+        series_id="GDP",
+        observation_date=obs_date,
+        publication_date=datetime(2024, 1, 30, 14, 30, tzinfo=UTC),
+        value=2.5,
+        provider="fred",
+    )
+    # Revised release of GDP on Feb 28
+    p2 = MacroPoint(
+        series_id="GDP",
+        observation_date=obs_date,
+        publication_date=datetime(2024, 2, 28, 14, 30, tzinfo=UTC),
+        value=2.8,
+        provider="fred",
+    )
+    store.insert_macro_series([p1, p2])
+
+    # Query as of Feb 15 (before revision was published):
+    # must return original release 2.5!
+    as_of_mid_feb = datetime(2024, 2, 15, 0, 0, tzinfo=UTC)
+    res_pit = store.get_macro_series("GDP", as_of=as_of_mid_feb)
+    assert len(res_pit) == 1
+    assert res_pit.iloc[0]["value"] == 2.5
+
+    # Query as of March 1: must return revised release 2.8!
+    as_of_march = datetime(2024, 3, 1, 0, 0, tzinfo=UTC)
+    res_revised = store.get_macro_series("GDP", as_of=as_of_march)
+    assert len(res_revised) == 1
+    assert res_revised.iloc[0]["value"] == 2.8
+
+
+def test_data_store_export_to_parquet(tmp_path: Path) -> None:
+    store = DataStore()
+    t1 = datetime(2024, 1, 2, 16, 0, tzinfo=UTC)
+    store.insert_market_bars(
+        [MarketBar("SPY", t1, 470.0, 475.0, 469.0, 472.0, 1000.0, "stooq")]
+    )
+
+    parquet_dir = tmp_path / "lake"
+    store.export_to_parquet(parquet_dir)
+
+    assert (parquet_dir / "market_bars.parquet").exists()
+    assert (parquet_dir / "instruments.parquet").exists()

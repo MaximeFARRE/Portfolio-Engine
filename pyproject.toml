@@ -11,8 +11,10 @@ requires-python = ">=3.12"
 license = { text = "MIT" }
 authors = [{ name = "Portfolio Engine Contributors" }]
 dependencies = [
+    "duckdb>=1.1.0,<2.0.0",
     "numpy>=2.0.0,<3.0.0",
     "pandas>=2.2.0,<3.0.0",
+    "pyarrow>=17.0.0,<20.0.0",
     "scipy>=1.13.0,<2.0.0",
     "yfinance>=1.7.0,<2.0.0",
 ]
