@@ -93,37 +93,39 @@ These OOS results test fixed weights estimated before 2015; they are not claims
 that either optimizer is economically superior. Minimum variance had lower
 in-sample estimated variance but worse realized OOS volatility in this sample.
 
-## Findings
+## Finding Status
 
-| ID | Severity | Finding and impact | Recommended correction |
+| ID | Original severity | Status | Remediation or remaining action |
 |---|---|---|---|
-| F-01 | Critical | `drawdown_series` omits initial wealth from the running peak. An initial loss becomes 0% drawdown; `maximum_drawdown` and `calmar_ratio` inherit the error. | Anchor wealth at 1.0, add immediate-loss/never-recovered regression cases, then recompute published results. |
-| F-02 | Critical | Ledoit-Wolf shrinkage intensity disagrees with scikit-learn and commonly clips to 100%, erasing real covariance structure. | Implement the published/scikit-learn formula, expose/test shrinkage, and add multiple golden matrices including `n < p`. |
-| F-03 | Critical | Phase 6 is incomplete: only equal weight and minimum variance exist. Mean-variance, maximum Sharpe, risk parity, maximum diversification, Black-Litterman, HRP, and CVaR optimization are absent. | Finish and independently validate Phase 6 before declaring it complete or starting Phase 7. |
-| F-04 | High | Backtests trade Yahoo adjusted Close levels. They are synthetic total-return levels, not observable executable prices, and historical adjustment factors are not point-in-time data. Quantities, turnover, slippage, and costs are therefore not realistic. | Separate unadjusted execution prices from corporate-action/total-return accounting and record both data vintages. |
-| F-05 | High | A 100% long target is sized before costs/slippage, so execution creates negative cash. A nominal long-only portfolio silently borrows and may incur financing. Existing tests explicitly accept this. | Use cost-aware sizing or a cash-feasibility policy; reject unintended borrowing unless leverage is enabled. |
-| F-06 | Medium | `minimum_variance` accepts duplicate covariance labels and returns duplicate-labeled weights, while `equal_weight` rejects duplicates. | Apply one shared unique-asset validation rule. |
-| F-07 | Medium | Idealized `rebalance` does not require positive NAV; a long-only target on negative NAV creates negative quantities. | Reject non-positive NAV or require explicit leveraged/insolvent handling. |
-| F-08 | Medium | `walk_forward_evaluate` accepts folds in reverse order and concatenates a non-monotonic OOS series. | Require chronologically ordered folds and strictly increasing combined OOS output. |
-| F-09 | Medium | Financing charges one fixed period per row rather than elapsed time. Irregular calendars change economics, and positive cash earns nothing. | Define a day-count/accrual convention and calculate financing from timestamps. |
-| F-10 | Medium | Risk decomposition checks symmetry but not positive semidefiniteness; an invalid covariance can produce plausible risk values for selected weights. | Validate PSD with a scale-aware tolerance before covariance-based risk calculations. |
-| F-11 | Medium | Yahoo loading is single-ticker, uncached, unversioned, and has no retry or data snapshot/hash. Results are not reproducible after vendor revisions; current tickers also do not address survivorship bias. | Add immutable local snapshots plus retrieval metadata before research-grade claims. |
-| F-12 | Low | Optimizers are not exported from the package root; turnover is not a backtest result; multi-asset alignment is left to every caller. | Add a small documented public research API after correctness fixes. |
-| F-13 | Low | README still reports Phase 5 and omits current optimizer status; portfolio convention text still describes long-only Phase 2 despite explicit shorts/borrowing. | Reconcile roadmap, README, and financial conventions with implemented scope. |
+| F-01 | Critical | **Resolved** | Initial wealth anchors drawdowns; Max Drawdown and Calmar share the corrected path and regression. |
+| F-02 | Critical | **Resolved** | Correct shrinkage scaling; direct scikit-learn tests cover ordinary and `n < p` matrices. |
+| F-03 | Critical | **Open** | Seven roadmap optimizers remain absent. Complete and independently validate Phase 6 before Phase 7. |
+| F-04 | High | **Resolved** | Raw observable prices drive fills/marks; a separate aligned total-return series drives explicit quantity reinvestment. |
+| F-05 | High | **Resolved** | Sells execute first and non-leveraged buys scale to cash after slippage/costs; borrowing requires explicit leverage. |
+| F-06 | Medium | **Resolved** | Minimum variance rejects duplicate asset labels. |
+| F-07 | Medium | **Resolved** | Idealized rebalancing rejects nonpositive NAV. |
+| F-08 | Medium | **Resolved** | Walk-forward evaluation rejects reverse/nonchronological fold order. |
+| F-09 | Medium | **Resolved** | Dated backtests accrue borrowing over actual calendar days. Positive cash still earns zero by explicit convention. |
+| F-10 | Medium | **Resolved** | Risk decomposition rejects materially indefinite covariance matrices with a scale-aware tolerance. |
+| F-11 | Medium | **Deferred** | Yahoo remains uncached/unversioned and current-ticker research can retain survivorship/revision risk. |
+| F-12 | Low | **Deferred** | Optimizer exports, native turnover output, and multi-asset loading remain API usability work. |
+| F-13 | Low | **Deferred** | General phase/status documentation remains stale; corrected financial conventions were updated where required. |
 
 ## Financial and Execution Assumptions
 
-- Yahoo adjusted Close is treated as a total-return proxy, not a separately
-  verified total-return index. The examples inner-join calendars and never fill.
-- The buy/hold and optimizer examples make an idealized same-price initial
-  purchase. The 60/40 example observes year-end adjusted Close and executes at
-  the next observation, so it does not earn the signal-day-to-execution return.
+- Yahoo adjusted Close is a total-return proxy, not a separately verified index.
+  The examples inner-join calendars and never fill missing prices.
+- The 60/40 backtest observes a year-end signal, executes at the next Yahoo raw
+  Close, and separately reinvests the return not explained by raw-price change.
+  It does not earn the signal-day-to-execution return.
+- Buy/hold and optimizer examples operate directly on adjusted total-return
+  proxies with idealized same-price inception; they do not simulate fills.
 - Fractional shares are allowed. Taxes, spreads, market impact, volume limits,
   management fees, and explicit costs are zero. ETF expenses embedded by Yahoo
   remain in observed returns. Currency is USD and no FX conversion is modeled.
-- The examples use the engine's current metric conventions. Their long histories
-  happen not to expose F-01 numerically because the worst drawdowns occur after
-  a later wealth peak; the synthetic immediate-loss test does expose it.
+- Total-return adjustments assume distributions are reinvested at the current
+  close without a separate taxable cash event. Borrowing uses actual calendar
+  days; positive cash earns zero interest by explicit current convention.
 
 ## Reproduction and Definition of Done
 
@@ -139,8 +141,9 @@ uv run ruff check .
 uv run mypy
 ```
 
-The two known calculation defects are strict expected failures. They must turn
-into ordinary passing tests when corrected; an unexpected pass deliberately
-fails pytest so that this report cannot silently become stale. Phase 7 readiness
-requires F-01 through F-05 resolved, all intended Phase-6 optimizers present and
-benchmarked, the live examples rerun, and the complete suite green without xfails.
+The rerun has 142 passing tests and no expected failures. The implemented core
+is ready for continued Phase-6 work under the stated assumptions. Phase 7 is
+still blocked by open F-03: all intended Phase-6 optimizers must first be
+implemented, independently benchmarked, and exercised out of sample. F-11 to
+F-13 remain explicitly deferred and should be scheduled before research-grade
+reproducibility or a stable public API is claimed.
