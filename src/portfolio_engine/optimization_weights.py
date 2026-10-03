@@ -1,6 +1,8 @@
-"""Long-only equal-weight and minimum-variance portfolio construction."""
+"""Constrained portfolio construction from separately estimated inputs."""
 
 from __future__ import annotations
+
+from collections.abc import Callable
 
 import numpy as np
 import pandas as pd
@@ -28,6 +30,123 @@ def minimum_variance(covariance: pd.DataFrame) -> pd.Series[float]:
     if not solution.success:
         raise RuntimeError(f"minimum-variance optimization failed: {solution.message}")
     return _as_weights(solution.x, covariance.index)
+
+
+def mean_variance(
+    expected_returns: pd.Series[float],
+    covariance: pd.DataFrame,
+    *,
+    risk_aversion: float = 1.0,
+    lower_bounds: float | pd.Series[float] = 0.0,
+    upper_bounds: float | pd.Series[float] = 1.0,
+    target_return: float | None = None,
+) -> pd.Series[float]:
+    """Construct a fully invested constrained mean-variance portfolio.
+
+    Expected returns and covariance must be expressed over the same period.  Without
+    ``target_return``, this maximizes ``w' mu - risk_aversion * w' Sigma w / 2``.
+    With a target return, it instead minimizes variance subject to achieving that
+    exact return, the conventional Markowitz target-return formulation.
+    """
+    matrix = _validate_covariance(covariance)
+    means = _validate_expected_returns(expected_returns, covariance.index)
+    lower, upper = _validate_bounds(covariance.index, lower_bounds, upper_bounds)
+    initial_weights = _initial_weights(lower, upper)
+
+    objective: Callable[[np.ndarray], float]
+    if target_return is None:
+        if not np.isfinite(risk_aversion) or risk_aversion <= 0.0:
+            raise ValueError("risk_aversion must be finite and positive")
+
+        def objective(weights: np.ndarray) -> float:
+            return float(
+                risk_aversion * (weights @ matrix @ weights) / 2.0 - weights @ means
+            )
+
+        constraints: list[dict[str, object]] = [_full_investment_constraint()]
+    else:
+        if not np.isfinite(target_return):
+            raise ValueError("target_return must be finite")
+        minimum_return = _bounded_extreme_return(means, lower, upper, maximize=False)
+        maximum_return = _bounded_extreme_return(means, lower, upper, maximize=True)
+        if (
+            target_return < minimum_return - 1e-10
+            or target_return > maximum_return + 1e-10
+        ):
+            raise ValueError(
+                "target_return is infeasible under the supplied weight bounds "
+                f"[{minimum_return}, {maximum_return}]"
+            )
+
+        def objective(weights: np.ndarray) -> float:
+            return float(weights @ matrix @ weights)
+
+        constraints = [
+            _full_investment_constraint(),
+            {
+                "type": "eq",
+                "fun": lambda weights: float(weights @ means - target_return),
+            },
+        ]
+
+    solution = minimize(
+        objective,
+        initial_weights,
+        method="SLSQP",
+        bounds=list(zip(lower, upper, strict=True)),
+        constraints=constraints,
+        options={"ftol": 1e-12, "maxiter": 1_000},
+    )
+    if not solution.success:
+        raise RuntimeError(f"mean-variance optimization failed: {solution.message}")
+    weights = _as_bounded_weights(solution.x, covariance.index, lower, upper)
+    if target_return is not None and not np.isclose(
+        float(weights @ means), target_return, atol=1e-8
+    ):
+        raise RuntimeError("mean-variance optimizer did not achieve target_return")
+    return weights
+
+
+def maximum_sharpe(
+    expected_returns: pd.Series[float],
+    covariance: pd.DataFrame,
+    *,
+    risk_free_rate: float = 0.0,
+    lower_bounds: float | pd.Series[float] = 0.0,
+    upper_bounds: float | pd.Series[float] = 1.0,
+) -> pd.Series[float]:
+    """Maximize portfolio Sharpe ratio subject to full investment and bounds.
+
+    Expected returns, covariance, and ``risk_free_rate`` must use the same period.
+    The returned weights maximize ``(w' mu - risk_free_rate) / sqrt(w' Sigma w)``.
+    """
+    matrix = _validate_covariance(covariance)
+    means = _validate_expected_returns(expected_returns, covariance.index)
+    if not np.isfinite(risk_free_rate):
+        raise ValueError("risk_free_rate must be finite")
+    lower, upper = _validate_bounds(covariance.index, lower_bounds, upper_bounds)
+    initial_weights = _initial_weights(lower, upper)
+
+    def negative_sharpe(weights: np.ndarray) -> float:
+        variance = float(weights @ matrix @ weights)
+        if variance <= 1e-16:
+            return float("inf")
+        return -float((weights @ means - risk_free_rate) / np.sqrt(variance))
+
+    solution = minimize(
+        negative_sharpe,
+        initial_weights,
+        method="SLSQP",
+        bounds=list(zip(lower, upper, strict=True)),
+        constraints=[_full_investment_constraint()],
+        options={"ftol": 1e-12, "maxiter": 1_000},
+    )
+    if not solution.success:
+        raise RuntimeError(f"maximum-Sharpe optimization failed: {solution.message}")
+    weights = _as_bounded_weights(solution.x, covariance.index, lower, upper)
+    if float(weights @ matrix @ weights) <= 1e-16:
+        raise RuntimeError("maximum-Sharpe portfolio has zero volatility")
+    return weights
 
 
 def _validate_covariance(covariance: pd.DataFrame) -> np.ndarray:
