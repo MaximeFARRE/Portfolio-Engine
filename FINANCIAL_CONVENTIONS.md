@@ -192,3 +192,34 @@ Historical VaR and CVaR are stated as loss values at a confidence level in
 `(0, 1)`. The historical VaR quantile uses conservative higher interpolation;
 CVaR averages all losses at or above that VaR. Covariance-based marginal and
 component contributions describe volatility, not expected loss or return.
+
+## Advanced Validation & Stress Testing
+
+### Historical Crisis Scenarios
+Stress testing evaluates strategies against canonical macroeconomic and market
+crisis windows without look-ahead filtering:
+- `2000_DOTCOM` (2000-03-24 to 2002-10-09)
+- `2008_GFC` (2007-10-09 to 2009-03-09)
+- `2011_DEBT_CRISIS` (2011-07-22 to 2011-10-04)
+- `2018_Q4` (2018-10-01 to 2018-12-24)
+- `2020_COVID` (2020-02-19 to 2020-03-23)
+- `2022_RATES` (2022-01-03 to 2022-10-12)
+
+Instantaneous asset shocks and factor shocks calculate first-order portfolio return
+impact: $\Delta R_p = \sum_i w_i \Delta r_i = \sum_i w_i \sum_k \beta_{ik} \Delta f_k$.
+
+### Circular Block Bootstrap
+Empirical confidence intervals on metrics (CAGR, Max Drawdown, Volatility, Sharpe)
+preserve serial autocorrelation, volatility clustering, and cross-asset correlation
+by sampling contiguous return blocks with circular index wrap-around.
+
+### Multivariate Monte Carlo Simulation
+Correlated multivariate return generation uses Cholesky decomposition ($L L^T = \Sigma$).
+Non-Gaussian scenarios support multivariate Student-$t$ distributions ($\nu > 2$)
+to accurately reproduce fat-tailed market returns and extreme drawdown risks.
+
+### Transaction Cost Sensitivity & Breakeven Analysis
+Cost sensitivity evaluates strategy degradation across transaction fees (0 to 100+ bps).
+Breakeven analysis utilizes monotonic bisection search to determine the exact transaction
+cost rate where net strategy return or Sharpe ratio reaches benchmark parity or zero.
+
