@@ -5,6 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 import pytest
+from sklearn.covariance import ledoit_wolf  # type: ignore[import-untyped]
 
 from portfolio_engine.optimization_weights import minimum_variance
 from portfolio_engine.returns import calmar_ratio, drawdown_series, maximum_drawdown
@@ -26,12 +27,8 @@ def test_drawdown_includes_initial_wealth_peak() -> None:
     assert calmar_ratio(returns, periods_per_year=2.0) == pytest.approx(-0.60)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Ledoit-Wolf shrinkage intensity is incorrect; see AUDIT_REPORT.md F-02",
-)
-def test_ledoit_wolf_matches_sklearn_golden_reference() -> None:
-    returns = pd.DataFrame(
+def test_ledoit_wolf_matches_sklearn_reference() -> None:
+    golden_returns = pd.DataFrame(
         [
             [0.010, 0.020, -0.010],
             [-0.020, 0.010, 0.030],
@@ -43,17 +40,20 @@ def test_ledoit_wolf_matches_sklearn_golden_reference() -> None:
         index=pd.date_range("2024-01-02", periods=6, freq="B"),
         columns=["A", "B", "C"],
     )
-    expected = np.array(
-        [
-            [2.052806902577545e-04, -7.579547109363614e-06, -7.579547109363615e-05],
-            [-7.579547109363614e-06, 1.912876802096986e-04, -3.789773554681808e-05],
-            [-7.579547109363615e-05, -3.789773554681808e-05, 2.367649628658803e-04],
-        ]
+    rng = np.random.default_rng(42)
+    wide_returns = pd.DataFrame(
+        rng.normal(0.0003, 0.02, size=(10, 20)),
+        index=pd.date_range("2024-01-02", periods=10, freq="B"),
     )
 
-    np.testing.assert_allclose(
-        ledoit_wolf_covariance(returns).to_numpy(), expected, rtol=1e-12, atol=1e-15
-    )
+    for returns in (golden_returns, wide_returns):
+        expected, _ = ledoit_wolf(returns.to_numpy(dtype=float))
+        np.testing.assert_allclose(
+            ledoit_wolf_covariance(returns).to_numpy(),
+            expected,
+            rtol=1e-12,
+            atol=1e-15,
+        )
 
 
 def test_sample_covariance_matches_pandas_independent_implementation() -> None:
