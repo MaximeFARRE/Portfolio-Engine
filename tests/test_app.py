@@ -63,6 +63,16 @@ def test_health_check_endpoint() -> None:
     assert "version" in data
 
 
+def test_studio_identifies_results_as_in_sample_analysis() -> None:
+    client = TestClient(app)
+    response = client.get("/")
+
+    assert response.status_code == 200
+    assert "IN-SAMPLE · pas un backtest OOS" in response.text
+    assert "Optimiser & Analyser" in response.text
+    assert "Optimiser & Backtester" not in response.text
+
+
 def test_presets_endpoint() -> None:
     client = TestClient(app)
     response = client.get("/api/presets")

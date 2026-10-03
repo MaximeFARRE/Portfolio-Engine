@@ -594,6 +594,24 @@ html, body {
   border: 1px solid var(--border-subtle);
   font-family: var(--font-mono);
 }
+.insample-tag {
+  background: rgba(251, 191, 36, 0.12);
+  color: #FBBF24;
+  border: 1px solid rgba(251, 191, 36, 0.3);
+}
+.analysis-disclaimer {
+  padding: 10px 12px;
+  border: 1px solid rgba(251, 191, 36, 0.3);
+  border-left: 3px solid #FBBF24;
+  border-radius: var(--radius-sm);
+  background: rgba(251, 191, 36, 0.06);
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.analysis-disclaimer strong {
+  color: #FBBF24;
+}
 
 .btn-secondary {
   height: 36px;

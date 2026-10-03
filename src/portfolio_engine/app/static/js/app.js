@@ -26,6 +26,7 @@ class PortfolioStudioApp {
       rebalance: 'monthly',
       costsBps: 5.0,
       capital: 10000.0,
+      customWeights: null,
       chartMode: 'nav', // 'nav' | 'drawdown' | 'rolling_vol' | 'rolling_sharpe'
       activeDrawerTab: 'stress',
       currentResult: null,
@@ -42,6 +43,7 @@ class PortfolioStudioApp {
         name: 'Classique 60/40 (SPY / TLT)',
         tickers: ['SPY', 'TLT'],
         strategy: 'equal_weight',
+        customWeights: { SPY: 0.60, TLT: 0.40 },
       },
       permanent_portfolio: {
         name: 'Harry Browne Permanent',
@@ -158,6 +160,7 @@ class PortfolioStudioApp {
         const p = this.presets[val];
         this.state.tickers = [...p.tickers];
         this.state.strategy = p.strategy;
+        this.state.customWeights = p.customWeights ? { ...p.customWeights } : null;
         this.strategySelect.value = p.strategy;
         this.portfolioTitle.textContent = p.name;
         this.renderTickerTags();
@@ -170,6 +173,7 @@ class PortfolioStudioApp {
       const raw = this.addTickerInput.value.trim().toUpperCase();
       if (raw && !this.state.tickers.includes(raw)) {
         this.state.tickers.push(raw);
+        this.state.customWeights = null;
         this.addTickerInput.value = '';
         this.presetSelect.value = 'custom';
         this.portfolioTitle.textContent = 'Allocation Personnalisée';
@@ -187,6 +191,9 @@ class PortfolioStudioApp {
         const sym = chip.dataset.add;
         if (sym && !this.state.tickers.includes(sym)) {
           this.state.tickers.push(sym);
+          this.state.customWeights = null;
+          this.presetSelect.value = 'custom';
+          this.portfolioTitle.textContent = 'Allocation Personnalisée';
           this.renderTickerTags();
         }
       });
@@ -264,6 +271,9 @@ class PortfolioStudioApp {
       tag.querySelector('button').addEventListener('click', () => {
         if (this.state.tickers.length > 2) {
           this.state.tickers = this.state.tickers.filter((t) => t !== ticker);
+          this.state.customWeights = null;
+          this.presetSelect.value = 'custom';
+          this.portfolioTitle.textContent = 'Allocation Personnalisée';
           this.renderTickerTags();
         } else {
           alert('Le portefeuille doit contenir au moins 2 actifs.');
@@ -297,9 +307,12 @@ class PortfolioStudioApp {
       transaction_cost_bps: this.state.costsBps,
       slippage_bps: 0.0,
     };
+    if (this.state.customWeights) {
+      payload.custom_weights = this.state.customWeights;
+    }
 
     try {
-      const response = await fetch('/api/backtest', {
+      const response = await fetch('/api/analyze', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -307,7 +320,7 @@ class PortfolioStudioApp {
 
       if (!response.ok) {
         const errorData = await response.json();
-        throw new Error(errorData.detail || 'Erreur lors du calcul du backtest');
+        throw new Error(errorData.detail || 'Erreur lors du calcul de l’analyse');
       }
 
       const data = await response.json();
@@ -380,7 +393,7 @@ class PortfolioStudioApp {
     const plotH = height - padding.top - padding.bottom;
 
     // Set chart title according to mode
-    if (mode === 'nav') this.chartMainTitle.textContent = 'Trajectoire de Richesse (NAV $10,000 base)';
+    if (mode === 'nav') this.chartMainTitle.textContent = 'Trajectoire Historique Simulée (NAV $10,000 base)';
     else if (mode === 'drawdown') this.chartMainTitle.textContent = 'Profil des Pertes sous le Pic Historique (Drawdown Underwater)';
     else if (mode === 'rolling_vol') this.chartMainTitle.textContent = 'Volatilité Roulante 60 Jours Annualisée (%)';
     else if (mode === 'rolling_sharpe') this.chartMainTitle.textContent = 'Ratio de Sharpe Roulant 60 Jours';
