@@ -12,7 +12,9 @@ from portfolio_engine.execution import (
 from portfolio_engine.instruments import Instrument
 from portfolio_engine.logging import configure_logging
 from portfolio_engine.optimization_weights import (
+    equal_risk_contribution,
     equal_weight,
+    maximum_diversification,
     maximum_sharpe,
     mean_variance,
     minimum_variance,
@@ -74,6 +76,7 @@ __all__ = [
     "compare_to_benchmark",
     "cumulative_returns",
     "drawdown_series",
+    "equal_risk_contribution",
     "equal_weight",
     "ewma_covariance",
     "ExecutedFill",
@@ -89,6 +92,7 @@ __all__ = [
     "ledoit_wolf_covariance",
     "marginal_risk_contribution",
     "maximum_drawdown",
+    "maximum_diversification",
     "maximum_sharpe",
     "mean_variance",
     "minimum_variance",
