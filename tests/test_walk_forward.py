@@ -60,6 +60,19 @@ def test_walk_forward_rejects_overlapping_test_folds() -> None:
         )
 
 
+def test_walk_forward_rejects_reverse_chronological_fold_order() -> None:
+    data = _data()
+    folds = walk_forward_splits(pd.DatetimeIndex(data.index), train_size=3, test_size=2)
+
+    with pytest.raises(ValueError, match="chronological order"):
+        walk_forward_evaluate(
+            data,
+            tuple(reversed(folds)),
+            lambda train: train,
+            lambda _model, test: test["returns"],
+        )
+
+
 def test_walk_forward_rejects_incomplete_or_misaligned_evaluation_returns() -> None:
     data = _data()
     folds = walk_forward_splits(pd.DatetimeIndex(data.index), train_size=3, test_size=2)
