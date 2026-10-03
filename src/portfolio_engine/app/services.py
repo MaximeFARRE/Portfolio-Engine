@@ -47,6 +47,7 @@ from portfolio_engine import (
     tearsheet_to_markdown,
 )
 from portfolio_engine.app.schemas import (
+    AssetInfo,
     AssetWeight,
     BacktestRequest,
     BacktestResponse,
@@ -75,6 +76,123 @@ class StudioAnalysisRun:
 
 
 STUDIO_ANALYSIS_RUNS: dict[str, StudioAnalysisRun] = {}
+
+ASSET_DATABASE: list[AssetInfo] = [
+    AssetInfo(
+        ticker="SPY", name="SPDR S&P 500 ETF Trust", asset_class="Actions US Large Cap"
+    ),
+    AssetInfo(
+        ticker="QQQ",
+        name="Invesco QQQ Trust (Nasdaq 100)",
+        asset_class="Actions US Tech",
+    ),
+    AssetInfo(
+        ticker="IWM",
+        name="iShares Russell 2000 ETF",
+        asset_class="Actions US Small Cap",
+    ),
+    AssetInfo(
+        ticker="VTI",
+        name="Vanguard Total Stock Market ETF",
+        asset_class="Actions US Large/Mid/Small",
+    ),
+    AssetInfo(
+        ticker="VGK", name="Vanguard FTSE Europe ETF", asset_class="Actions Europe"
+    ),
+    AssetInfo(
+        ticker="EEM",
+        name="iShares MSCI Emerging Markets ETF",
+        asset_class="Actions Marchés Émergents",
+    ),
+    AssetInfo(
+        ticker="TLT",
+        name="iShares 20+ Year Treasury Bond ETF",
+        asset_class="Obligations US Long Terme",
+    ),
+    AssetInfo(
+        ticker="IEF",
+        name="iShares 7-10 Year Treasury Bond ETF",
+        asset_class="Obligations US Moyen Terme",
+    ),
+    AssetInfo(
+        ticker="SHY",
+        name="iShares 1-3 Year Treasury Bond ETF",
+        asset_class="Obligations US Court Terme",
+    ),
+    AssetInfo(
+        ticker="AGG",
+        name="iShares Core U.S. Aggregate Bond ETF",
+        asset_class="Obligations US Globales",
+    ),
+    AssetInfo(
+        ticker="BND",
+        name="Vanguard Total Bond Market ETF",
+        asset_class="Obligations Marché Total",
+    ),
+    AssetInfo(
+        ticker="TIP",
+        name="iShares TIPS Bond ETF",
+        asset_class="Obligations US Inflation",
+    ),
+    AssetInfo(
+        ticker="LQD",
+        name="iShares iBoxx $ Investment Grade Corporate Bond ETF",
+        asset_class="Obligations Crédit IG",
+    ),
+    AssetInfo(
+        ticker="HYG",
+        name="iShares iBoxx $ High Yield Corporate Bond ETF",
+        asset_class="Obligations Haut Rendement",
+    ),
+    AssetInfo(
+        ticker="GLD", name="SPDR Gold Shares", asset_class="Matières Premières (Or)"
+    ),
+    AssetInfo(
+        ticker="DBC",
+        name="Invesco DB Commodity Index Tracking Fund",
+        asset_class="Matières Premières Diversifiées",
+    ),
+    AssetInfo(
+        ticker="VNQ",
+        name="Vanguard Real Estate ETF",
+        asset_class="Immobilier US (REITs)",
+    ),
+    AssetInfo(ticker="AAPL", name="Apple Inc.", asset_class="Actions Individuelles US"),
+    AssetInfo(
+        ticker="MSFT",
+        name="Microsoft Corporation",
+        asset_class="Actions Individuelles US",
+    ),
+    AssetInfo(
+        ticker="NVDA", name="NVIDIA Corporation", asset_class="Actions Individuelles US"
+    ),
+    AssetInfo(
+        ticker="AMZN", name="Amazon.com Inc.", asset_class="Actions Individuelles US"
+    ),
+    AssetInfo(
+        ticker="GOOGL", name="Alphabet Inc.", asset_class="Actions Individuelles US"
+    ),
+    AssetInfo(
+        ticker="META",
+        name="Meta Platforms Inc.",
+        asset_class="Actions Individuelles US",
+    ),
+    AssetInfo(
+        ticker="BRK-B",
+        name="Berkshire Hathaway Inc.",
+        asset_class="Actions Individuelles US",
+    ),
+    AssetInfo(ticker="BTC-USD", name="Bitcoin USD", asset_class="Crypto-actifs"),
+    AssetInfo(ticker="ETH-USD", name="Ethereum USD", asset_class="Crypto-actifs"),
+]
+
+ASSET_NAMES: dict[str, str] = {item.ticker: item.name for item in ASSET_DATABASE}
+
+
+def _get_asset_name(ticker: str) -> str:
+    """Return friendly name for ticker or ticker symbol if uncatalogued."""
+    return ASSET_NAMES.get(ticker.upper(), ticker.upper())
+
 
 PRESET_PORTFOLIOS: list[PresetPortfolio] = [
     PresetPortfolio(
@@ -380,6 +498,7 @@ def optimize_portfolio(request: OptimizationRequest) -> OptimizationResponse:
     assets_breakdown = [
         AssetWeight(
             ticker=ticker,
+            name=_get_asset_name(ticker),
             weight=weights_dict[ticker],
             risk_contribution=risk_contrib_dict[ticker],
             marginal_risk=float(marginal_risks[ticker]),
@@ -633,6 +752,7 @@ def run_studio_analysis(request: BacktestRequest) -> BacktestResponse:
     assets_breakdown = [
         AssetWeight(
             ticker=ticker,
+            name=_get_asset_name(ticker),
             weight=float(weights_series[ticker]),
             risk_contribution=float(risk_shares[ticker]),
             marginal_risk=float(marginal_risks[ticker]),

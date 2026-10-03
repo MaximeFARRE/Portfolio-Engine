@@ -87,6 +87,17 @@ def test_presets_endpoint() -> None:
     assert classic_60_40["custom_weights"] == {"SPY": 0.6, "TLT": 0.4}
 
 
+def test_assets_endpoint() -> None:
+    client = TestClient(app)
+    response = client.get("/api/assets")
+    assert response.status_code == 200
+    assets = response.json()
+    assert len(assets) >= 15
+    spy = next(a for a in assets if a["ticker"] == "SPY")
+    assert spy["name"] == "SPDR S&P 500 ETF Trust"
+    assert "Actions" in spy["asset_class"]
+
+
 def test_optimize_service_and_endpoint(mock_aligned_prices: pd.DataFrame) -> None:
     client = TestClient(app)
 

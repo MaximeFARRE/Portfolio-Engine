@@ -8,10 +8,19 @@ from typing import Literal
 from pydantic import BaseModel, Field, model_validator
 
 
-class AssetWeight(BaseModel):
-    """Asset ticker with allocated weight and risk metrics."""
+class AssetInfo(BaseModel):
+    """Metadata for an asset available in the curated database catalogue."""
 
     ticker: str
+    name: str
+    asset_class: str
+
+
+class AssetWeight(BaseModel):
+    """Asset ticker with allocated weight, descriptive name, and risk metrics."""
+
+    ticker: str
+    name: str | None = None
     weight: float = Field(..., description="Portfolio weight between 0 and 1")
     risk_contribution: float = Field(
         default=0.0, description="Percentage contribution to total portfolio risk"

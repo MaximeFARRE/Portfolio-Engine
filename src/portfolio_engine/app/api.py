@@ -10,6 +10,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from portfolio_engine.app.schemas import (
+    AssetInfo,
     BacktestRequest,
     BacktestResponse,
     OptimizationRequest,
@@ -18,6 +19,7 @@ from portfolio_engine.app.schemas import (
     TearsheetRequest,
 )
 from portfolio_engine.app.services import (
+    ASSET_DATABASE,
     PRESET_PORTFOLIOS,
     generate_app_tearsheet,
     optimize_portfolio,
@@ -45,6 +47,12 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 def health_check() -> dict[str, str]:
     """Healthcheck endpoint."""
     return {"status": "ok", "version": "0.1.1", "engine": "Portfolio-Engine"}
+
+
+@app.get("/api/assets", response_model=list[AssetInfo])
+def list_assets() -> list[AssetInfo]:
+    """List curated assets catalogue with tickers, names, and asset classes."""
+    return ASSET_DATABASE
 
 
 @app.get("/api/presets", response_model=list[PresetPortfolio])
