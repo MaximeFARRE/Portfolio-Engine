@@ -71,6 +71,7 @@ def test_studio_identifies_results_as_in_sample_analysis() -> None:
     assert "IN-SAMPLE · pas un backtest OOS" in response.text
     assert "Optimiser & Analyser" in response.text
     assert "Optimiser & Backtester" not in response.text
+    assert "Évaluation Hors Échantillon (OOS)" in response.text
 
 
 def test_presets_endpoint() -> None:
@@ -264,3 +265,41 @@ def test_out_of_sample_analysis_starts_after_the_training_observation(
     assert result["timeseries"][1]["date"] == mock_aligned_prices.index[60].strftime(
         "%Y-%m-%d"
     )
+
+
+def test_out_of_sample_optimization_requests_only_training_history(
+    mock_aligned_prices: pd.DataFrame, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = TestClient(app)
+    requested_end_dates: list[str] = []
+
+    def record_adjusted_load(ticker: str, start: str, end: str) -> pd.Series[float]:
+        requested_end_dates.append(end)
+        return mock_aligned_prices[ticker]
+
+    monkeypatch.setattr(
+        "portfolio_engine.app.services.load_yahoo_adjusted_close",
+        record_adjusted_load,
+    )
+    train_end = mock_aligned_prices.index[59]
+    first_oos_date = mock_aligned_prices.index[60].strftime("%Y-%m-%d")
+    response = client.post(
+        "/api/analyze",
+        json={
+            "tickers": ["SPY", "TLT"],
+            "strategy": "minimum_variance",
+            "evaluation_mode": "out_of_sample",
+            "train_end_date": train_end.strftime("%Y-%m-%d"),
+            "start_date": "2020-01-01",
+            "end_date": "2020-06-01",
+        },
+    )
+
+    assert response.status_code == 200
+    assert first_oos_date in requested_end_dates
+
+
+def test_tearsheet_rejects_unknown_run() -> None:
+    client = TestClient(app)
+    response = client.post("/api/tearsheet", json={"run_id": "unknown"})
+    assert response.status_code == 400
