@@ -146,6 +146,23 @@ def test_analysis_service_and_endpoint(mock_aligned_prices: pd.DataFrame) -> Non
     assert "stress_scenarios" in res
     assert "monitoring_alerts" in res
     assert "monthly_returns" in res
+    assert res["data_source"] == "Yahoo Finance (unversioned)"
+    assert (
+        res["execution_price_convention"]
+        == "Yahoo raw Close; next-observation execution"
+    )
+
+
+def test_analysis_rejects_incomplete_custom_weights() -> None:
+    client = TestClient(app)
+    response = client.post(
+        "/api/analyze",
+        json={
+            "tickers": ["SPY", "TLT"],
+            "custom_weights": {"SPY": 1.0},
+        },
+    )
+    assert response.status_code == 422
 
 
 def test_classic_60_40_weights_are_preserved_in_analysis(

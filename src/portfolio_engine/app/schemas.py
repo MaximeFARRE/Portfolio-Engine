@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from math import isclose, isfinite
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class AssetWeight(BaseModel):
@@ -88,6 +89,24 @@ class BacktestRequest(BaseModel):
     slippage_bps: float = Field(
         default=2.0, ge=0.0, description="Slippage in basis points"
     )
+
+    @model_validator(mode="after")
+    def validate_custom_weights(self) -> BacktestRequest:
+        """Require explicit custom allocations to be complete long-only weights."""
+        if self.custom_weights is None:
+            return self
+        if set(self.custom_weights) != set(self.tickers):
+            raise ValueError(
+                "custom_weights must contain exactly the requested tickers"
+            )
+        if any(
+            not isfinite(weight) or weight < 0.0
+            for weight in self.custom_weights.values()
+        ):
+            raise ValueError("custom_weights must be finite and non-negative")
+        if not isclose(sum(self.custom_weights.values()), 1.0, abs_tol=1e-12):
+            raise ValueError("custom_weights must sum to one")
+        return self
 
 
 class KeyPerformanceIndicators(BaseModel):
@@ -185,6 +204,11 @@ class BacktestResponse(BaseModel):
     evaluation_mode: Literal["in_sample", "out_of_sample"] = "in_sample"
     train_end_date: str | None = None
     evaluation_start_date: str
+    data_source: str
+    execution_price_convention: str
+    total_return_convention: str
+    data_start_date: str
+    data_end_date: str
     strategy: str
     strategy_label: str
     tickers: list[str]
