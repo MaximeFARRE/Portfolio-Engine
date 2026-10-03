@@ -7,7 +7,7 @@ from typing import Any
 import pandas as pd
 import pytest
 
-from portfolio_engine.data import load_yahoo_adjusted_close
+from portfolio_engine.data import load_yahoo_adjusted_close, load_yahoo_close
 from portfolio_engine.returns import simple_returns
 
 
@@ -41,6 +41,27 @@ def test_load_yahoo_adjusted_close_returns_clean_series(
         "threads": False,
         "multi_level_index": False,
     }
+
+
+def test_load_yahoo_close_disables_adjustment_for_execution_prices(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, Any] = {}
+
+    def fake_download(ticker: str, **kwargs: object) -> pd.DataFrame:
+        captured["ticker"] = ticker
+        captured.update(kwargs)
+        return pd.DataFrame(
+            {"Close": [100.0, 101.0]},
+            index=pd.to_datetime(["2024-01-02", "2024-01-03"]),
+        )
+
+    monkeypatch.setattr("portfolio_engine.data.yf.download", fake_download)
+
+    prices = load_yahoo_close("SPY", "2024-01-02", "2024-01-04")
+
+    assert prices.tolist() == [100.0, 101.0]
+    assert captured["auto_adjust"] is False
 
 
 @pytest.mark.parametrize(
