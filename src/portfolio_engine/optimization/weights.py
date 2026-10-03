@@ -58,6 +58,7 @@ def mean_variance(
     initial_weights = _initial_weights(lower, upper)
 
     objective: Callable[[np.ndarray], float]
+    gradient: Callable[[np.ndarray], np.ndarray] | None = None
     if target_return is None:
         if not np.isfinite(risk_aversion) or risk_aversion <= 0.0:
             raise ValueError("risk_aversion must be finite and positive")
@@ -68,6 +69,11 @@ def mean_variance(
             )
 
         constraints: list[dict[str, object]] = [_full_investment_constraint()]
+
+        def objective_gradient(weights: np.ndarray) -> np.ndarray:
+            return np.asarray(risk_aversion * matrix @ weights - means, dtype=float)
+
+        gradient = objective_gradient
     else:
         if not np.isfinite(target_return):
             raise ValueError("target_return must be finite")
@@ -99,6 +105,7 @@ def mean_variance(
         method="SLSQP",
         bounds=list(zip(lower, upper, strict=True)),
         constraints=constraints,
+        jac=gradient,
         options={"ftol": 1e-12, "maxiter": 1_000},
     )
     if not solution.success:

@@ -47,3 +47,10 @@ python_version = "3.12"
 strict = true
 files = ["src", "tests", "examples"]
 warn_unused_configs = true
+
+[tool.semantic_release]
+branch = "main"
+tag_format = "v{version}"
+version_toml = ["pyproject.toml:project.version"]
+major_on_zero = false
+commit_message = "chore(release): {version} [skip ci]"

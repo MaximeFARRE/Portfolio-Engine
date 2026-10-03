@@ -36,6 +36,17 @@ uv run mypy
 uv run pytest
 ```
 
+## Releases
+
+The `main` branch is released automatically after every merged pull request.
+The release workflow increments the patch version, updates `pyproject.toml`,
+creates a signed-off release commit, tags it as `vX.Y.Z`, and publishes GitHub
+release notes. The repository starts at `v0.1.0`.
+
+For an intentional minor or major release, run the release workflow manually
+from GitHub after changing its bump type. Pull-request titles should follow
+[Conventional Commits](https://www.conventionalcommits.org/).
+
 ## Project layout
 
 ```text
