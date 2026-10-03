@@ -12,7 +12,7 @@ import pandas as pd
 from portfolio_engine.backtest_types import BacktestResult, ExecutedFill
 from portfolio_engine.execution import ExecutionConfig, apply_financing, execute_orders
 from portfolio_engine.orders import orders_for_target
-from portfolio_engine.portfolio import Allocation, Portfolio
+from portfolio_engine.portfolio import Allocation, Portfolio, Position
 
 
 def run_backtest(
@@ -20,14 +20,28 @@ def run_backtest(
     signals: Mapping[pd.Timestamp, Allocation],
     initial_cash: float,
     execution_config: ExecutionConfig | None = None,
+    *,
+    total_return_prices: pd.DataFrame | None = None,
 ) -> BacktestResult:
-    """Run a portfolio backtest with every signal executed at the next price.
+    """Run a portfolio backtest using executable prices and optional total returns.
 
     A signal dated ``t`` is observed only after the price at ``t`` is known and
     is executed using the next supplied price row. Signals on the final price
     date are rejected because no valid execution observation exists.
+
+    ``prices`` must contain observable executable/mark prices. When supplied,
+    ``total_return_prices`` must have identical labels and represents a separate
+    adjusted or total-return series. The difference between its period return
+    and the executable-price return is reinvested into position quantities
+    before next-observation execution. If omitted, the backtest is price-return
+    only and no distributions or corporate-action return adjustments are made.
     """
     price_values = _validate_prices(prices)
+    total_return_values = (
+        price_values
+        if total_return_prices is None
+        else _validated_total_return_prices(total_return_prices, prices)
+    )
     price_index = cast(pd.DatetimeIndex, prices.index)
     if not isfinite(initial_cash) or initial_cash <= 0.0:
         raise ValueError("initial_cash must be finite and strictly positive")
@@ -44,6 +58,13 @@ def run_backtest(
         if row_number > 0:
             previous_prices = _prices_at(symbols, price_values, row_number - 1)
             portfolio = apply_financing(portfolio, previous_prices, config)
+            portfolio = _apply_total_return_adjustment(
+                portfolio,
+                symbols,
+                price_values,
+                total_return_values,
+                row_number,
+            )
             signal = signals.get(prices.index[row_number - 1])
             if signal is not None:
                 orders = orders_for_target(portfolio, signal, current_prices)
@@ -100,6 +121,44 @@ def _validate_prices(prices: pd.DataFrame) -> np.ndarray:
     if not np.isfinite(values).all() or (values <= 0.0).any():
         raise ValueError("prices must be finite and strictly positive")
     return values
+
+
+def _validated_total_return_prices(
+    total_return_prices: pd.DataFrame, market_prices: pd.DataFrame
+) -> np.ndarray:
+    values = _validate_prices(total_return_prices)
+    if not total_return_prices.index.equals(market_prices.index) or not (
+        total_return_prices.columns.equals(market_prices.columns)
+    ):
+        raise ValueError(
+            "total_return_prices must have the same index and columns as prices"
+        )
+    return values
+
+
+def _apply_total_return_adjustment(
+    portfolio: Portfolio,
+    symbols: list[str],
+    market_values: np.ndarray,
+    total_return_values: np.ndarray,
+    row_number: int,
+) -> Portfolio:
+    """Reinvest the return not explained by executable-price appreciation."""
+    symbol_columns = {symbol: column for column, symbol in enumerate(symbols)}
+    total_returns = (
+        total_return_values[row_number] / total_return_values[row_number - 1]
+    )
+    market_returns = market_values[row_number] / market_values[row_number - 1]
+    quantity_factors = total_returns / market_returns
+    positions = tuple(
+        Position(
+            position.instrument,
+            position.quantity
+            * quantity_factors[symbol_columns[position.instrument.symbol]],
+        )
+        for position in portfolio.positions
+    )
+    return Portfolio(positions, portfolio.cash, portfolio.base_currency)
 
 
 def _validate_signals(
