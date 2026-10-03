@@ -206,6 +206,17 @@ class MonitoringAlertResult(BaseModel):
     threshold_value: float
 
 
+class DrawdownEpisode(BaseModel):
+    """Historical drawdown episode with start, valley, recovery, and duration."""
+
+    start_date: str
+    trough_date: str
+    recovery_date: str | None = None
+    drawdown: float
+    total_days: int
+    recovery_days: int | None = None
+
+
 class BacktestResponse(BaseModel):
     """Comprehensive in-sample analysis response for Portfolio Studio."""
 
@@ -231,6 +242,7 @@ class BacktestResponse(BaseModel):
     factor_decomposition: FactorRiskResult | None = None
     monitoring_alerts: list[MonitoringAlertResult]
     monthly_returns: dict[str, dict[str, float]]
+    drawdown_episodes: list[DrawdownEpisode] = Field(default_factory=list)
 
 
 class TearsheetRequest(BaseModel):

@@ -52,6 +52,7 @@ from portfolio_engine.app.schemas import (
     BacktestRequest,
     BacktestResponse,
     BenchmarkComparisonResult,
+    DrawdownEpisode,
     FactorRiskResult,
     KeyPerformanceIndicators,
     MonitoringAlertResult,
@@ -519,6 +520,77 @@ def optimize_portfolio(request: OptimizationRequest) -> OptimizationResponse:
     )
 
 
+def compute_drawdown_episodes(
+    nav: pd.Series[float], top_n: int = 5
+) -> list[DrawdownEpisode]:
+    """Calculate top historical drawdown episodes with durations and recovery dates.
+    """
+    if len(nav) < 2:
+        return []
+
+    running_peak = nav.cummax()
+    dd = nav / running_peak - 1.0
+
+    episodes: list[DrawdownEpisode] = []
+    in_drawdown = False
+    start_idx = 0
+    trough_idx = 0
+    min_dd = 0.0
+
+    for i in range(len(nav)):
+        current_dd = float(dd.iloc[i])
+        current_date = nav.index[i]
+
+        if current_dd < 0:
+            if not in_drawdown:
+                in_drawdown = True
+                start_idx = max(0, i - 1)
+                trough_idx = i
+                min_dd = current_dd
+            else:
+                if current_dd < min_dd:
+                    min_dd = current_dd
+                    trough_idx = i
+        else:
+            if in_drawdown:
+                start_date = nav.index[start_idx]
+                trough_date = nav.index[trough_idx]
+                recovery_date = current_date
+                total_days = int((recovery_date - start_date).days)
+                recovery_days = int((recovery_date - trough_date).days)
+
+                episodes.append(
+                    DrawdownEpisode(
+                        start_date=pd.Timestamp(start_date).strftime("%Y-%m-%d"),
+                        trough_date=pd.Timestamp(trough_date).strftime("%Y-%m-%d"),
+                        recovery_date=pd.Timestamp(recovery_date).strftime("%Y-%m-%d"),
+                        drawdown=float(min_dd),
+                        total_days=total_days,
+                        recovery_days=recovery_days,
+                    )
+                )
+                in_drawdown = False
+                min_dd = 0.0
+
+    if in_drawdown:
+        start_date = nav.index[start_idx]
+        trough_date = nav.index[trough_idx]
+        total_days = int((nav.index[-1] - start_date).days)
+        episodes.append(
+            DrawdownEpisode(
+                start_date=pd.Timestamp(start_date).strftime("%Y-%m-%d"),
+                trough_date=pd.Timestamp(trough_date).strftime("%Y-%m-%d"),
+                recovery_date=None,
+                drawdown=float(min_dd),
+                total_days=total_days,
+                recovery_days=None,
+            )
+        )
+
+    episodes.sort(key=lambda ep: ep.drawdown)
+    return episodes[:top_n]
+
+
 def run_studio_analysis(request: BacktestRequest) -> BacktestResponse:
     """Calculate the current in-sample portfolio analysis and diagnostics.
 
@@ -896,6 +968,7 @@ def run_studio_analysis(request: BacktestRequest) -> BacktestResponse:
         factor_decomposition=factor_decomp,
         monitoring_alerts=monitoring_results,
         monthly_returns=monthly_data,
+        drawdown_episodes=compute_drawdown_episodes(portfolio_nav),
     )
     STUDIO_ANALYSIS_RUNS[run_id] = StudioAnalysisRun(portfolio_nav, bench_nav)
     return response
