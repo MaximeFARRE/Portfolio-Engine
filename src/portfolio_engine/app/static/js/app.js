@@ -22,6 +22,8 @@ class PortfolioStudioApp {
       strategy: 'equal_risk_contribution',
       startDate: '2018-01-01',
       endDate: '2025-01-01',
+      evaluationMode: 'in_sample',
+      trainEndDate: '2022-12-30',
       benchmark: 'SPY',
       rebalance: 'monthly',
       costsBps: 5.0,
@@ -76,6 +78,9 @@ class PortfolioStudioApp {
     this.strategySelect = document.getElementById('strategy-select');
     this.startDateInput = document.getElementById('start-date');
     this.endDateInput = document.getElementById('end-date');
+    this.evaluationModeSelect = document.getElementById('evaluation-mode-select');
+    this.trainEndDateInput = document.getElementById('train-end-date');
+    this.trainEndDateGroup = document.getElementById('train-end-date-group');
     this.quickRangeBtns = document.querySelectorAll('.range-btn');
     this.rebalanceSelect = document.getElementById('rebalance-select');
     this.benchmarkInput = document.getElementById('benchmark-input');
@@ -88,6 +93,7 @@ class PortfolioStudioApp {
     this.portfolioTitle = document.getElementById('portfolio-title');
     this.badgeStrategy = document.getElementById('badge-strategy');
     this.badgePeriod = document.getElementById('badge-period');
+    this.badgeEvaluation = document.getElementById('badge-evaluation');
     this.badgeObs = document.getElementById('badge-obs');
 
     // Scorecards (6 cards)
@@ -219,6 +225,11 @@ class PortfolioStudioApp {
       this.state.strategy = e.target.value;
     });
 
+    this.evaluationModeSelect.addEventListener('change', (e) => {
+      const isOutOfSample = e.target.value === 'out_of_sample';
+      this.trainEndDateGroup.classList.toggle('hidden', !isOutOfSample);
+    });
+
     // Run Button
     this.btnRunAnalysis.addEventListener('click', () => this.runAnalysis());
 
@@ -290,6 +301,8 @@ class PortfolioStudioApp {
 
     this.state.startDate = this.startDateInput.value;
     this.state.endDate = this.endDateInput.value;
+    this.state.evaluationMode = this.evaluationModeSelect.value;
+    this.state.trainEndDate = this.trainEndDateInput.value;
     this.state.strategy = this.strategySelect.value;
     this.state.benchmark = this.benchmarkInput.value.trim().toUpperCase() || 'SPY';
     this.state.rebalance = this.rebalanceSelect.value;
@@ -299,6 +312,7 @@ class PortfolioStudioApp {
     const payload = {
       tickers: this.state.tickers,
       strategy: this.state.strategy,
+      evaluation_mode: this.state.evaluationMode,
       benchmark: this.state.benchmark,
       start_date: this.state.startDate,
       end_date: this.state.endDate,
@@ -309,6 +323,9 @@ class PortfolioStudioApp {
     };
     if (this.state.customWeights) {
       payload.custom_weights = this.state.customWeights;
+    }
+    if (this.state.evaluationMode === 'out_of_sample') {
+      payload.train_end_date = this.state.trainEndDate;
     }
 
     try {
@@ -339,6 +356,9 @@ class PortfolioStudioApp {
     // Badges & Labels
     this.badgeStrategy.textContent = data.strategy_label;
     this.badgePeriod.textContent = `${this.state.startDate} ➔ ${this.state.endDate}`;
+    this.badgeEvaluation.textContent = data.evaluation_mode === 'out_of_sample'
+      ? `OOS dès le ${data.evaluation_start_date} · train fini le ${data.train_end_date}`
+      : 'Exploration In-Sample';
     this.badgeObs.textContent = `${data.kpis.total_observations} séances (${data.kpis.calendar_years.toFixed(1)} ans)`;
     this.legendBenchLabel.textContent = this.state.benchmark;
     this.tableBenchLabel.textContent = this.state.benchmark;

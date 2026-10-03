@@ -334,6 +334,9 @@ html, body {
 .form-group {
   margin-bottom: 14px;
 }
+.form-group.hidden {
+  display: none;
+}
 .form-label {
   display: block;
   font-size: 11px;

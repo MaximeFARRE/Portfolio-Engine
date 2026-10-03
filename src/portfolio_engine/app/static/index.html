@@ -171,6 +171,18 @@
             </div>
           </div>
 
+          <div class="form-group">
+            <label class="form-label" for="evaluation-mode-select">Mode d'Évaluation</label>
+            <select id="evaluation-mode-select" class="form-select">
+              <option value="in_sample" selected>Exploration In-Sample</option>
+              <option value="out_of_sample">Évaluation Hors Échantillon (OOS)</option>
+            </select>
+            <div id="train-end-date-group" class="form-group hidden">
+              <label class="sub-label" for="train-end-date">Fin de l'échantillon d'estimation</label>
+              <input type="date" id="train-end-date" class="form-input" value="2022-12-30" />
+            </div>
+          </div>
+
           <!-- Advanced Settings & Costs -->
           <details class="settings-accordion" open>
             <summary>Hypothèses de Simulation</summary>
@@ -224,6 +236,7 @@
               <div class="header-tags">
                 <span class="tag-badge strategy-tag" id="badge-strategy">Equal Risk Contribution</span>
                 <span class="tag-badge insample-tag">IN-SAMPLE · pas un backtest OOS</span>
+                <span class="tag-badge period-tag" id="badge-evaluation">Exploration In-Sample</span>
                 <span class="tag-badge period-tag" id="badge-period">2018-01-01 ➔ 2025-01-01</span>
                 <span class="tag-badge obs-tag" id="badge-obs">-- obs</span>
               </div>
