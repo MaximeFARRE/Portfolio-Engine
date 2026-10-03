@@ -37,6 +37,7 @@ def walk_forward_evaluate[ModelT](
 
     out_of_sample: list[pd.Series[float]] = []
     seen_test_timestamps: set[pd.Timestamp] = set()
+    previous_test_end: pd.Timestamp | None = None
     for fold in folds:
         if (
             not fold.train_index.isin(data.index).all()
@@ -45,7 +46,10 @@ def walk_forward_evaluate[ModelT](
             raise ValueError("fold timestamps must be present in data")
         if seen_test_timestamps.intersection(fold.test_index):
             raise ValueError("test folds must not overlap")
+        if previous_test_end is not None and fold.test_index[0] <= previous_test_end:
+            raise ValueError("test folds must be supplied in chronological order")
         seen_test_timestamps.update(fold.test_index)
+        previous_test_end = fold.test_index[-1]
 
         model = fit(data.loc[fold.train_index].copy())
         returns = evaluate(model, data.loc[fold.test_index].copy())
