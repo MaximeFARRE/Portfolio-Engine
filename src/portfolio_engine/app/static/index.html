@@ -315,6 +315,10 @@
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>
               <span>6. Frontière & Optimisation</span>
             </button>
+            <button type="button" class="subnav-tab" data-subtab="simulation">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"></path></svg>
+              <span>7. Monte Carlo & Robustesse</span>
+            </button>
           </nav>
 
           <!-- ================================================================= -->
@@ -657,6 +661,87 @@
                     </tr>
                   </thead>
                   <tbody id="lab-strategies-tbody">
+                    <!-- Dynamically populated -->
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+          </div>
+
+          <!-- ================================================================= -->
+          <!-- SUBTAB 7: VALIDATION, MONTE CARLO & ROBUSTESSE                    -->
+          <!-- ================================================================= -->
+          <div class="subtab-pane" id="subtab-simulation">
+
+            <!-- Card 1: Projection Monte Carlo Fan Chart -->
+            <div class="split-card">
+              <div class="card-header">
+                <div class="header-titles">
+                  <h3>Projection Prospective Monte Carlo (Fan Chart des Trajectoires)</h3>
+                  <span class="card-hint">Simulation multivariée (Student-t à queues épaisses) préservant corrélations et volatilités extrêmes</span>
+                </div>
+                <div class="chart-controls">
+                  <div class="horizon-toggle-group">
+                    <span class="control-label">Horizon de projection :</span>
+                    <button type="button" class="btn-sm horizon-btn" data-years="1">1 An</button>
+                    <button type="button" class="btn-sm horizon-btn active" data-years="3">3 Ans</button>
+                    <button type="button" class="btn-sm horizon-btn" data-years="5">5 Ans</button>
+                  </div>
+                </div>
+              </div>
+              <div class="chart-wrapper">
+                <svg id="svg-fan-chart" class="main-svg-chart" viewBox="0 0 960 320" preserveAspectRatio="xMidYMid meet"></svg>
+                <div id="fan-tooltip" class="chart-tooltip hidden"></div>
+              </div>
+            </div>
+
+            <!-- Card 2: Distributions Bootstrap des Métriques -->
+            <div class="split-card">
+              <div class="card-header">
+                <h3>Distributions Empiriques Bootstrap (Intervalles de Confiance)</h3>
+                <span class="card-hint">Génération de 1 000 scénarios stationnaires par blocs pour évaluer la robustesse des métriques</span>
+              </div>
+              <div class="table-container">
+                <table class="data-table" id="table-bootstrap-metrics">
+                  <thead>
+                    <tr>
+                      <th>Métrique Clé</th>
+                      <th class="text-right">Moyenne Bootstrap</th>
+                      <th class="text-right">Écart-Type</th>
+                      <th class="text-right">P5 (Pire 5%)</th>
+                      <th class="text-right">P25</th>
+                      <th class="text-right">Médiane (P50)</th>
+                      <th class="text-right">P75</th>
+                      <th class="text-right">P95 (Optimiste 5%)</th>
+                    </tr>
+                  </thead>
+                  <tbody id="bootstrap-metrics-tbody">
+                    <!-- Dynamically populated -->
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- Card 3: Sensibilité aux Frais de Transaction (Cost Drag) -->
+            <div class="split-card">
+              <div class="card-header">
+                <h3>Sensibilité aux Frais de Transaction & Slippage (Cost Drag)</h3>
+                <span class="card-hint">Dégradation des performances en fonction des coûts d'exécution (de 0 bps à 100 bps)</span>
+              </div>
+              <div class="table-container">
+                <table class="data-table" id="table-cost-sensitivity">
+                  <thead>
+                    <tr>
+                      <th>Frais Simulés (bps)</th>
+                      <th class="text-right">CAGR Net</th>
+                      <th class="text-right">Ratio de Sharpe</th>
+                      <th class="text-right">Volatilité Annualisée</th>
+                      <th class="text-right">Max Drawdown</th>
+                      <th class="text-right">Perte de Rendement (Drag)</th>
+                    </tr>
+                  </thead>
+                  <tbody id="cost-sensitivity-tbody">
                     <!-- Dynamically populated -->
                   </tbody>
                 </table>

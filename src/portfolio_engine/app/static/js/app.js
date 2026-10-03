@@ -195,6 +195,14 @@ class PortfolioStudioApp {
     this.frontierTooltip = document.getElementById('frontier-tooltip');
     this.labStrategiesTbody = document.getElementById('lab-strategies-tbody');
 
+    // Simulation & Robustness Elements
+    this.svgFanChart = document.getElementById('svg-fan-chart');
+    this.fanTooltip = document.getElementById('fan-tooltip');
+    this.horizonBtns = document.querySelectorAll('.horizon-btn');
+    this.bootstrapMetricsTbody = document.getElementById('bootstrap-metrics-tbody');
+    this.costSensitivityTbody = document.getElementById('cost-sensitivity-tbody');
+    this.state.simulationHorizon = 3;
+
     // Tearsheet Modal
     this.btnOpenTearsheet = document.getElementById('btn-open-tearsheet');
     this.tearsheetModal = document.getElementById('tearsheet-modal');
@@ -388,6 +396,16 @@ class PortfolioStudioApp {
       }
     });
 
+    // Simulation horizon toggle
+    this.horizonBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.horizonBtns.forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        this.state.simulationHorizon = parseInt(btn.dataset.years, 10);
+        this.fetchValidationSimulation();
+      });
+    });
+
     // Chart hover
     this.svgChart.addEventListener('mousemove', (e) => this.handleChartHover(e));
     this.svgChart.addEventListener('mouseleave', () => this.chartTooltip.classList.add('hidden'));
@@ -522,6 +540,9 @@ class PortfolioStudioApp {
       } catch (labErr) {
         console.warn('Optimization lab calculation failed:', labErr);
       }
+
+      // Fetch Validation & Monte Carlo Simulation
+      await this.fetchValidationSimulation();
     } catch (err) {
       console.error(err);
       alert(`Erreur d'analyse : ${err.message}`);
@@ -1483,6 +1504,231 @@ class PortfolioStudioApp {
       });
 
       this.labStrategiesTbody.appendChild(tr);
+    });
+  }
+
+  async fetchValidationSimulation() {
+    try {
+      const simPayload = {
+        tickers: this.state.tickers,
+        strategy: this.state.strategy,
+        start_date: this.state.startDate,
+        end_date: this.state.endDate,
+        initial_capital: this.state.capital,
+        horizon_years: this.state.simulationHorizon || 3,
+        num_simulations: 500,
+      };
+      if (this.state.customWeights) {
+        simPayload.weights = this.state.customWeights;
+      }
+      const res = await fetch('/api/validation-simulation', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(simPayload),
+      });
+      if (res.ok) {
+        const simData = await res.json();
+        this.state.simData = simData;
+        this.renderValidationSimulation(simData);
+      }
+    } catch (err) {
+      console.warn('Simulation calculation failed:', err);
+    }
+  }
+
+  renderValidationSimulation(simData) {
+    if (!simData) return;
+    this.renderFanChart(simData);
+    this.renderBootstrapMetricsTable(simData.bootstrap_metrics);
+    this.renderCostSensitivityTable(simData.cost_sensitivities);
+  }
+
+  renderFanChart(simData) {
+    if (!this.svgFanChart) return;
+    const trajectories = simData.trajectories || [];
+    if (!trajectories.length) {
+      this.svgFanChart.innerHTML = '<text x="480" y="160" text-anchor="middle" fill="#64748B">Simulation non disponible</text>';
+      return;
+    }
+
+    const initCap = simData.initial_capital || 10000.0;
+    const years = simData.horizon_years || 3;
+    const totalPeriods = years * 252;
+
+    const width = 960;
+    const height = 320;
+    const padding = { top: 25, right: 40, bottom: 40, left: 75 };
+    const plotW = width - padding.left - padding.right;
+    const plotH = height - padding.top - padding.bottom;
+
+    let yMin = initCap * 0.7;
+    let yMax = initCap * 1.3;
+
+    trajectories.forEach((pt) => {
+      yMin = Math.min(yMin, pt.p5);
+      yMax = Math.max(yMax, pt.p95);
+    });
+    yMin = Math.max(0, yMin * 0.92);
+    yMax = yMax * 1.08;
+
+    const xScale = (period) => padding.left + (period / totalPeriods) * plotW;
+    const yScale = (val) => padding.top + plotH - ((val - yMin) / (yMax - yMin)) * plotH;
+
+    // Grid & Y labels
+    let gridSvg = '';
+    const numYSteps = 5;
+    for (let s = 0; s <= numYSteps; s++) {
+      const yVal = yMin + (s / numYSteps) * (yMax - yMin);
+      const gy = yScale(yVal);
+      gridSvg += `
+        <line x1="${padding.left}" y1="${gy}" x2="${width - padding.right}" y2="${gy}" stroke="#E2E8F0" stroke-dasharray="3,3" />
+        <text x="${padding.left - 8}" y="${gy + 4}" fill="#64748B" font-size="10" font-family="JetBrains Mono" text-anchor="end">$${Math.round(yVal).toLocaleString()}</text>
+      `;
+    }
+
+    // X labels (Years / Months)
+    let xLabelsSvg = '';
+    const stepMonths = years >= 5 ? 12 : 6;
+    const totalMonths = years * 12;
+    for (let m = 0; m <= totalMonths; m += stepMonths) {
+      const period = Math.round((m / 12) * 252);
+      const gx = xScale(period);
+      const labelStr = m === 0 ? 'T0' : `+${m} mois (${(m / 12).toFixed(m % 12 === 0 ? 0 : 1)}A)`;
+      xLabelsSvg += `
+        <line x1="${gx}" y1="${padding.top}" x2="${gx}" y2="${height - padding.bottom}" stroke="#E2E8F0" stroke-dasharray="3,3" />
+        <text x="${gx}" y="${height - padding.bottom + 18}" fill="#64748B" font-size="10" font-family="JetBrains Mono" text-anchor="middle">${labelStr}</text>
+      `;
+    }
+
+    // Baseline (Initial capital)
+    const baseGy = yScale(initCap);
+    const baselineSvg = `
+      <line x1="${padding.left}" y1="${baseGy}" x2="${width - padding.right}" y2="${baseGy}" stroke="#94A3B8" stroke-dasharray="4,4" stroke-width="1.5" />
+      <text x="${width - padding.right - 6}" y="${baseGy - 6}" fill="#64748B" font-size="9.5" font-family="JetBrains Mono" text-anchor="end">Capital Initial ($${initCap.toLocaleString()})</text>
+    `;
+
+    // Polygons: P5-P95 and P25-P75
+    let p5_95_upper = `M ${xScale(0)} ${yScale(initCap)}`;
+    let p5_95_lower = '';
+    let p25_75_upper = `M ${xScale(0)} ${yScale(initCap)}`;
+    let p25_75_lower = '';
+    let medianPathD = `M ${xScale(0)} ${yScale(initCap)}`;
+
+    trajectories.forEach((pt) => {
+      const gx = xScale(pt.period);
+      p5_95_upper += ` L ${gx} ${yScale(pt.p95)}`;
+      p5_95_lower = ` L ${gx} ${yScale(pt.p5)}` + p5_95_lower;
+
+      p25_75_upper += ` L ${gx} ${yScale(pt.p75)}`;
+      p25_75_lower = ` L ${gx} ${yScale(pt.p25)}` + p25_75_lower;
+
+      medianPathD += ` L ${gx} ${yScale(pt.p50)}`;
+    });
+
+    const p5_95_path = p5_95_upper + p5_95_lower + ` L ${xScale(0)} ${yScale(initCap)} Z`;
+    const p25_75_path = p25_75_upper + p25_75_lower + ` L ${xScale(0)} ${yScale(initCap)} Z`;
+
+    this.svgFanChart.innerHTML = `
+      <defs>
+        <linearGradient id="fan95Grad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#2563EB" stop-opacity="0.15"/>
+          <stop offset="100%" stop-color="#2563EB" stop-opacity="0.04"/>
+        </linearGradient>
+        <linearGradient id="fan75Grad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#2563EB" stop-opacity="0.30"/>
+          <stop offset="100%" stop-color="#2563EB" stop-opacity="0.10"/>
+        </linearGradient>
+      </defs>
+      ${gridSvg}
+      ${xLabelsSvg}
+      ${baselineSvg}
+      <path d="${p5_95_path}" fill="url(#fan95Grad)" stroke="none" />
+      <path d="${p25_75_path}" fill="url(#fan75Grad)" stroke="none" />
+      <path d="${medianPathD}" fill="none" stroke="#2563EB" stroke-width="2.5" stroke-linecap="round" />
+    `;
+
+    // Tooltip interaction
+    this.svgFanChart.onmousemove = (e) => {
+      const rect = this.svgFanChart.getBoundingClientRect();
+      const mouseX = e.clientX - rect.left;
+      if (mouseX < padding.left || mouseX > width - padding.right) {
+        this.fanTooltip.classList.add('hidden');
+        return;
+      }
+      const fraction = (mouseX - padding.left) / plotW;
+      const targetPeriod = fraction * totalPeriods;
+      let closestPt = trajectories[0];
+      let minDiff = Infinity;
+      trajectories.forEach((pt) => {
+        const diff = Math.abs(pt.period - targetPeriod);
+        if (diff < minDiff) {
+          minDiff = diff;
+          closestPt = pt;
+        }
+      });
+      if (closestPt) {
+        const monthNum = Math.round((closestPt.period / 252) * 12);
+        this.fanTooltip.innerHTML = `
+          <strong>Mois +${monthNum} (${(closestPt.period / 252).toFixed(1)} ans)</strong><br/>
+          P95 (Optimiste 5%): <strong style="color: #059669;">$${Math.round(closestPt.p95).toLocaleString()}</strong><br/>
+          P75 (Quartile Sup): <strong>$${Math.round(closestPt.p75).toLocaleString()}</strong><br/>
+          P50 (Médiane): <strong style="color: #2563EB;">$${Math.round(closestPt.p50).toLocaleString()}</strong><br/>
+          P25 (Quartile Inf): <strong>$${Math.round(closestPt.p25).toLocaleString()}</strong><br/>
+          P5 (Pire 5%): <strong style="color: #DC2626;">$${Math.round(closestPt.p5).toLocaleString()}</strong>
+        `;
+        this.fanTooltip.style.left = `${mouseX + 15}px`;
+        this.fanTooltip.style.top = `${e.clientY - rect.top - 10}px`;
+        this.fanTooltip.classList.remove('hidden');
+      }
+    };
+    this.svgFanChart.onmouseleave = () => this.fanTooltip.classList.add('hidden');
+  }
+
+  renderBootstrapMetricsTable(metrics) {
+    if (!this.bootstrapMetricsTbody || !metrics) return;
+    this.bootstrapMetricsTbody.innerHTML = '';
+    const isPctMetric = (m) => m.toLowerCase().includes('cagr') || m.toLowerCase().includes('drawdown') || m.toLowerCase().includes('volatility');
+
+    metrics.forEach((row) => {
+      const tr = document.createElement('tr');
+      const isPct = isPctMetric(row.metric);
+      const fmt = (v) => isPct ? `${(v * 100).toFixed(2)}%` : v.toFixed(2);
+      const isNegativeBad = row.metric.toLowerCase().includes('drawdown');
+
+      tr.innerHTML = `
+        <td style="font-weight: 700; color: #0F172A;">${row.metric}</td>
+        <td class="text-right" style="font-family: 'JetBrains Mono'; font-weight: 600;">${fmt(row.mean)}</td>
+        <td class="text-right" style="font-family: 'JetBrains Mono'; color: #64748B;">${fmt(row.std)}</td>
+        <td class="text-right" style="font-family: 'JetBrains Mono'; color: ${isNegativeBad ? '#DC2626' : '#64748B'};">${fmt(row.p5)}</td>
+        <td class="text-right" style="font-family: 'JetBrains Mono'; color: #475569;">${fmt(row.p25)}</td>
+        <td class="text-right" style="font-family: 'JetBrains Mono'; font-weight: 700; color: #2563EB;">${fmt(row.p50)}</td>
+        <td class="text-right" style="font-family: 'JetBrains Mono'; color: #475569;">${fmt(row.p75)}</td>
+        <td class="text-right" style="font-family: 'JetBrains Mono'; color: #059669; font-weight: 600;">${fmt(row.p95)}</td>
+      `;
+      this.bootstrapMetricsTbody.appendChild(tr);
+    });
+  }
+
+  renderCostSensitivityTable(sensitivities) {
+    if (!this.costSensitivityTbody || !sensitivities || !sensitivities.length) return;
+    this.costSensitivityTbody.innerHTML = '';
+    const baseCagr = sensitivities[0].cagr;
+
+    sensitivities.forEach((row) => {
+      const tr = document.createElement('tr');
+      const drag = baseCagr - row.cagr;
+      const dragStr = drag > 0.0001 ? `-${(drag * 100).toFixed(2)}%` : '0.00%';
+      const dragColor = drag > 0.01 ? '#DC2626' : (drag > 0.002 ? '#D97706' : '#059669');
+
+      tr.innerHTML = `
+        <td style="font-weight: 700; color: #0F172A; font-family: 'JetBrains Mono';">${row.cost_bps} bps</td>
+        <td class="text-right" style="font-family: 'JetBrains Mono'; font-weight: 700; color: #059669;">+${(row.cagr * 100).toFixed(2)}%</td>
+        <td class="text-right" style="font-family: 'JetBrains Mono'; font-weight: 600; color: #2563EB;">${row.sharpe_ratio.toFixed(2)}</td>
+        <td class="text-right" style="font-family: 'JetBrains Mono'; color: #475569;">${(row.annual_volatility * 100).toFixed(2)}%</td>
+        <td class="text-right" style="font-family: 'JetBrains Mono'; color: #DC2626;">${(row.max_drawdown * 100).toFixed(2)}%</td>
+        <td class="text-right" style="font-family: 'JetBrains Mono'; font-weight: 700; color: ${dragColor};">${dragStr}</td>
+      `;
+      this.costSensitivityTbody.appendChild(tr);
     });
   }
 
