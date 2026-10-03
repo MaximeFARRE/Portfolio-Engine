@@ -73,6 +73,8 @@ class BacktestRequest(BaseModel):
     """Request payload for the current in-sample portfolio analysis."""
 
     tickers: list[str] = Field(..., min_length=2)
+    evaluation_mode: Literal["in_sample", "out_of_sample"] = "in_sample"
+    train_end_date: str | None = None
     strategy: str = "equal_risk_contribution"
     custom_weights: dict[str, float] | None = None
     benchmark: str = "SPY"
@@ -179,6 +181,9 @@ class MonitoringAlertResult(BaseModel):
 class BacktestResponse(BaseModel):
     """Comprehensive in-sample analysis response for Portfolio Studio."""
 
+    evaluation_mode: Literal["in_sample", "out_of_sample"] = "in_sample"
+    train_end_date: str | None = None
+    evaluation_start_date: str
     strategy: str
     strategy_label: str
     tickers: list[str]

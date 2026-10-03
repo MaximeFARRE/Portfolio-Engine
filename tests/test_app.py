@@ -203,3 +203,30 @@ def test_analysis_uses_next_observation_execution_engine(
     timeseries = response.json()["timeseries"]
     assert timeseries[0]["portfolio_nav"] == pytest.approx(10_000.0)
     assert timeseries[1]["portfolio_nav"] == pytest.approx(10_000.0 / 1.001)
+
+
+def test_out_of_sample_analysis_starts_after_the_training_observation(
+    mock_aligned_prices: pd.DataFrame,
+) -> None:
+    client = TestClient(app)
+    train_end = mock_aligned_prices.index[59]
+    response = client.post(
+        "/api/analyze",
+        json={
+            "tickers": ["SPY", "TLT"],
+            "custom_weights": {"SPY": 0.6, "TLT": 0.4},
+            "evaluation_mode": "out_of_sample",
+            "train_end_date": train_end.strftime("%Y-%m-%d"),
+            "start_date": "2020-01-01",
+            "end_date": "2020-06-01",
+        },
+    )
+
+    assert response.status_code == 200
+    result = response.json()
+    assert result["evaluation_mode"] == "out_of_sample"
+    assert result["train_end_date"] == train_end.strftime("%Y-%m-%d")
+    assert result["evaluation_start_date"] == train_end.strftime("%Y-%m-%d")
+    assert result["timeseries"][1]["date"] == mock_aligned_prices.index[60].strftime(
+        "%Y-%m-%d"
+    )

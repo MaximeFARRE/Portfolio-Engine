@@ -400,8 +400,34 @@ def run_studio_analysis(request: BacktestRequest) -> BacktestResponse:
     market_prices, total_return_prices = load_aligned_market_and_total_return_prices(
         all_tickers, request.start_date, request.end_date
     )
-    asset_market_prices = market_prices[request.tickers]
-    asset_total_return_prices = total_return_prices[request.tickers]
+    evaluation_market_prices = market_prices
+    evaluation_total_return_prices = total_return_prices
+    train_end_date: str | None = None
+    optimization_end_date = request.end_date
+
+    if request.evaluation_mode == "out_of_sample":
+        if request.train_end_date is None:
+            raise ValueError("train_end_date is required for out_of_sample analysis")
+        train_end = pd.Timestamp(request.train_end_date)
+        if train_end not in market_prices.index:
+            raise ValueError("train_end_date must be an available market observation")
+        train_end_position = cast(int, market_prices.index.get_loc(train_end))
+        if (
+            train_end_position == 0
+            or train_end_position >= len(market_prices.index) - 1
+        ):
+            raise ValueError(
+                "train_end_date must leave at least one training and test observation"
+            )
+        evaluation_market_prices = market_prices.iloc[train_end_position:]
+        evaluation_total_return_prices = total_return_prices.iloc[train_end_position:]
+        train_end_date = train_end.strftime("%Y-%m-%d")
+        optimization_end_date = market_prices.index[train_end_position + 1].strftime(
+            "%Y-%m-%d"
+        )
+
+    asset_market_prices = evaluation_market_prices[request.tickers]
+    asset_total_return_prices = evaluation_total_return_prices[request.tickers]
 
     if request.custom_weights:
         weights_dict = request.custom_weights
@@ -417,7 +443,7 @@ def run_studio_analysis(request: BacktestRequest) -> BacktestResponse:
             tickers=request.tickers,
             strategy=cast(Any, chosen_strat),
             start_date=request.start_date,
-            end_date=request.end_date,
+            end_date=optimization_end_date,
         )
         opt_res = optimize_portfolio(opt_req)
         weights_dict = opt_res.weights
@@ -456,9 +482,11 @@ def run_studio_analysis(request: BacktestRequest) -> BacktestResponse:
     bench_dd: pd.Series[float] | None = None
     bench_comparison: BenchmarkComparisonResult | None = None
 
-    if request.benchmark in market_prices.columns:
-        benchmark_market_prices = market_prices[[request.benchmark]]
-        benchmark_total_return_prices = total_return_prices[[request.benchmark]]
+    if request.benchmark in evaluation_market_prices.columns:
+        benchmark_market_prices = evaluation_market_prices[[request.benchmark]]
+        benchmark_total_return_prices = evaluation_total_return_prices[
+            [request.benchmark]
+        ]
         bench_nav = run_backtest(
             prices=benchmark_market_prices,
             signals=studio_rebalance_signals(
@@ -712,6 +740,9 @@ def run_studio_analysis(request: BacktestRequest) -> BacktestResponse:
         monthly_data[year_str][month_str] = float(m_ret)
 
     return BacktestResponse(
+        evaluation_mode=request.evaluation_mode,
+        train_end_date=train_end_date,
+        evaluation_start_date=portfolio_nav.index[0].strftime("%Y-%m-%d"),
         strategy=request.strategy,
         strategy_label=strategy_label,
         tickers=request.tickers,
