@@ -30,6 +30,8 @@ class ExecutionConfig:
         )
         if any(not isfinite(rate) or rate < 0.0 for rate in rates):
             raise ValueError("execution rates must be finite and non-negative")
+        if self.transaction_cost_rate >= 1.0:
+            raise ValueError("transaction_cost_rate must be less than one")
         if self.slippage_rate >= 1.0:
             raise ValueError("slippage_rate must be less than one")
         if not isfinite(self.periods_per_year) or self.periods_per_year <= 0.0:
@@ -54,32 +56,49 @@ def execute_orders(
     orders: Iterable[Order],
     prices: Mapping[str, float],
     config: ExecutionConfig,
+    *,
+    allow_borrowing: bool = False,
 ) -> tuple[Portfolio, tuple[Fill, ...]]:
-    """Execute market orders with directional slippage and proportional costs."""
+    """Execute sells before buys with explicit borrowing and proportional costs.
+
+    When borrowing is disabled, positive orders are scaled proportionally so
+    their slipped notionals and transaction costs do not exceed available cash.
+    """
     quantities = {
         position.instrument: position.quantity for position in portfolio.positions
     }
     cash = portfolio.cash
     fills: list[Fill] = []
-    for order in orders:
-        if order.instrument.currency != portfolio.base_currency:
-            raise ValueError("orders must use the portfolio base currency")
-        mark_price = _price_for(order.instrument, prices)
-        execution_price = mark_price * (
-            1.0 + config.slippage_rate
-            if order.quantity > 0.0
-            else 1.0 - config.slippage_rate
+    ordered = tuple(orders)
+    if not isinstance(allow_borrowing, bool):
+        raise TypeError("allow_borrowing must be a bool")
+    if any(order.instrument.currency != portfolio.base_currency for order in ordered):
+        raise ValueError("orders must use the portfolio base currency")
+
+    sells = tuple(order for order in ordered if order.quantity < 0.0)
+    buys = tuple(order for order in ordered if order.quantity > 0.0)
+    for order in sells:
+        cash = _apply_order(order, prices, config, quantities, cash, fills)
+
+    buy_scale = 1.0
+    if not allow_borrowing and buys:
+        required_cash = sum(
+            order.quantity
+            * _execution_price(order, prices, config)
+            * (1.0 + config.transaction_cost_rate)
+            for order in buys
         )
-        transaction_cost = (
-            abs(order.quantity * execution_price) * config.transaction_cost_rate
-        )
-        cash -= order.quantity * execution_price + transaction_cost
-        quantities[order.instrument] = (
-            quantities.get(order.instrument, 0.0) + order.quantity
-        )
-        if quantities[order.instrument] == 0.0:
-            del quantities[order.instrument]
-        fills.append(Fill(order, execution_price, transaction_cost))
+        buy_scale = min(max(cash, 0.0) / required_cash, 1.0)
+
+    for order in buys:
+        executed_quantity = order.quantity * buy_scale
+        if executed_quantity == 0.0:
+            continue
+        executed_order = Order(order.instrument, executed_quantity)
+        cash = _apply_order(executed_order, prices, config, quantities, cash, fills)
+
+    if not allow_borrowing and cash < -1e-10:
+        raise RuntimeError("cash-feasible execution unexpectedly created borrowing")
 
     positions = tuple(
         Position(instrument, quantity)
@@ -87,7 +106,43 @@ def execute_orders(
             quantities.items(), key=lambda item: item[0].symbol
         )
     )
-    return Portfolio(positions, cash, portfolio.base_currency), tuple(fills)
+    final_cash = cash if allow_borrowing else max(cash, 0.0)
+    return Portfolio(positions, final_cash, portfolio.base_currency), tuple(fills)
+
+
+def _apply_order(
+    order: Order,
+    prices: Mapping[str, float],
+    config: ExecutionConfig,
+    quantities: dict[Instrument, float],
+    cash: float,
+    fills: list[Fill],
+) -> float:
+    """Apply one already-sized order to mutable execution accumulators."""
+    execution_price = _execution_price(order, prices, config)
+    transaction_cost = (
+        abs(order.quantity * execution_price) * config.transaction_cost_rate
+    )
+    cash -= order.quantity * execution_price + transaction_cost
+    quantities[order.instrument] = (
+        quantities.get(order.instrument, 0.0) + order.quantity
+    )
+    if quantities[order.instrument] == 0.0:
+        del quantities[order.instrument]
+    fills.append(Fill(order, execution_price, transaction_cost))
+    return cash
+
+
+def _execution_price(
+    order: Order, prices: Mapping[str, float], config: ExecutionConfig
+) -> float:
+    """Return the adverse slipped price for one market order."""
+    mark_price = _price_for(order.instrument, prices)
+    return mark_price * (
+        1.0 + config.slippage_rate
+        if order.quantity > 0.0
+        else 1.0 - config.slippage_rate
+    )
 
 
 def apply_financing(

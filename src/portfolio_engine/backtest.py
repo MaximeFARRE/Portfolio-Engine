@@ -48,7 +48,11 @@ def run_backtest(
             if signal is not None:
                 orders = orders_for_target(portfolio, signal, current_prices)
                 portfolio, fills = execute_orders(
-                    portfolio, orders, current_prices, config
+                    portfolio,
+                    orders,
+                    current_prices,
+                    config,
+                    allow_borrowing=signal.allow_leverage,
                 )
                 executed_fills.extend(ExecutedFill(timestamp, fill) for fill in fills)
 
