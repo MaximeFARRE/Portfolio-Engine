@@ -140,6 +140,13 @@ meeting that target exactly. Maximum-Sharpe optimization maximizes the stated
 period Sharpe ratio. Both enforce full investment and explicit scalar or
 per-asset lower and upper bounds; the defaults are long-only weights in [0, 1].
 
+Equal Risk Contribution uses covariance-based component contributions to
+portfolio volatility; it is not inverse-volatility weighting. It accepts the
+same bounds but requires non-negative lower bounds and raises an error when
+those bounds cannot produce equal normalized risk budgets. Maximum
+Diversification maximizes the long-only diversification ratio based on the
+same covariance matrix and also requires non-negative lower bounds.
+
 Historical VaR and CVaR are stated as loss values at a confidence level in
 `(0, 1)`. The historical VaR quantile uses conservative higher interpolation;
 CVaR averages all losses at or above that VaR. Covariance-based marginal and
