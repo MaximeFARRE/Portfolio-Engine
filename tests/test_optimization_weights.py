@@ -6,11 +6,14 @@ import pandas as pd
 import pytest
 
 from portfolio_engine.optimization_weights import (
+    equal_risk_contribution,
     equal_weight,
+    maximum_diversification,
     maximum_sharpe,
     mean_variance,
     minimum_variance,
 )
+from portfolio_engine.risk_metrics import component_risk_contribution
 
 
 def test_equal_weight_assigns_every_asset_the_same_weight() -> None:
@@ -125,6 +128,73 @@ def test_maximum_sharpe_rejects_an_undefined_zero_volatility_problem() -> None:
         maximum_sharpe(expected_returns, covariance)
 
 
+def test_equal_risk_contribution_equalizes_actual_component_contributions() -> None:
+    covariance = pd.DataFrame(
+        [[0.04, 0.012, 0.01], [0.012, 0.09, 0.018], [0.01, 0.018, 0.16]],
+        index=["A", "B", "C"],
+        columns=["A", "B", "C"],
+    )
+
+    weights = equal_risk_contribution(covariance)
+    contributions = component_risk_contribution(weights, covariance)
+    inverse_volatility = 1.0 / (covariance.to_numpy().diagonal() ** 0.5)
+    inverse_volatility /= inverse_volatility.sum()
+    inverse_volatility_contributions = component_risk_contribution(
+        pd.Series(inverse_volatility, index=covariance.index), covariance
+    )
+
+    assert weights.sum() == pytest.approx(1.0)
+    assert contributions.tolist() == pytest.approx(
+        [float(contributions.mean())] * 3, abs=1e-6
+    )
+    assert (
+        max(inverse_volatility_contributions) - min(inverse_volatility_contributions)
+        > 1e-3
+    )
+
+
+def test_equal_risk_contribution_rejects_bounds_without_an_equal_risk_solution() -> (
+    None
+):
+    covariance = pd.DataFrame(
+        [[0.04, 0.0], [0.0, 0.09]], index=["A", "B"], columns=["A", "B"]
+    )
+
+    with pytest.raises(RuntimeError, match="infeasible"):
+        equal_risk_contribution(
+            covariance,
+            upper_bounds=pd.Series([0.50, 1.0], index=["A", "B"]),
+        )
+
+
+def test_maximum_diversification_matches_diagonal_analytic_solution() -> None:
+    covariance = pd.DataFrame(
+        [[0.04, 0.0], [0.0, 0.09]], index=["A", "B"], columns=["A", "B"]
+    )
+
+    weights = maximum_diversification(covariance)
+    individual_volatility = covariance.to_numpy().diagonal() ** 0.5
+    diversification_ratio = float(
+        weights.to_numpy()
+        @ individual_volatility
+        / (weights.to_numpy() @ covariance.to_numpy() @ weights.to_numpy()) ** 0.5
+    )
+
+    # For diagonal covariance, maximizing the ratio equalizes w_i * sigma_i.
+    assert weights.tolist() == pytest.approx([0.60, 0.40], abs=5e-8)
+    assert diversification_ratio == pytest.approx(2.0**0.5, abs=1e-8)
+
+
+def test_maximum_diversification_respects_bounds() -> None:
+    covariance = pd.DataFrame(
+        [[0.04, 0.0], [0.0, 0.09]], index=["A", "B"], columns=["A", "B"]
+    )
+
+    weights = maximum_diversification(covariance, upper_bounds=0.50)
+
+    assert weights.tolist() == pytest.approx([0.50, 0.50], abs=1e-8)
+
+
 def test_optimizers_reject_invalid_asset_and_covariance_inputs() -> None:
     with pytest.raises(ValueError, match="unique"):
         equal_weight(pd.Index(["A", "A"]))
@@ -152,3 +222,7 @@ def test_constrained_optimizers_reject_misaligned_or_infeasible_inputs() -> None
         maximum_sharpe(expected_returns, covariance, upper_bounds=0.40)
     with pytest.raises(ValueError, match="positive"):
         mean_variance(expected_returns, covariance, risk_aversion=0.0)
+    with pytest.raises(ValueError, match="non-negative"):
+        equal_risk_contribution(covariance, lower_bounds=-0.10)
+    with pytest.raises(ValueError, match="non-negative"):
+        maximum_diversification(covariance, lower_bounds=-0.10)
