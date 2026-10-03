@@ -21,7 +21,7 @@ from portfolio_engine.app.services import (
     PRESET_PORTFOLIOS,
     generate_app_tearsheet,
     optimize_portfolio,
-    run_studio_backtest,
+    run_studio_analysis,
 )
 
 app = FastAPI(
@@ -62,13 +62,22 @@ def api_optimize(request: OptimizationRequest) -> OptimizationResponse:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@app.post("/api/backtest", response_model=BacktestResponse)
-def api_backtest(request: BacktestRequest) -> BacktestResponse:
-    """Run full backtest, calculate KPIs, risk decomposition and stress tests."""
+@app.post("/api/analyze", response_model=BacktestResponse)
+def api_analyze(request: BacktestRequest) -> BacktestResponse:
+    """Run the current in-sample analysis, risk decomposition and diagnostics."""
     try:
-        return run_studio_backtest(request)
+        return run_studio_analysis(request)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/backtest", response_model=BacktestResponse, deprecated=True)
+def api_backtest(request: BacktestRequest) -> BacktestResponse:
+    """Deprecated alias for the in-sample analysis endpoint.
+
+    This compatibility route must not be interpreted as an execution backtest.
+    """
+    return api_analyze(request)
 
 
 @app.post("/api/tearsheet")

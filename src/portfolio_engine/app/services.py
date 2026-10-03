@@ -79,6 +79,7 @@ PRESET_PORTFOLIOS: list[PresetPortfolio] = [
         ),
         tickers=["SPY", "TLT"],
         default_strategy="equal_weight",
+        custom_weights={"SPY": 0.60, "TLT": 0.40},
         tags=["Classic", "Core", "Benchmark"],
     ),
     PresetPortfolio(
@@ -367,8 +368,12 @@ def optimize_portfolio(request: OptimizationRequest) -> OptimizationResponse:
     )
 
 
-def run_studio_backtest(request: BacktestRequest) -> BacktestResponse:
-    """Execute complete backtest, risk metrics, factor attribution and stress tests."""
+def run_studio_analysis(request: BacktestRequest) -> BacktestResponse:
+    """Calculate the current in-sample portfolio analysis and diagnostics.
+
+    This service estimates optimizer inputs and evaluates the resulting allocation
+    over the same requested window. It is not an out-of-sample backtest.
+    """
     all_tickers = list(request.tickers)
     if request.benchmark and request.benchmark not in all_tickers:
         all_tickers.append(request.benchmark)
@@ -651,8 +656,8 @@ def run_studio_backtest(request: BacktestRequest) -> BacktestResponse:
                 rule="HEALTH_CHECK",
                 severity="info",
                 message=(
-                    "Toutes les métriques de risque et de dérive "
-                    "respectent les seuils configurés."
+                    "Les indicateurs de risque simulés respectent les seuils "
+                    "configurés."
                 ),
                 triggered=False,
                 current_value=0.0,

@@ -28,6 +28,7 @@ class PresetPortfolio(BaseModel):
     description: str
     tickers: list[str]
     default_strategy: str
+    custom_weights: dict[str, float] | None = None
     tags: list[str] = Field(default_factory=list)
 
 
@@ -69,7 +70,7 @@ class OptimizationResponse(BaseModel):
 
 
 class BacktestRequest(BaseModel):
-    """Request payload to run backtest and complete risk/performance audit."""
+    """Request payload for the current in-sample portfolio analysis."""
 
     tickers: list[str] = Field(..., min_length=2)
     strategy: str = "equal_risk_contribution"
@@ -165,7 +166,7 @@ class FactorRiskResult(BaseModel):
 
 
 class MonitoringAlertResult(BaseModel):
-    """Health / Drift monitoring check."""
+    """Risk-limit check for the simulated portfolio."""
 
     rule: str
     severity: Literal["info", "warning", "critical"]
@@ -176,7 +177,7 @@ class MonitoringAlertResult(BaseModel):
 
 
 class BacktestResponse(BaseModel):
-    """Comprehensive backtest and portfolio studio response."""
+    """Comprehensive in-sample analysis response for Portfolio Studio."""
 
     strategy: str
     strategy_label: str

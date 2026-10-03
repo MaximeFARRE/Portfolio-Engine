@@ -72,6 +72,8 @@ def test_presets_endpoint() -> None:
     preset_ids = [p["id"] for p in presets]
     assert "all_weather" in preset_ids
     assert "classic_60_40" in preset_ids
+    classic_60_40 = next(p for p in presets if p["id"] == "classic_60_40")
+    assert classic_60_40["custom_weights"] == {"SPY": 0.6, "TLT": 0.4}
 
 
 def test_optimize_service_and_endpoint(mock_aligned_prices: pd.DataFrame) -> None:
@@ -107,7 +109,7 @@ def test_optimize_service_and_endpoint(mock_aligned_prices: pd.DataFrame) -> Non
         assert len(data["assets_breakdown"]) == 3
 
 
-def test_backtest_service_and_endpoint(mock_aligned_prices: pd.DataFrame) -> None:
+def test_analysis_service_and_endpoint(mock_aligned_prices: pd.DataFrame) -> None:
     client = TestClient(app)
     payload = {
         "tickers": ["SPY", "TLT", "GLD"],
@@ -121,7 +123,7 @@ def test_backtest_service_and_endpoint(mock_aligned_prices: pd.DataFrame) -> Non
         "slippage_bps": 2.0,
     }
 
-    response = client.post("/api/backtest", json=payload)
+    response = client.post("/api/analyze", json=payload)
     assert response.status_code == 200
     res = response.json()
 
@@ -134,6 +136,24 @@ def test_backtest_service_and_endpoint(mock_aligned_prices: pd.DataFrame) -> Non
     assert "stress_scenarios" in res
     assert "monitoring_alerts" in res
     assert "monthly_returns" in res
+
+
+def test_classic_60_40_weights_are_preserved_in_analysis(
+    mock_aligned_prices: pd.DataFrame,
+) -> None:
+    client = TestClient(app)
+    response = client.post(
+        "/api/analyze",
+        json={
+            "tickers": ["SPY", "TLT"],
+            "custom_weights": {"SPY": 0.6, "TLT": 0.4},
+            "start_date": "2020-01-01",
+            "end_date": "2020-06-01",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["weights"] == {"SPY": 0.6, "TLT": 0.4}
 
 
 def test_tearsheet_generation_endpoint(mock_aligned_prices: pd.DataFrame) -> None:
