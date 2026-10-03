@@ -223,3 +223,28 @@ Cost sensitivity evaluates strategy degradation across transaction fees (0 to 10
 Breakeven analysis utilizes monotonic bisection search to determine the exact transaction
 cost rate where net strategy return or Sharpe ratio reaches benchmark parity or zero.
 
+## Factor Models & Attribution
+
+### Multi-Factor Regression (OLS / CAPM / Fama-French)
+Asset excess return over cash is modeled via multivariate OLS:
+$$(R_{i,t} - R_{f,t}) = \alpha_i + \sum_{k=1}^K \beta_{i,k} (F_{k,t} - R_{f,t}) + \epsilon_{i,t}$$
+Standard errors use either standard OLS residuals or White (1980) heteroskedasticity-consistent (HC0) covariance matrix $\Omega = (X^T X)^{-1} X^T \text{diag}(e^2) X (X^T X)^{-1}$.
+
+### Systematic vs. Idiosyncratic Risk Decomposition
+Portfolio risk is partitioned using the linear factor structure:
+$$\Sigma = B \Sigma_F B^T + D, \quad D = \text{diag}(\sigma_{\epsilon, 1}^2, \dots, \sigma_{\epsilon, N}^2)$$
+$$\sigma_p^2 = \beta_p^T \Sigma_F \beta_p + \sum_{i=1}^N w_i^2 \sigma_{\epsilon, i}^2 = \sigma_{\text{systematic}}^2 + \sigma_{\text{idiosyncratic}}^2$$
+Per-factor variance contribution: $\beta_{p,k} (\Sigma_F \beta_p)_k$.
+
+### Performance Attribution (Brinson-Fachler & BHB)
+Active return $R_P - R_B$ relative to benchmark is decomposed across sectors/segments:
+- **Allocation Effect (Brinson-Fachler)**: $A_i = (w_{p,i} - w_{b,i}) (R_{b,i} - R_B)$
+- **Allocation Effect (Brinson-Hood-Beebower)**: $A_i = (w_{p,i} - w_{b,i}) R_{b,i}$
+- **Selection Effect**: $S_i = w_{b,i} (R_{p,i} - R_{b,i})$
+- **Interaction Effect**: $I_i = (w_{p,i} - w_{b,i}) (R_{p,i} - R_{b,i})$
+- **Additivity**: $\sum_i (A_i + S_i + I_i) = R_P - R_B$.
+
+### Multi-Period Attribution Linking (Cariño)
+Multi-period linking applies geometric logarithmic scaling factors $k_t = \frac{\ln(1 + R_{p,t}) - \ln(1 + R_{b,t})}{R_{p,t} - R_{b,t}} \cdot \frac{R_{P,\text{cum}} - R_{B,\text{cum}}}{\ln(1 + R_{P,\text{cum}}) - \ln(1 + R_{B,\text{cum}})}$, ensuring the multi-period sum of active effects strictly equals total compounded active excess return.
+
+

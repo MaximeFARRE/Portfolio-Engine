@@ -13,6 +13,12 @@ from portfolio_engine.analytics import (
     simple_returns,
     sortino_ratio,
 )
+from portfolio_engine.attribution import (
+    BrinsonAttributionResult,
+    brinson_fachler_attribution,
+    brinson_hood_beebower_attribution,
+    multi_period_brinson_attribution,
+)
 from portfolio_engine.backtest import (
     BacktestResult,
     ExecutedFill,
@@ -46,6 +52,13 @@ from portfolio_engine.estimation import (
     black_litterman_posterior,
     equilibrium_returns,
     view_uncertainty_from_confidences,
+)
+from portfolio_engine.factors import (
+    FactorRegressionResult,
+    FactorRiskDecomposition,
+    capm_regression,
+    factor_risk_decomposition,
+    fit_factor_model,
 )
 from portfolio_engine.optimization import (
     equal_risk_contribution,
@@ -113,8 +126,12 @@ __all__ = [
     "BlackLittermanResult",
     "block_bootstrap_returns",
     "bootstrap_portfolio_metrics",
+    "BrinsonAttributionResult",
+    "brinson_fachler_attribution",
+    "brinson_hood_beebower_attribution",
     "cagr",
     "calmar_ratio",
+    "capm_regression",
     "compare_to_benchmark",
     "component_risk_contribution",
     "compute_total_return_series",
@@ -132,9 +149,13 @@ __all__ = [
     "ExecutedFill",
     "execute_orders",
     "ExecutionConfig",
+    "FactorRegressionResult",
+    "FactorRiskDecomposition",
+    "factor_risk_decomposition",
     "factor_stress_test",
     "Fill",
     "find_breakeven_cost",
+    "fit_factor_model",
     "FredProvider",
     "hierarchical_risk_parity",
     "historical_cvar",
@@ -160,6 +181,7 @@ __all__ = [
     "minimum_variance",
     "monte_carlo_multivariate_returns",
     "monte_carlo_portfolio_trajectories",
+    "multi_period_brinson_attribution",
     "Order",
     "orders_for_target",
     "parameter_sensitivity",
