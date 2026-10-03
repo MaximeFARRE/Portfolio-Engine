@@ -63,8 +63,9 @@ class PortfolioStudioApp {
       costsBps: 5.0,
       capital: 10000.0,
       customWeights: null,
-      chartMode: 'nav', // 'nav' | 'drawdown' | 'rolling_vol' | 'rolling_sharpe'
-      activeDrawerTab: 'stress',
+      chartMode: 'nav', // 'nav' | 'rolling_vol' | 'rolling_sharpe'
+      chartScale: 'linear', // 'linear' | 'log'
+      activeSubtab: 'overview',
       currentResult: null,
       isLoading: false,
     };
@@ -128,6 +129,10 @@ class PortfolioStudioApp {
     this.btnRunAnalysis = document.getElementById('btn-run-analysis');
     this.loadingOverlay = document.getElementById('loading-overlay');
 
+    // Subnav tabs
+    this.subnavTabs = document.querySelectorAll('.subnav-tab');
+    this.subtabPanes = document.querySelectorAll('.subtab-pane');
+
     // Dashboard Header
     this.portfolioTitle = document.getElementById('portfolio-title');
     this.badgeStrategy = document.getElementById('badge-strategy');
@@ -137,46 +142,53 @@ class PortfolioStudioApp {
     this.analysisProvenance = document.getElementById('analysis-provenance');
     this.badgeObs = document.getElementById('badge-obs');
 
-    // Scorecards (6 cards)
-    this.kpiCagr = document.getElementById('kpi-cagr');
-    this.kpiTotalRet = document.getElementById('kpi-total-ret');
-    this.kpiSharpe = document.getElementById('kpi-sharpe');
-    this.kpiSortino = document.getElementById('kpi-sortino');
-    this.kpiMdd = document.getElementById('kpi-mdd');
-    this.kpiCalmar = document.getElementById('kpi-calmar');
-    this.kpiVol = document.getElementById('kpi-vol');
-    this.kpiVolBench = document.getElementById('kpi-vol-bench');
-    this.kpiWinrate = document.getElementById('kpi-winrate');
-    this.kpiExtremes = document.getElementById('kpi-extremes');
-    this.kpiVar = document.getElementById('kpi-var');
-    this.kpiCvar = document.getElementById('kpi-cvar');
+    // Overview Elements
+    this.ovPortName = document.getElementById('ov-port-name');
+    this.ovStratName = document.getElementById('ov-strat-name');
+    this.ovBenchName = document.getElementById('ov-bench-name');
+    this.ovBenchCode = document.getElementById('ov-bench-code');
+    this.ovPeriodDates = document.getElementById('ov-period-dates');
+    this.ovPeriodObs = document.getElementById('ov-period-obs');
+    this.ovFinalNav = document.getElementById('ov-final-nav');
+    this.ovTotalRet = document.getElementById('ov-total-ret');
+    this.overviewKpiTbody = document.getElementById('overview-kpi-tbody');
 
-    // Chart
-    this.chartMainTitle = document.getElementById('chart-main-title');
-    this.chartContainer = document.getElementById('main-chart-container');
+    // Charts
     this.svgChart = document.getElementById('main-svg-chart');
+    this.svgDrawdownChart = document.getElementById('drawdown-svg-chart');
     this.chartTooltip = document.getElementById('chart-tooltip');
     this.chartToggleBtns = document.querySelectorAll('.chart-toggle-btn');
-    this.legendBenchLabel = document.getElementById('legend-bench-label');
+    this.scaleBtns = document.querySelectorAll('.scale-btn');
+    this.benchLabelBinds = document.querySelectorAll('.bench-label-bind');
 
-    // Comprehensive Table
-    this.tableBenchLabel = document.getElementById('table-bench-label');
-    this.comprehensiveTableBody = document.getElementById('comprehensive-table-body');
-
-    // Allocation & Table
-    this.donutSvg = document.getElementById('donut-svg');
-    this.assetCount = document.getElementById('asset-count');
-    this.riskBarsContainer = document.getElementById('risk-bars-container');
+    // Allocation Elements
+    this.weightRiskBarsContainer = document.getElementById('weight-risk-bars-container');
     this.allocationTableBody = document.getElementById('allocation-table-body');
 
-    // Drawer tabs
-    this.drawerTabs = document.querySelectorAll('.drawer-tab');
-    this.tabPanes = document.querySelectorAll('.tab-pane');
+    // Performance & Moments Elements
+    this.monthlyContainer = document.getElementById('monthly-matrix-container');
+    this.comprehensiveTableBody = document.getElementById('comprehensive-table-body');
+    this.tailriskContainer = document.getElementById('tailrisk-container');
+
+    // Risk Elements
+    this.kpiVol = document.getElementById('kpi-vol');
+    this.kpiVolBench = document.getElementById('kpi-vol-bench');
+    this.kpiMdd = document.getElementById('kpi-mdd');
+    this.kpiCalmar = document.getElementById('kpi-calmar');
+    this.kpiVar = document.getElementById('kpi-var');
+    this.kpiCvar = document.getElementById('kpi-cvar');
+    this.kpiBeta = document.getElementById('kpi-beta');
+    this.kpiCorr = document.getElementById('kpi-corr');
+    this.kpiTe = document.getElementById('kpi-te');
+    this.kpiIr = document.getElementById('kpi-ir');
+    this.kpiAlpha = document.getElementById('kpi-alpha');
+    this.kpiR2 = document.getElementById('kpi-r2');
+    this.drawdownsTableBody = document.getElementById('drawdowns-table-body');
+    this.alertsContainer = document.getElementById('monitoring-alerts-container');
+
+    // Deep Dive Elements (Stress & Factors)
     this.stressContainer = document.getElementById('stress-scenarios-container');
     this.factorsContainer = document.getElementById('factors-container');
-    this.tailriskContainer = document.getElementById('tailrisk-container');
-    this.alertsContainer = document.getElementById('monitoring-alerts-container');
-    this.monthlyContainer = document.getElementById('monthly-matrix-container');
 
     // Tearsheet Modal
     this.btnOpenTearsheet = document.getElementById('btn-open-tearsheet');
@@ -199,7 +211,7 @@ class PortfolioStudioApp {
         }
       }
     } catch {
-      // Fallback already populated
+      // Catalog fallback is already populated
     }
   }
 
@@ -207,7 +219,6 @@ class PortfolioStudioApp {
     if (!this.catalogAssetSelect) return;
     this.catalogAssetSelect.innerHTML = '<option value="" disabled selected>-- Sélectionner un actif pour l\'ajouter --</option>';
     
-    // Group by asset class
     const groups = {};
     this.assetCatalog.forEach((item) => {
       const groupName = item.asset_class || 'Autres Actifs';
@@ -242,6 +253,19 @@ class PortfolioStudioApp {
 
         this.viewPanels.forEach((p) => p.classList.remove('active'));
         const target = document.getElementById(`view-${view}`);
+        if (target) target.classList.add('active');
+      });
+    });
+
+    // Subnav analytical tabs switching
+    this.subnavTabs.forEach((tab) => {
+      tab.addEventListener('click', () => {
+        const subtab = tab.dataset.subtab;
+        this.subnavTabs.forEach((t) => t.classList.remove('active'));
+        tab.classList.add('active');
+
+        this.subtabPanes.forEach((p) => p.classList.remove('active'));
+        const target = document.getElementById(`subtab-${subtab}`);
         if (target) target.classList.add('active');
       });
     });
@@ -340,16 +364,13 @@ class PortfolioStudioApp {
       });
     });
 
-    // Drawer tabs
-    this.drawerTabs.forEach((tab) => {
-      tab.addEventListener('click', () => {
-        const target = tab.dataset.tab;
-        this.drawerTabs.forEach((t) => t.classList.remove('active'));
-        tab.classList.add('active');
-
-        this.tabPanes.forEach((p) => p.classList.remove('active'));
-        const activePane = document.getElementById(`tab-${target}`);
-        if (activePane) activePane.classList.add('active');
+    // Scale toggle (Linear vs Log)
+    this.scaleBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.scaleBtns.forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        this.state.chartScale = btn.dataset.scale;
+        this.renderMainChart();
       });
     });
 
@@ -362,7 +383,7 @@ class PortfolioStudioApp {
       }
     });
 
-    // Chart mouse hover / tooltip interaction
+    // Chart hover
     this.svgChart.addEventListener('mousemove', (e) => this.handleChartHover(e));
     this.svgChart.addEventListener('mouseleave', () => this.chartTooltip.classList.add('hidden'));
   }
@@ -379,7 +400,6 @@ class PortfolioStudioApp {
       this.benchmarkSelect.appendChild(opt);
     });
 
-    // If current benchmark is in the list, keep it; otherwise default to SPY or first asset
     if (this.state.tickers.includes(current)) {
       this.benchmarkSelect.value = current;
       this.state.benchmark = current;
@@ -485,6 +505,10 @@ class PortfolioStudioApp {
   }
 
   renderResults(data) {
+    const kpi = data.kpis;
+    const bKpi = data.benchmark_kpis;
+    const bComp = data.benchmark_comparison;
+
     // Badges & Labels
     this.badgeStrategy.textContent = data.strategy_label;
     this.badgePeriod.textContent = `${this.state.startDate} ➔ ${this.state.endDate}`;
@@ -495,45 +519,103 @@ class PortfolioStudioApp {
       ? 'OOS · poids estimés avant évaluation'
       : 'IN-SAMPLE · pas un backtest OOS';
     this.analysisProvenance.textContent = ` Données : ${data.data_source}. Exécution : ${data.execution_price_convention}. Rendement : ${data.total_return_convention}.`;
-    this.badgeObs.textContent = `${data.kpis.total_observations} séances (${data.kpis.calendar_years.toFixed(1)} ans)`;
-    this.legendBenchLabel.textContent = this.state.benchmark;
-    this.tableBenchLabel.textContent = this.state.benchmark;
+    this.badgeObs.textContent = `${kpi.total_observations} séances (${kpi.calendar_years.toFixed(1)} ans)`;
+    
+    this.benchLabelBinds.forEach((el) => {
+      el.textContent = this.state.benchmark;
+    });
 
-    // KPI Cards
-    const kpi = data.kpis;
-    const bKpi = data.benchmark_kpis;
+    // 1. Overview 4 Summary Cards
+    const benchName = this.getAssetName(this.state.benchmark);
+    const finalNavVal = data.timeseries.length > 0 ? data.timeseries[data.timeseries.length - 1].portfolio_nav : this.state.capital;
 
-    this.kpiCagr.textContent = `${(kpi.cagr * 100).toFixed(2)}%`;
-    this.kpiCagr.className = `kpi-value ${kpi.cagr >= 0 ? 'highlight' : 'negative'}`;
-    this.kpiTotalRet.textContent = `Cumulé: ${(kpi.total_return * 100).toFixed(2)}%`;
+    this.ovPortName.textContent = this.portfolioTitle.textContent;
+    this.ovStratName.textContent = data.strategy_label;
+    this.ovBenchName.textContent = benchName;
+    this.ovBenchCode.textContent = this.state.benchmark;
+    this.ovPeriodDates.textContent = `${this.state.startDate} ➔ ${this.state.endDate}`;
+    this.ovPeriodObs.textContent = `${kpi.total_observations} séances (${kpi.calendar_years.toFixed(1)} ans)`;
+    this.ovFinalNav.textContent = `$${finalNavVal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    this.ovTotalRet.textContent = `Cumulé: +${(kpi.total_return * 100).toFixed(2)}%`;
 
-    this.kpiSharpe.textContent = kpi.sharpe_ratio.toFixed(2);
-    this.kpiSortino.textContent = `Sortino: ${kpi.sortino_ratio.toFixed(2)}`;
+    // 2. Overview Top 5 KPIs Table
+    this.renderOverviewKpiTable(kpi, bKpi);
 
-    this.kpiMdd.textContent = `${(kpi.max_drawdown * 100).toFixed(2)}%`;
-    this.kpiCalmar.textContent = `Calmar: ${kpi.calmar_ratio.toFixed(2)}`;
-
-    this.kpiVol.textContent = `${(kpi.annual_volatility * 100).toFixed(2)}%`;
-    if (bKpi) {
-      this.kpiVolBench.textContent = `vs Bench: ${(bKpi.annual_volatility * 100).toFixed(2)}%`;
-    }
-
-    this.kpiWinrate.textContent = `${(kpi.win_rate_daily * 100).toFixed(1)}%`;
-    this.kpiExtremes.textContent = `Best: +${(kpi.best_day * 100).toFixed(2)}% | Worst: ${(kpi.worst_day * 100).toFixed(2)}%`;
-
-    this.kpiVar.textContent = `${(kpi.var_95_daily * 100).toFixed(2)}%`;
-    this.kpiCvar.textContent = `CVaR 95%: ${(kpi.cvar_95_daily * 100).toFixed(2)}%`;
-
-    // Charts, Comprehensive Table & Tabs
+    // 3. Charts
     this.renderMainChart();
-    this.renderComprehensiveTable(kpi, bKpi, data.benchmark_comparison);
-    this.renderAllocationDonutAndBars(data.assets_breakdown);
+    this.renderDrawdownChart();
+
+    // 4. Allocation (Horizontal Double Bars & Detailed Table)
+    this.renderAllocationDoubleBars(data.assets_breakdown);
     this.renderAllocationTable(data.assets_breakdown);
+
+    // 5. Performance (Heatmap & Metrics)
+    this.renderMonthlyMatrix(data.monthly_returns);
+    this.renderComprehensiveTable(kpi, bKpi, bComp);
+    this.renderTailRisk(kpi);
+
+    // 6. Risk Tab
+    this.renderRiskTab(kpi, bKpi, bComp, data.drawdown_episodes, data.monitoring_alerts);
+
+    // 7. Deep Dive (Stress & Factors)
     this.renderStressScenarios(data.stress_scenarios);
     this.renderFactorDecomposition(data.factor_decomposition);
-    this.renderTailRisk(kpi);
-    this.renderMonitoringAlerts(data.monitoring_alerts);
-    this.renderMonthlyMatrix(data.monthly_returns);
+  }
+
+  renderOverviewKpiTable(kpi, bKpi) {
+    this.overviewKpiTbody.innerHTML = '';
+    const fmtPct = (v) => (v !== undefined && v !== null ? `${(v * 100).toFixed(2)}%` : '--');
+    const fmtDec = (v) => (v !== undefined && v !== null ? v.toFixed(2) : '--');
+    
+    const rows = [
+      {
+        name: 'CAGR (Rendement Géométrique Annuel)',
+        desc: 'Taux de croissance annuel composé',
+        p: fmtPct(kpi.cagr),
+        b: bKpi ? fmtPct(bKpi.cagr) : '--',
+        diff: bKpi ? `<strong style="color: ${kpi.cagr >= bKpi.cagr ? '#059669' : '#DC2626'};">${kpi.cagr >= bKpi.cagr ? '+' : ''}${((kpi.cagr - bKpi.cagr) * 100).toFixed(2)}%</strong>` : '--',
+      },
+      {
+        name: 'Volatilité Annualisée (σ)',
+        desc: 'Écart-type des rendements journaliers annualisé (252j)',
+        p: fmtPct(kpi.annual_volatility),
+        b: bKpi ? fmtPct(bKpi.annual_volatility) : '--',
+        diff: bKpi ? `<strong style="color: ${kpi.annual_volatility <= bKpi.annual_volatility ? '#059669' : '#DC2626'};">${kpi.annual_volatility <= bKpi.annual_volatility ? '-' : '+'}${Math.abs((kpi.annual_volatility - bKpi.annual_volatility) * 100).toFixed(2)}%</strong>` : '--',
+      },
+      {
+        name: 'Ratio de Sharpe (Rf = 0%)',
+        desc: 'Rendement excédentaire par unité de volatilité',
+        p: fmtDec(kpi.sharpe_ratio),
+        b: bKpi ? fmtDec(bKpi.sharpe_ratio) : '--',
+        diff: bKpi ? `<strong style="color: ${kpi.sharpe_ratio >= bKpi.sharpe_ratio ? '#059669' : '#DC2626'};">${kpi.sharpe_ratio >= bKpi.sharpe_ratio ? '+' : ''}${(kpi.sharpe_ratio - bKpi.sharpe_ratio).toFixed(2)}</strong>` : '--',
+      },
+      {
+        name: 'Max Drawdown (Perte Maximale sous le pic)',
+        desc: 'Plus forte baisse historique observée',
+        p: fmtPct(kpi.max_drawdown),
+        b: bKpi ? fmtPct(bKpi.max_drawdown) : '--',
+        diff: bKpi ? `<strong style="color: ${kpi.max_drawdown >= bKpi.max_drawdown ? '#059669' : '#DC2626'};">${((kpi.max_drawdown - bKpi.max_drawdown) * 100).toFixed(2)}%</strong>` : '--',
+      },
+      {
+        name: 'Ratio de Calmar (CAGR / |MaxDD|)',
+        desc: 'Rendement annuel rapporté à la perte maximale',
+        p: fmtDec(kpi.calmar_ratio),
+        b: bKpi ? fmtDec(bKpi.calmar_ratio) : '--',
+        diff: bKpi ? `<strong style="color: ${kpi.calmar_ratio >= bKpi.calmar_ratio ? '#059669' : '#DC2626'};">${kpi.calmar_ratio >= bKpi.calmar_ratio ? '+' : ''}${(kpi.calmar_ratio - bKpi.calmar_ratio).toFixed(2)}</strong>` : '--',
+      },
+    ];
+
+    rows.forEach((r) => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td style="font-weight: 700; color: #0F172A;">${r.name}</td>
+        <td style="color: #64748B; font-size: 11.5px;">${r.desc}</td>
+        <td class="text-right" style="color: #2563EB; font-weight: 700; font-family: 'JetBrains Mono';">${r.p}</td>
+        <td class="text-right" style="color: #475569; font-weight: 600; font-family: 'JetBrains Mono';">${r.b}</td>
+        <td class="text-right" style="font-family: 'JetBrains Mono';">${r.diff}</td>
+      `;
+      this.overviewKpiTbody.appendChild(tr);
+    });
   }
 
   renderMainChart() {
@@ -541,6 +623,7 @@ class PortfolioStudioApp {
 
     const pts = this.state.currentResult.timeseries;
     const mode = this.state.chartMode;
+    const scale = this.state.chartScale;
     const width = 960;
     const height = 280;
     const padding = { top: 20, right: 30, bottom: 30, left: 65 };
@@ -548,21 +631,22 @@ class PortfolioStudioApp {
     const plotW = width - padding.left - padding.right;
     const plotH = height - padding.top - padding.bottom;
 
-    if (mode === 'nav') this.chartMainTitle.textContent = 'Trajectoire Historique Simulée (NAV $10,000 base)';
-    else if (mode === 'drawdown') this.chartMainTitle.textContent = 'Profil des Pertes sous le Pic Historique (Drawdown Underwater)';
-    else if (mode === 'rolling_vol') this.chartMainTitle.textContent = 'Volatilité Roulante 60 Jours Annualisée (%)';
-    else if (mode === 'rolling_sharpe') this.chartMainTitle.textContent = 'Ratio de Sharpe Roulant 60 Jours';
-
-    let yMin = Infinity;
-    let yMax = -Infinity;
+    const initNavP = pts[0].portfolio_nav || 1.0;
+    const initNavB = pts[0].benchmark_nav || 1.0;
 
     const getValues = (pt) => {
-      if (mode === 'nav') return { p: pt.portfolio_nav, b: pt.benchmark_nav };
-      if (mode === 'drawdown') return { p: pt.portfolio_drawdown * 100, b: pt.benchmark_drawdown !== null ? pt.benchmark_drawdown * 100 : null };
+      if (mode === 'nav') {
+        const p100 = (pt.portfolio_nav / initNavP) * 100;
+        const b100 = pt.benchmark_nav !== null ? (pt.benchmark_nav / initNavB) * 100 : null;
+        return { p: p100, b: b100 };
+      }
       if (mode === 'rolling_vol') return { p: pt.portfolio_rolling_vol !== null ? pt.portfolio_rolling_vol * 100 : null, b: null };
       if (mode === 'rolling_sharpe') return { p: pt.portfolio_rolling_sharpe, b: null };
       return { p: pt.portfolio_nav, b: pt.benchmark_nav };
     };
+
+    let yMin = Infinity;
+    let yMax = -Infinity;
 
     pts.forEach((pt) => {
       const { p, b } = getValues(pt);
@@ -576,11 +660,8 @@ class PortfolioStudioApp {
       }
     });
 
-    if (mode === 'drawdown') {
-      yMax = 0;
-      yMin = Math.min(yMin, -5);
-    } else if (mode === 'nav') {
-      yMin = Math.max(0, yMin * 0.95);
+    if (mode === 'nav') {
+      yMin = Math.max(10, yMin * 0.95);
       yMax = yMax * 1.05;
     } else {
       const pad = (yMax - yMin) * 0.1 || 1.0;
@@ -588,8 +669,15 @@ class PortfolioStudioApp {
       yMax = yMax + pad;
     }
 
+    const transformY = (val) => (scale === 'log' && val > 0 ? Math.log10(val) : val);
+    const transYMin = transformY(yMin);
+    const transYMax = transformY(yMax);
+
     const xScale = (i) => padding.left + (i / (pts.length - 1)) * plotW;
-    const yScale = (val) => padding.top + plotH - ((val - yMin) / (yMax - yMin)) * plotH;
+    const yScale = (val) => {
+      const tVal = transformY(val);
+      return padding.top + plotH - ((tVal - transYMin) / (transYMax - transYMin)) * plotH;
+    };
 
     let portPathD = '';
     let benchPathD = '';
@@ -605,7 +693,7 @@ class PortfolioStudioApp {
         if (firstValidIdx === -1) {
           firstValidIdx = i;
           portPathD += `M ${x} ${py}`;
-          areaPathD += `M ${x} ${yScale(mode === 'drawdown' ? 0 : yMin)} L ${x} ${py}`;
+          areaPathD += `M ${x} ${yScale(yMin)} L ${x} ${py}`;
         } else {
           portPathD += ` L ${x} ${py}`;
           areaPathD += ` L ${x} ${py}`;
@@ -619,18 +707,18 @@ class PortfolioStudioApp {
       }
     });
 
-    const baselineY = yScale(mode === 'drawdown' ? 0 : yMin);
+    const baselineY = yScale(yMin);
     areaPathD += ` L ${xScale(pts.length - 1)} ${baselineY} Z`;
 
-    // Horizontal gridlines & Y labels
     let gridSvg = '';
     const numYSteps = 5;
     for (let s = 0; s <= numYSteps; s++) {
-      const stepVal = yMin + (s / numYSteps) * (yMax - yMin);
-      const gy = yScale(stepVal);
+      const stepTrans = transYMin + (s / numYSteps) * (transYMax - transYMin);
+      const stepVal = scale === 'log' ? Math.pow(10, stepTrans) : stepTrans;
+      const gy = padding.top + plotH - (s / numYSteps) * plotH;
       let valStr = '';
-      if (mode === 'nav') valStr = `$${Math.round(stepVal).toLocaleString()}`;
-      else if (mode === 'drawdown' || mode === 'rolling_vol') valStr = `${stepVal.toFixed(1)}%`;
+      if (mode === 'nav') valStr = `${Math.round(stepVal)}`;
+      else if (mode === 'rolling_vol') valStr = `${stepVal.toFixed(1)}%`;
       else valStr = stepVal.toFixed(2);
 
       gridSvg += `
@@ -639,7 +727,6 @@ class PortfolioStudioApp {
       `;
     }
 
-    // X Date Labels
     let xLabelsSvg = '';
     const numXTicks = 6;
     for (let t = 0; t <= numXTicks; t++) {
@@ -654,7 +741,7 @@ class PortfolioStudioApp {
     this.svgChart.innerHTML = `
       <defs>
         <linearGradient id="chartAreaGrad" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#2563EB" stop-opacity="0.15"/>
+          <stop offset="0%" stop-color="#2563EB" stop-opacity="0.12"/>
           <stop offset="100%" stop-color="#2563EB" stop-opacity="0.0"/>
         </linearGradient>
       </defs>
@@ -667,7 +754,82 @@ class PortfolioStudioApp {
       <circle id="hover-dot" r="4.5" fill="#2563EB" stroke="#FFFFFF" stroke-width="2" class="hidden" />
     `;
 
-    this._chartMetrics = { pts, mode, getValues, xScale, yScale, padding, plotW, plotH, width, height };
+    this._chartMetrics = { pts, mode, getValues, xScale, yScale, padding, plotW, plotH, width, height, initNavP, initNavB };
+  }
+
+  renderDrawdownChart() {
+    if (!this.state.currentResult || !this.state.currentResult.timeseries.length) return;
+
+    const pts = this.state.currentResult.timeseries;
+    const width = 960;
+    const height = 200;
+    const padding = { top: 15, right: 30, bottom: 25, left: 65 };
+
+    const plotW = width - padding.left - padding.right;
+    const plotH = height - padding.top - padding.bottom;
+
+    let minDD = 0;
+    pts.forEach((pt) => {
+      minDD = Math.min(minDD, pt.portfolio_drawdown * 100);
+      if (pt.benchmark_drawdown !== null) {
+        minDD = Math.min(minDD, pt.benchmark_drawdown * 100);
+      }
+    });
+    minDD = Math.min(minDD * 1.1, -5.0);
+
+    const xScale = (i) => padding.left + (i / (pts.length - 1)) * plotW;
+    const yScale = (val) => padding.top + ((val - 0) / (minDD - 0)) * plotH;
+
+    let portDDP = '';
+    let benchDDP = '';
+    let areaDDP = '';
+
+    pts.forEach((pt, i) => {
+      const p = pt.portfolio_drawdown * 100;
+      const b = pt.benchmark_drawdown !== null ? pt.benchmark_drawdown * 100 : null;
+      const x = xScale(i);
+      const py = yScale(p);
+
+      if (i === 0) {
+        portDDP += `M ${x} ${py}`;
+        areaDDP += `M ${x} ${yScale(0)} L ${x} ${py}`;
+      } else {
+        portDDP += ` L ${x} ${py}`;
+        areaDDP += ` L ${x} ${py}`;
+      }
+
+      if (b !== null) {
+        const by = yScale(b);
+        if (!benchDDP) benchDDP += `M ${x} ${by}`;
+        else benchDDP += ` L ${x} ${by}`;
+      }
+    });
+
+    areaDDP += ` L ${xScale(pts.length - 1)} ${yScale(0)} Z`;
+
+    let gridSvg = '';
+    const numSteps = 4;
+    for (let s = 0; s <= numSteps; s++) {
+      const val = (s / numSteps) * minDD;
+      const gy = yScale(val);
+      gridSvg += `
+        <line x1="${padding.left}" y1="${gy}" x2="${width - padding.right}" y2="${gy}" stroke="#E2E8F0" stroke-dasharray="3,3" />
+        <text x="${padding.left - 8}" y="${gy + 4}" fill="#64748B" font-size="9.5" font-family="JetBrains Mono" text-anchor="end">${val.toFixed(0)}%</text>
+      `;
+    }
+
+    this.svgDrawdownChart.innerHTML = `
+      <defs>
+        <linearGradient id="ddAreaGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#DC2626" stop-opacity="0.05"/>
+          <stop offset="100%" stop-color="#DC2626" stop-opacity="0.25"/>
+        </linearGradient>
+      </defs>
+      ${gridSvg}
+      <path d="${areaDDP}" fill="url(#ddAreaGrad)" />
+      ${benchDDP ? `<path d="${benchDDP}" fill="none" stroke="#D97706" stroke-width="1.6" stroke-dasharray="3,3" opacity="0.8" />` : ''}
+      <path d="${portDDP}" fill="none" stroke="#DC2626" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" />
+    `;
   }
 
   handleChartHover(e) {
@@ -716,11 +878,8 @@ class PortfolioStudioApp {
     let bFormatted = b !== null ? '' : '--';
 
     if (mode === 'nav') {
-      pFormatted = `$${pt.portfolio_nav.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-      bFormatted = pt.benchmark_nav !== null ? `$${pt.benchmark_nav.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '--';
-    } else if (mode === 'drawdown') {
-      pFormatted = `${(pt.portfolio_drawdown * 100).toFixed(2)}%`;
-      bFormatted = pt.benchmark_drawdown !== null ? `${(pt.benchmark_drawdown * 100).toFixed(2)}%` : '--';
+      pFormatted = `Base 100: ${p.toFixed(2)} ($${pt.portfolio_nav.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })})`;
+      bFormatted = pt.benchmark_nav !== null ? `Base 100: ${b.toFixed(2)} ($${pt.benchmark_nav.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })})` : '--';
     } else if (mode === 'rolling_vol') {
       pFormatted = pt.portfolio_rolling_vol !== null ? `${(pt.portfolio_rolling_vol * 100).toFixed(2)}%` : '--';
     } else if (mode === 'rolling_sharpe') {
@@ -735,6 +894,122 @@ class PortfolioStudioApp {
     this.chartTooltip.style.left = `${screenX}px`;
     this.chartTooltip.style.top = `${screenY}px`;
     this.chartTooltip.classList.remove('hidden');
+  }
+
+  renderAllocationDoubleBars(breakdown) {
+    this.weightRiskBarsContainer.innerHTML = '';
+    breakdown.forEach((item) => {
+      const fullName = item.name || this.getAssetName(item.ticker);
+      const wPct = (item.weight * 100).toFixed(1);
+      const rPct = (item.risk_contribution * 100).toFixed(1);
+
+      const row = document.createElement('div');
+      row.className = 'bar-row-item';
+      row.innerHTML = `
+        <div class="bar-header-meta">
+          <span class="bar-asset-title">${item.ticker} <span style="font-weight: 400; color: #64748B;">— ${fullName}</span></span>
+          <span class="bar-stat-values">Poids: <strong>${wPct}%</strong> | Risque: <strong style="color: #7C3AED;">${rPct}%</strong></span>
+        </div>
+        <div class="double-bar-wrapper">
+          <div class="bar-subtrack">
+            <span class="bar-subtrack-label" style="color: #2563EB;">Capital</span>
+            <div class="bar-subtrack-line">
+              <div class="bar-fill-capital" style="width: ${wPct}%;"></div>
+            </div>
+          </div>
+          <div class="bar-subtrack">
+            <span class="bar-subtrack-label" style="color: #7C3AED;">Risque</span>
+            <div class="bar-subtrack-line">
+              <div class="bar-fill-risk" style="width: ${rPct}%;"></div>
+            </div>
+          </div>
+        </div>
+      `;
+      this.weightRiskBarsContainer.appendChild(row);
+    });
+  }
+
+  renderAllocationTable(breakdown) {
+    this.allocationTableBody.innerHTML = '';
+    breakdown.forEach((item, idx) => {
+      const color = ASSET_COLORS[idx % ASSET_COLORS.length];
+      const fullName = item.name || this.getAssetName(item.ticker);
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td style="color: ${color}; font-weight: 700;">${item.ticker}</td>
+        <td style="font-weight: 500; color: #334155;">${fullName}</td>
+        <td class="text-right" style="font-weight: 600;">${(item.weight * 100).toFixed(2)}%</td>
+        <td class="text-right" style="color: #7C3AED; font-weight: 600;">${(item.risk_contribution * 100).toFixed(2)}%</td>
+        <td class="text-right">${item.marginal_risk.toFixed(4)}</td>
+      `;
+      this.allocationTableBody.appendChild(tr);
+    });
+  }
+
+  renderRiskTab(kpi, bKpi, bComp, drawdownEpisodes, alerts) {
+    this.kpiVol.textContent = `${(kpi.annual_volatility * 100).toFixed(2)}%`;
+    if (bKpi) {
+      this.kpiVolBench.textContent = `vs Bench: ${(bKpi.annual_volatility * 100).toFixed(2)}%`;
+    }
+
+    this.kpiMdd.textContent = `${(kpi.max_drawdown * 100).toFixed(2)}%`;
+    this.kpiCalmar.textContent = `Calmar: ${kpi.calmar_ratio.toFixed(2)}`;
+
+    this.kpiVar.textContent = `${(kpi.var_95_daily * 100).toFixed(2)}%`;
+    this.kpiCvar.textContent = `CVaR 95%: ${(kpi.cvar_95_daily * 100).toFixed(2)}%`;
+
+    if (bComp) {
+      this.kpiBeta.textContent = bComp.beta.toFixed(2);
+      this.kpiCorr.textContent = `Corrélation: ${bComp.correlation.toFixed(2)}`;
+      this.kpiTe.textContent = `${(bComp.tracking_error * 100).toFixed(2)}%`;
+      this.kpiIr.textContent = `Info Ratio: ${bComp.information_ratio.toFixed(2)}`;
+      this.kpiAlpha.textContent = `+${(bComp.alpha_annualized * 100).toFixed(2)}%`;
+      this.kpiR2.textContent = `R²: ${(bComp.r_squared * 100).toFixed(1)}%`;
+    }
+
+    // Drawdowns Episodes Table (Time to Recovery)
+    this.drawdownsTableBody.innerHTML = '';
+    if (drawdownEpisodes && drawdownEpisodes.length > 0) {
+      drawdownEpisodes.forEach((ep, idx) => {
+        const tr = document.createElement('tr');
+        const recDateStr = ep.recovery_date || '<span style="color: #D97706; font-weight: 600;">En cours</span>';
+        const recDaysStr = ep.recovery_days !== null ? `${ep.total_days} j` : '<span style="color: #D97706;">En cours</span>';
+        const troughDaysStr = ep.recovery_days !== null ? `${ep.total_days - ep.recovery_days} j` : `${ep.total_days} j`;
+
+        tr.innerHTML = `
+          <td style="font-weight: 700; color: #DC2626;">#${idx + 1}</td>
+          <td>${ep.start_date}</td>
+          <td>${ep.trough_date}</td>
+          <td>${recDateStr}</td>
+          <td class="text-right" style="color: #DC2626; font-weight: 700;">${(ep.drawdown * 100).toFixed(2)}%</td>
+          <td class="text-right">${troughDaysStr}</td>
+          <td class="text-right" style="font-weight: 600;">${recDaysStr}</td>
+        `;
+        this.drawdownsTableBody.appendChild(tr);
+      });
+    } else {
+      this.drawdownsTableBody.innerHTML = '<tr><td colspan="7" style="text-align: center; color: #64748B;">Aucun drawdown significatif détecté.</td></tr>';
+    }
+
+    // Monitoring alerts
+    this.alertsContainer.innerHTML = '';
+    if (alerts && alerts.length > 0) {
+      alerts.forEach((alt) => {
+        const row = document.createElement('div');
+        const ok = !alt.triggered;
+        row.className = `alert-row ${ok ? 'status-ok' : 'status-warning'}`;
+        row.innerHTML = `
+          <div>
+            <strong style="color: ${ok ? '#059669' : '#DC2626'};">${ok ? 'CONFORME' : 'ALERTE'} :</strong>
+            <span style="margin-left: 8px;">${alt.message}</span>
+          </div>
+          <div style="font-family: 'JetBrains Mono'; font-size: 11px; color: #64748B;">
+            Valeur: ${(alt.current_value * 100).toFixed(2)}% | Limite: ${(alt.threshold_value * 100).toFixed(2)}%
+          </div>
+        `;
+        this.alertsContainer.appendChild(row);
+      });
+    }
   }
 
   renderComprehensiveTable(kpi, bKpi, bComp) {
@@ -754,36 +1029,17 @@ class PortfolioStudioApp {
     };
 
     const rows = [
-      // 1. Performance
       { cat: 'Performance', name: 'Rendement Total Cumulé', p: fmtPct(kpi.total_return), b: bKpi ? fmtPct(bKpi.total_return) : '--', diff: bKpi ? fmtDiffPct(kpi.total_return, bKpi.total_return) : '--' },
       { cat: 'Performance', name: 'CAGR (Rendement Géométrique Annuel)', p: fmtPct(kpi.cagr), b: bKpi ? fmtPct(bKpi.cagr) : '--', diff: bKpi ? fmtDiffPct(kpi.cagr, bKpi.cagr) : '--' },
       { cat: 'Performance', name: 'Rendement Arithmétique Annualisé', p: fmtPct(kpi.annualized_arithmetic_return), b: bKpi ? fmtPct(bKpi.annualized_arithmetic_return) : '--', diff: bKpi ? fmtDiffPct(kpi.annualized_arithmetic_return, bKpi.annualized_arithmetic_return) : '--' },
-      
-      // 2. Risk & Adjusted Return
       { cat: 'Risque', name: 'Volatilité Annualisée (σ)', p: fmtPct(kpi.annual_volatility), b: bKpi ? fmtPct(bKpi.annual_volatility) : '--', diff: bKpi ? fmtDiffPct(kpi.annual_volatility, bKpi.annual_volatility) : '--' },
       { cat: 'Risque', name: 'Max Drawdown (Perte Maximale)', p: fmtPct(kpi.max_drawdown), b: bKpi ? fmtPct(bKpi.max_drawdown) : '--', diff: bKpi ? fmtDiffPct(kpi.max_drawdown, bKpi.max_drawdown) : '--' },
       { cat: 'Ratios', name: 'Ratio de Sharpe (Rf = 0%)', p: fmtDec(kpi.sharpe_ratio), b: bKpi ? fmtDec(bKpi.sharpe_ratio) : '--', diff: bKpi ? fmtDiffDec(kpi.sharpe_ratio, bKpi.sharpe_ratio) : '--' },
       { cat: 'Ratios', name: 'Ratio de Sortino (Downside Risk)', p: fmtDec(kpi.sortino_ratio), b: bKpi ? fmtDec(bKpi.sortino_ratio) : '--', diff: bKpi ? fmtDiffDec(kpi.sortino_ratio, bKpi.sortino_ratio) : '--' },
       { cat: 'Ratios', name: 'Ratio de Calmar (CAGR / |MaxDD|)', p: fmtDec(kpi.calmar_ratio), b: bKpi ? fmtDec(bKpi.calmar_ratio) : '--', diff: bKpi ? fmtDiffDec(kpi.calmar_ratio, bKpi.calmar_ratio) : '--' },
-
-      // 3. Daily Behavior & Tails
       { cat: 'Distribution', name: 'Taux de Jours Positifs (Win Rate)', p: fmtPct(kpi.win_rate_daily), b: bKpi ? fmtPct(bKpi.win_rate_daily) : '--', diff: bKpi ? fmtDiffPct(kpi.win_rate_daily, bKpi.win_rate_daily) : '--' },
       { cat: 'Distribution', name: 'Meilleure Séance Journalière', p: `+${fmtPct(kpi.best_day)}`, b: bKpi ? `+${fmtPct(bKpi.best_day)}` : '--', diff: '--' },
       { cat: 'Distribution', name: 'Pire Séance Journalière', p: fmtPct(kpi.worst_day), b: bKpi ? fmtPct(bKpi.worst_day) : '--', diff: '--' },
-      { cat: 'Risque Extrême', name: 'Value-at-Risk 95% Quotidienne', p: fmtPct(kpi.var_95_daily), b: bKpi ? fmtPct(bKpi.var_95_daily) : '--', diff: '--' },
-      { cat: 'Risque Extrême', name: 'CVaR 95% (Expected Shortfall)', p: fmtPct(kpi.cvar_95_daily), b: bKpi ? fmtPct(bKpi.cvar_95_daily) : '--', diff: '--' },
-      { cat: 'Risque Extrême', name: 'Value-at-Risk 99% Quotidienne', p: fmtPct(kpi.var_99_daily), b: bKpi ? fmtPct(bKpi.var_99_daily) : '--', diff: '--' },
-      { cat: 'Risque Extrême', name: 'CVaR 99% (Expected Shortfall)', p: fmtPct(kpi.cvar_99_daily), b: bKpi ? fmtPct(bKpi.cvar_99_daily) : '--', diff: '--' },
-      { cat: 'Moments', name: 'Asymétrie (Skewness)', p: fmtDec(kpi.skewness), b: bKpi ? fmtDec(bKpi.skewness) : '--', diff: '--' },
-      { cat: 'Moments', name: 'Excès d\'Aplatissement (Excess Kurtosis)', p: fmtDec(kpi.excess_kurtosis), b: bKpi ? fmtDec(bKpi.excess_kurtosis) : '--', diff: '--' },
-
-      // 4. Benchmark Relative (CAPM)
-      { cat: 'Relatif', name: 'Alpha Annualisé (Jensen α)', p: bComp ? fmtPct(bComp.alpha_annualized) : '--', b: '0.00%', diff: bComp ? `<strong style="color: #2563EB;">+${(bComp.alpha_annualized * 100).toFixed(2)}%</strong>` : '--' },
-      { cat: 'Relatif', name: 'Sensibilité au Marché (Bêta β)', p: bComp ? fmtDec(bComp.beta) : '--', b: '1.00', diff: '--' },
-      { cat: 'Relatif', name: 'Coefficient de Détermination R²', p: bComp ? fmtPct(bComp.r_squared) : '--', b: '100.00%', diff: '--' },
-      { cat: 'Relatif', name: 'Corrélation Linéaire (ρ)', p: bComp ? fmtDec(bComp.correlation) : '--', b: '1.00', diff: '--' },
-      { cat: 'Relatif', name: 'Tracking Error Annualisée', p: bComp ? fmtPct(bComp.tracking_error) : '--', b: '0.00%', diff: '--' },
-      { cat: 'Relatif', name: 'Ratio d\'Information (IR)', p: bComp ? fmtDec(bComp.information_ratio) : '--', b: '0.00', diff: '--' },
     ];
 
     rows.forEach((r) => {
@@ -799,79 +1055,28 @@ class PortfolioStudioApp {
     });
   }
 
-  renderAllocationDonutAndBars(breakdown) {
-    this.assetCount.textContent = breakdown.length;
+  renderTailRisk(kpi) {
+    this.tailriskContainer.innerHTML = '';
+    const items = [
+      { lbl: 'Value-at-Risk 95%', val: `${(kpi.var_95_daily * 100).toFixed(2)}%`, sub: 'Perte quantile à 95% de confiance' },
+      { lbl: 'CVaR 95% (Expected Shortfall)', val: `${(kpi.cvar_95_daily * 100).toFixed(2)}%`, sub: 'Perte moyenne au-delà de la VaR 95%' },
+      { lbl: 'Value-at-Risk 99%', val: `${(kpi.var_99_daily * 100).toFixed(2)}%`, sub: 'Perte quantile extrême à 99%' },
+      { lbl: 'CVaR 99% (Expected Shortfall)', val: `${(kpi.cvar_99_daily * 100).toFixed(2)}%`, sub: 'Perte moyenne au-delà de la VaR 99%' },
+      { lbl: 'Asymétrie (Skewness)', val: kpi.skewness.toFixed(3), sub: kpi.skewness < 0 ? 'Queue gauche lourde (risque de baisse)' : 'Asymétrie positive' },
+      { lbl: 'Excès de Kurtosis', val: kpi.excess_kurtosis.toFixed(3), sub: kpi.excess_kurtosis > 0 ? 'Distribution leptokurtique (Fat Tails)' : 'Distribution normale' },
+      { lbl: 'Meilleur Jour', val: `+${(kpi.best_day * 100).toFixed(2)}%`, sub: 'Gain record en 1 séance' },
+      { lbl: 'Pire Jour', val: `${(kpi.worst_day * 100).toFixed(2)}%`, sub: 'Perte record en 1 séance' },
+    ];
 
-    let currentAngle = 0;
-    let donutSvgContent = '';
-    const cx = 100;
-    const cy = 100;
-    const r = 68;
-    const innerR = 46;
-
-    breakdown.forEach((item, idx) => {
-      const sliceAngle = item.weight * 2 * Math.PI;
-      const endAngle = currentAngle + sliceAngle;
-      const color = ASSET_COLORS[idx % ASSET_COLORS.length];
-
-      const x1 = cx + r * Math.cos(currentAngle - Math.PI / 2);
-      const y1 = cy + r * Math.sin(currentAngle - Math.PI / 2);
-      const x2 = cx + r * Math.cos(endAngle - Math.PI / 2);
-      const y2 = cy + r * Math.sin(endAngle - Math.PI / 2);
-
-      const ix1 = cx + innerR * Math.cos(endAngle - Math.PI / 2);
-      const iy1 = cy + innerR * Math.sin(endAngle - Math.PI / 2);
-      const ix2 = cx + innerR * Math.cos(currentAngle - Math.PI / 2);
-      const iy2 = cy + innerR * Math.sin(currentAngle - Math.PI / 2);
-
-      const largeArc = sliceAngle > Math.PI ? 1 : 0;
-      const d = `
-        M ${x1} ${y1}
-        A ${r} ${r} 0 ${largeArc} 1 ${x2} ${y2}
-        L ${ix1} ${iy1}
-        A ${innerR} ${innerR} 0 ${largeArc} 0 ${ix2} ${iy2}
-        Z
+    items.forEach((it) => {
+      const card = document.createElement('div');
+      card.className = 'tailrisk-card';
+      card.innerHTML = `
+        <div class="lbl">${it.lbl}</div>
+        <div class="val" style="color: #2563EB;">${it.val}</div>
+        <div class="sub">${it.sub}</div>
       `;
-
-      donutSvgContent += `<path d="${d}" fill="${color}" stroke="#FFFFFF" stroke-width="2"><title>${item.name || this.getAssetName(item.ticker)} (${item.ticker}): ${(item.weight * 100).toFixed(1)}%</title></path>`;
-      currentAngle = endAngle;
-    });
-
-    this.donutSvg.innerHTML = donutSvgContent;
-
-    this.riskBarsContainer.innerHTML = '';
-    breakdown.forEach((item, idx) => {
-      const color = ASSET_COLORS[idx % ASSET_COLORS.length];
-      const fullName = item.name || this.getAssetName(item.ticker);
-      const div = document.createElement('div');
-      div.className = 'risk-bar-item';
-      div.innerHTML = `
-        <div class="risk-bar-meta">
-          <span style="color: ${color}; font-weight: 600;" title="${fullName}">${item.ticker} <span style="font-weight: 400; color: #64748B;">(${fullName})</span></span>
-          <span>Poids: <strong>${(item.weight * 100).toFixed(1)}%</strong> | Risque: <strong>${(item.risk_contribution * 100).toFixed(1)}%</strong></span>
-        </div>
-        <div class="risk-bar-track">
-          <div class="risk-bar-fill" style="width: ${item.risk_contribution * 100}%; background-color: ${color};"></div>
-        </div>
-      `;
-      this.riskBarsContainer.appendChild(div);
-    });
-  }
-
-  renderAllocationTable(breakdown) {
-    this.allocationTableBody.innerHTML = '';
-    breakdown.forEach((item, idx) => {
-      const color = ASSET_COLORS[idx % ASSET_COLORS.length];
-      const fullName = item.name || this.getAssetName(item.ticker);
-      const tr = document.createElement('tr');
-      tr.innerHTML = `
-        <td style="color: ${color}; font-weight: 700;">${item.ticker}</td>
-        <td style="font-weight: 500; color: #334155;">${fullName}</td>
-        <td class="text-right">${(item.weight * 100).toFixed(2)}%</td>
-        <td class="text-right">${(item.risk_contribution * 100).toFixed(2)}%</td>
-        <td class="text-right">${item.marginal_risk.toFixed(4)}</td>
-      `;
-      this.allocationTableBody.appendChild(tr);
+      this.tailriskContainer.appendChild(card);
     });
   }
 
@@ -927,55 +1132,6 @@ class PortfolioStudioApp {
         <div class="val">${it.val}</div>
       `;
       this.factorsContainer.appendChild(card);
-    });
-  }
-
-  renderTailRisk(kpi) {
-    this.tailriskContainer.innerHTML = '';
-    const items = [
-      { lbl: 'Value-at-Risk 95%', val: `${(kpi.var_95_daily * 100).toFixed(2)}%`, sub: 'Perte quantile à 95% de confiance' },
-      { lbl: 'CVaR 95% (Expected Shortfall)', val: `${(kpi.cvar_95_daily * 100).toFixed(2)}%`, sub: 'Perte moyenne au-delà de la VaR 95%' },
-      { lbl: 'Value-at-Risk 99%', val: `${(kpi.var_99_daily * 100).toFixed(2)}%`, sub: 'Perte quantile extrême à 99%' },
-      { lbl: 'CVaR 99% (Expected Shortfall)', val: `${(kpi.cvar_99_daily * 100).toFixed(2)}%`, sub: 'Perte moyenne au-delà de la VaR 99%' },
-      { lbl: 'Asymétrie (Skewness)', val: kpi.skewness.toFixed(3), sub: kpi.skewness < 0 ? 'Queue gauche lourde (risque de baisse)' : 'Asymétrie positive' },
-      { lbl: 'Excès de Kurtosis', val: kpi.excess_kurtosis.toFixed(3), sub: kpi.excess_kurtosis > 0 ? 'Distribution leptokurtique (Fat Tails)' : 'Distribution platykurtique' },
-      { lbl: 'Meilleur Jour', val: `+${(kpi.best_day * 100).toFixed(2)}%`, sub: 'Gain record en 1 séance' },
-      { lbl: 'Pire Jour', val: `${(kpi.worst_day * 100).toFixed(2)}%`, sub: 'Perte record en 1 séance' },
-    ];
-
-    items.forEach((it) => {
-      const card = document.createElement('div');
-      card.className = 'tailrisk-card';
-      card.innerHTML = `
-        <div class="lbl">${it.lbl}</div>
-        <div class="val" style="color: #2563EB;">${it.val}</div>
-        <div class="sub">${it.sub}</div>
-      `;
-      this.tailriskContainer.appendChild(card);
-    });
-  }
-
-  renderMonitoringAlerts(alerts) {
-    this.alertsContainer.innerHTML = '';
-    if (!alerts || !alerts.length) {
-      this.alertsContainer.innerHTML = '<p style="color: #64748B;">Aucune règle de surveillance configurée.</p>';
-      return;
-    }
-
-    alerts.forEach((alt) => {
-      const row = document.createElement('div');
-      const ok = !alt.triggered;
-      row.className = `alert-row ${ok ? 'status-ok' : 'status-warning'}`;
-      row.innerHTML = `
-        <div>
-          <strong style="color: ${ok ? '#059669' : '#DC2626'};">${ok ? 'CONFORME' : 'ALERTE'} :</strong>
-          <span style="margin-left: 8px;">${alt.message}</span>
-        </div>
-        <div style="font-family: 'JetBrains Mono'; font-size: 11px; color: #64748B;">
-          Valeur: ${(alt.current_value * 100).toFixed(2)}% | Limite: ${(alt.threshold_value * 100).toFixed(2)}%
-        </div>
-      `;
-      this.alertsContainer.appendChild(row);
     });
   }
 

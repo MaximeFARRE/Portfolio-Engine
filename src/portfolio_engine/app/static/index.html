@@ -289,177 +289,161 @@
             <p id="loading-message">Calcul matriciel, optimisation des poids et audit de risque en cours...</p>
           </div>
 
-          <!-- 1. KPI SUMMARY SCORECARDS (6 Cards - No Emojis, Clean Professional SVG Icons) -->
-          <div class="kpi-grid">
-            <div class="kpi-card" id="kpi-cagr-card">
-              <div class="kpi-header">
-                <span class="kpi-title">CAGR (Rendement Annuel)</span>
-                <span class="kpi-icon positive">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                    <polyline points="23 6 13.5 15.5 8.5 10.5 1 18"></polyline>
-                    <polyline points="17 6 23 6 23 12"></polyline>
-                  </svg>
-                </span>
+          <!-- ANALYTICAL SUBNAV TABS (Dashboard V1) -->
+          <nav class="studio-subnav" aria-label="Sections d'analyse quantitative">
+            <button type="button" class="subnav-tab active" data-subtab="overview">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9"></rect><rect x="14" y="3" width="7" height="5"></rect><rect x="14" y="12" width="7" height="9"></rect><rect x="3" y="16" width="7" height="5"></rect></svg>
+              <span>1. Vue d'Ensemble (Overview)</span>
+            </button>
+            <button type="button" class="subnav-tab" data-subtab="allocation">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg>
+              <span>2. Allocation & Risque Euler</span>
+            </button>
+            <button type="button" class="subnav-tab" data-subtab="performance">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"></polyline><polyline points="16 7 22 7 22 13"></polyline></svg>
+              <span>3. Performance & Calendrier</span>
+            </button>
+            <button type="button" class="subnav-tab" data-subtab="risk">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
+              <span>4. Risque & Drawdowns</span>
+            </button>
+            <button type="button" class="subnav-tab" data-subtab="deepdive">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
+              <span>5. Facteurs & Stress Tests</span>
+            </button>
+          </nav>
+
+          <!-- ================================================================= -->
+          <!-- SUBTAB 1: OVERVIEW (Vue d'ensemble en 30 secondes)               -->
+          <!-- ================================================================= -->
+          <div class="subtab-pane active" id="subtab-overview">
+
+            <!-- 1. En-tête synthétique 4 blocs -->
+            <div class="overview-header-cards">
+              <div class="summary-card">
+                <span class="card-label">Portefeuille</span>
+                <span class="card-val-main" id="ov-port-name">Portefeuille</span>
+                <span class="card-val-sub" id="ov-strat-name">Stratégie</span>
               </div>
-              <div class="kpi-value" id="kpi-cagr">--%</div>
-              <div class="kpi-sub" id="kpi-total-ret">Cumulé: --%</div>
+              <div class="summary-card">
+                <span class="card-label">Benchmark Choisi</span>
+                <span class="card-val-main" id="ov-bench-name">SPY</span>
+                <span class="card-val-sub" id="ov-bench-code">Benchmark</span>
+              </div>
+              <div class="summary-card">
+                <span class="card-label">Période Analysée</span>
+                <span class="card-val-main" id="ov-period-dates">2018 ➔ 2025</span>
+                <span class="card-val-sub" id="ov-period-obs">-- séances</span>
+              </div>
+              <div class="summary-card highlight-card">
+                <span class="card-label">Valeur Finale (NAV)</span>
+                <span class="card-val-main" id="ov-final-nav">$10,000.00</span>
+                <span class="card-val-sub" id="ov-total-ret">Cumulé: +0.00%</span>
+              </div>
             </div>
 
-            <div class="kpi-card" id="kpi-sharpe-card">
-              <div class="kpi-header">
-                <span class="kpi-title">Sharpe Ratio (Rf=0)</span>
-                <span class="kpi-icon">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                    <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
-                  </svg>
-                </span>
-              </div>
-              <div class="kpi-value highlight" id="kpi-sharpe">--</div>
-              <div class="kpi-sub" id="kpi-sortino">Sortino: --</div>
-            </div>
-
-            <div class="kpi-card" id="kpi-mdd-card">
-              <div class="kpi-header">
-                <span class="kpi-title">Max Drawdown</span>
-                <span class="kpi-icon negative">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                    <polyline points="23 18 13.5 8.5 8.5 13.5 1 6"></polyline>
-                    <polyline points="17 18 23 18 23 12"></polyline>
-                  </svg>
-                </span>
-              </div>
-              <div class="kpi-value negative" id="kpi-mdd">--%</div>
-              <div class="kpi-sub" id="kpi-calmar">Calmar: --</div>
-            </div>
-
-            <div class="kpi-card" id="kpi-vol-card">
-              <div class="kpi-header">
-                <span class="kpi-title">Volatilité Annualisée</span>
-                <span class="kpi-icon">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M22 12h-4l-3 9L9 3l-3 9H2"></path>
-                  </svg>
-                </span>
-              </div>
-              <div class="kpi-value" id="kpi-vol">--%</div>
-              <div class="kpi-sub" id="kpi-vol-bench">vs Bench: --%</div>
-            </div>
-
-            <div class="kpi-card" id="kpi-winrate-card">
-              <div class="kpi-header">
-                <span class="kpi-title">Win Rate / Extrêmes</span>
-                <span class="kpi-icon">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                    <circle cx="12" cy="12" r="10"></circle>
-                    <circle cx="12" cy="12" r="6"></circle>
-                    <circle cx="12" cy="12" r="2"></circle>
-                  </svg>
-                </span>
-              </div>
-              <div class="kpi-value text-emerald" id="kpi-winrate">--%</div>
-              <div class="kpi-sub" id="kpi-extremes">Best: --% | Worst: --%</div>
-            </div>
-
-            <div class="kpi-card" id="kpi-risk-card">
-              <div class="kpi-header">
-                <span class="kpi-title">Tail Risk (VaR / CVaR 95%)</span>
-                <span class="kpi-icon">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
-                  </svg>
-                </span>
-              </div>
-              <div class="kpi-value text-amber" id="kpi-var">--%</div>
-              <div class="kpi-sub" id="kpi-cvar">CVaR 95%: --%</div>
-            </div>
-          </div>
-
-          <!-- 2. MAIN INTERACTIVE MULTI-MODE CHART -->
-          <div class="chart-card">
-            <div class="chart-header">
-              <div class="chart-title-group">
-                <h3 id="chart-main-title">Trajectoire Historique Simulée (NAV $10,000 base)</h3>
-                <span class="chart-legend">
-                  <span class="legend-item"><span class="legend-dot portfolio-dot"></span> Portefeuille</span>
-                  <span class="legend-item"><span class="legend-dot benchmark-dot"></span> Benchmark (<span id="legend-bench-label">SPY</span>)</span>
-                </span>
-              </div>
-              <div class="chart-controls">
-                <button type="button" class="chart-toggle-btn active" data-mode="nav">NAV ($10k base)</button>
-                <button type="button" class="chart-toggle-btn" data-mode="drawdown">Drawdown (%)</button>
-                <button type="button" class="chart-toggle-btn" data-mode="rolling_vol">Volatilité 60j (%)</button>
-                <button type="button" class="chart-toggle-btn" data-mode="rolling_sharpe">Sharpe Roulant 60j</button>
-              </div>
-            </div>
-            <div class="chart-body" id="main-chart-container">
-              <svg id="main-svg-chart" viewBox="0 0 960 320" preserveAspectRatio="none"></svg>
-              <div id="chart-tooltip" class="chart-tooltip hidden"></div>
-            </div>
-          </div>
-
-          <!-- 3. COMPREHENSIVE TEARSHEET METRICS TABLE (Portfolio vs Benchmark) -->
-          <div class="comprehensive-table-card">
-            <div class="card-header-flex">
-              <div>
-                <h3>Indicateurs Historiques In-Sample</h3>
-                <span class="card-hint">Statistiques descriptives sur la période sélectionnée, comparées au benchmark</span>
-              </div>
-            </div>
-            <div class="table-responsive">
-              <table class="data-table comparative-table" id="comprehensive-metrics-table">
-                <thead>
-                  <tr>
-                    <th>Catégorie</th>
-                    <th>Indicateur Quantitatif</th>
-                    <th class="text-right">Portefeuille</th>
-                    <th class="text-right">Benchmark (<span id="table-bench-label">SPY</span>)</th>
-                    <th class="text-right">Écart / Alpha</th>
-                  </tr>
-                </thead>
-                <tbody id="comprehensive-table-body">
-                  <!-- Dynamically populated rows -->
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          <!-- 4. SPLIT ROW: ALLOCATION DONUT & RISK CONTRIBUTIONS -->
-          <div class="dashboard-split-grid">
-
-            <!-- Allocation & Risk Chart -->
-            <div class="split-card">
-              <div class="card-header">
-                <h3>Allocation Cible vs Risque Estimé</h3>
-                <span class="card-hint">Poids optimisés et contribution au risque estimée sur la période in-sample (Euler)</span>
-              </div>
-              <div class="card-body">
-                <div class="allocation-visual-layout">
-                  <div class="donut-container">
-                    <svg id="donut-svg" viewBox="0 0 200 200"></svg>
-                    <div class="donut-center-info">
-                      <span class="center-count" id="asset-count">0</span>
-                      <span class="center-label">Actifs</span>
-                    </div>
-                  </div>
-                  <div class="risk-bar-list" id="risk-bars-container"></div>
+            <!-- 2. Tableau des 5 KPIs Rois : Portefeuille vs Benchmark -->
+            <div class="kpi-comparison-card">
+              <div class="card-header-flex">
+                <div>
+                  <h3>Indicateurs Clés de Décision (Portefeuille vs Benchmark)</h3>
+                  <span class="card-hint">Comparaison instantanée du rendement ajusté du risque sur la période</span>
                 </div>
               </div>
+              <div class="table-responsive">
+                <table class="data-table kpi-table">
+                  <thead>
+                    <tr>
+                      <th>Indicateur Clé</th>
+                      <th>Définition Financière</th>
+                      <th class="text-right">Portefeuille</th>
+                      <th class="text-right">Benchmark (<span class="bench-label-bind">SPY</span>)</th>
+                      <th class="text-right">Écart / Alpha</th>
+                    </tr>
+                  </thead>
+                  <tbody id="overview-kpi-tbody">
+                    <!-- Dynamic Rows: CAGR, Volatility, Sharpe, Max Drawdown, Calmar -->
+                  </tbody>
+                </table>
+              </div>
             </div>
 
-            <!-- Asset Allocation Table -->
+            <!-- 3. Graphique 1 : NAV Base 100 vs Benchmark -->
+            <div class="chart-card">
+              <div class="chart-header">
+                <div class="chart-title-group">
+                  <h3>Trajectoire Historique (NAV Base 100 vs Benchmark)</h3>
+                  <span class="chart-legend">
+                    <span class="legend-item"><span class="legend-dot portfolio-dot"></span> Portefeuille</span>
+                    <span class="legend-item"><span class="legend-dot benchmark-dot"></span> Benchmark (<span class="bench-label-bind">SPY</span>)</span>
+                  </span>
+                </div>
+                <div class="chart-actions-group">
+                  <div class="chart-scale-toggle">
+                    <button type="button" class="scale-btn active" id="btn-scale-lin" data-scale="linear">Linéaire</button>
+                    <button type="button" class="scale-btn" id="btn-scale-log" data-scale="log">Log</button>
+                  </div>
+                  <div class="chart-controls">
+                    <button type="button" class="chart-toggle-btn active" data-mode="nav">NAV Base 100</button>
+                    <button type="button" class="chart-toggle-btn" data-mode="rolling_vol">Volatilité 60j</button>
+                    <button type="button" class="chart-toggle-btn" data-mode="rolling_sharpe">Sharpe 60j</button>
+                  </div>
+                </div>
+              </div>
+              <div class="chart-body" id="main-chart-container">
+                <svg id="main-svg-chart" viewBox="0 0 960 280" preserveAspectRatio="none"></svg>
+                <div id="chart-tooltip" class="chart-tooltip hidden"></div>
+              </div>
+            </div>
+
+            <!-- 4. Graphique 2 : Drawdown Historique sous le Pic (Underwater) -->
+            <div class="chart-card">
+              <div class="chart-header">
+                <div class="chart-title-group">
+                  <h3>Profil des Pertes sous le Pic Historique (Drawdown Underwater)</h3>
+                  <span class="chart-legend">
+                    <span class="legend-item"><span class="legend-dot portfolio-dot"></span> Portefeuille</span>
+                    <span class="legend-item"><span class="legend-dot benchmark-dot"></span> Benchmark (<span class="bench-label-bind">SPY</span>)</span>
+                  </span>
+                </div>
+              </div>
+              <div class="chart-body" id="drawdown-chart-container" style="height: 200px;">
+                <svg id="drawdown-svg-chart" viewBox="0 0 960 200" preserveAspectRatio="none"></svg>
+              </div>
+            </div>
+
+          </div>
+
+          <!-- ================================================================= -->
+          <!-- SUBTAB 2: ALLOCATION (Poids du capital & Risque Euler)            -->
+          <!-- ================================================================= -->
+          <div class="subtab-pane" id="subtab-allocation">
+
+            <!-- Graphique Double : Poids du Capital vs Part de Risque -->
             <div class="split-card">
               <div class="card-header">
-                <h3>Composition & Risque Marginal Estimé</h3>
+                <h3>Poids du Capital vs Contribution au Risque (Euler)</h3>
+                <span class="card-hint">Mise en évidence de la déconnexion entre pondération en capital et risque effectif</span>
+              </div>
+              <div class="horizontal-allocation-bars" id="weight-risk-bars-container">
+                <!-- Dynamically populated with horizontal bars -->
+              </div>
+            </div>
+
+            <!-- Tableau d'allocation détaillée -->
+            <div class="split-card">
+              <div class="card-header">
+                <h3>Composition Détaillée & Sensibilités Marginales</h3>
                 <span class="card-hint">Pondérations cibles et sensibilités estimées sur la période in-sample</span>
               </div>
-              <div class="card-body table-responsive">
+              <div class="table-responsive">
                 <table class="data-table" id="allocation-table">
                   <thead>
                     <tr>
-                      <th>Actif</th>
+                      <th>Symbole</th>
                       <th>Nom de l'Instrument</th>
-                      <th class="text-right">Poids (%)</th>
-                      <th class="text-right">Part de Risque</th>
+                      <th class="text-right">Poids Capital (%)</th>
+                      <th class="text-right">Part de Risque (%)</th>
                       <th class="text-right">Risque Marginal</th>
                     </tr>
                   </thead>
@@ -470,44 +454,156 @@
 
           </div>
 
-          <!-- 5. DEEP-DIVE TABBED DRAWER -->
-          <div class="drawer-card">
-            <div class="drawer-tabs">
-              <button type="button" class="drawer-tab active" data-tab="stress">Stress Tests Historiques</button>
-              <button type="button" class="drawer-tab" data-tab="factors">Décomposition Factorielle (CAPM)</button>
-              <button type="button" class="drawer-tab" data-tab="tailrisk">Risque Extrême (VaR / CVaR & Moments)</button>
-              <button type="button" class="drawer-tab" data-tab="monitoring">Contrôles de Risque Simulés</button>
-              <button type="button" class="drawer-tab" data-tab="monthly">Matrice des Rendements Mensuels</button>
+          <!-- ================================================================= -->
+          <!-- SUBTAB 3: PERFORMANCE & CALENDRIER                               -->
+          <!-- ================================================================= -->
+          <div class="subtab-pane" id="subtab-performance">
+
+            <!-- Heatmap Mensuelle -->
+            <div class="split-card">
+              <div class="card-header">
+                <h3>Matrice des Rendements Mensuels & Annuels (Heatmap)</h3>
+                <span class="card-hint">Performances calendaires nettes mois par mois et performance totale annuelle</span>
+              </div>
+              <div class="monthly-matrix-wrapper" id="monthly-matrix-container"></div>
             </div>
 
-            <div class="drawer-body">
-
-              <!-- Tab 1: Stress Tests -->
-              <div class="tab-pane active" id="tab-stress">
-                <div class="stress-grid" id="stress-scenarios-container"></div>
+            <!-- Tableau Synthétique Complet des Performances -->
+            <div class="comprehensive-table-card">
+              <div class="card-header-flex">
+                <div>
+                  <h3>Indicateurs Détaillés de Rendement & Distribution</h3>
+                  <span class="card-hint">Statistiques descriptives complètes comparées au benchmark</span>
+                </div>
               </div>
-
-              <!-- Tab 2: Factor Decomposition -->
-              <div class="tab-pane" id="tab-factors">
-                <div class="factors-layout" id="factors-container"></div>
+              <div class="table-responsive">
+                <table class="data-table comparative-table">
+                  <thead>
+                    <tr>
+                      <th>Catégorie</th>
+                      <th>Indicateur Quantitatif</th>
+                      <th class="text-right">Portefeuille</th>
+                      <th class="text-right">Benchmark (<span class="bench-label-bind">SPY</span>)</th>
+                      <th class="text-right">Écart / Alpha</th>
+                    </tr>
+                  </thead>
+                  <tbody id="comprehensive-table-body">
+                    <!-- Dynamically populated rows -->
+                  </tbody>
+                </table>
               </div>
-
-              <!-- Tab 3: Tail Risk & Moments -->
-              <div class="tab-pane" id="tab-tailrisk">
-                <div class="tailrisk-grid" id="tailrisk-container"></div>
-              </div>
-
-              <!-- Tab 4: Monitoring & Drift -->
-              <div class="tab-pane" id="tab-monitoring">
-                <div class="alerts-list" id="monitoring-alerts-container"></div>
-              </div>
-
-              <!-- Tab 5: Monthly Matrix -->
-              <div class="tab-pane" id="tab-monthly">
-                <div class="monthly-matrix-wrapper" id="monthly-matrix-container"></div>
-              </div>
-
             </div>
+
+            <!-- Moments statistiques d'ordre supérieur -->
+            <div class="drawer-card">
+              <div class="card-header" style="padding: 14px 18px 0 18px;">
+                <h3>Moments Statistiques & Extrêmes</h3>
+                <span class="card-hint">Asymétrie (Skewness), Aplatissement (Kurtosis) et distributions</span>
+              </div>
+              <div class="tailrisk-grid" id="tailrisk-container" style="padding: 16px 18px;"></div>
+            </div>
+
+          </div>
+
+          <!-- ================================================================= -->
+          <!-- SUBTAB 4: RISQUE & DRAWDOWNS (Analyse approfondie du risque)     -->
+          <!-- ================================================================= -->
+          <div class="subtab-pane" id="subtab-risk">
+
+            <!-- 1. KPI Scorecards de Risque (6 Cartes) -->
+            <div class="kpi-grid">
+              <div class="kpi-card">
+                <div class="kpi-header"><span class="kpi-title">Volatilité Annualisée</span><span class="kpi-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"></path></svg></span></div>
+                <div class="kpi-value" id="kpi-vol">--%</div>
+                <div class="kpi-sub" id="kpi-vol-bench">vs Bench: --%</div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-header"><span class="kpi-title">Max Drawdown</span><span class="kpi-icon negative"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 18 13.5 8.5 8.5 13.5 1 6"></polyline><polyline points="17 18 23 18 23 12"></polyline></svg></span></div>
+                <div class="kpi-value negative" id="kpi-mdd">--%</div>
+                <div class="kpi-sub" id="kpi-calmar">Calmar: --</div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-header"><span class="kpi-title">Value-at-Risk (95% 1j)</span><span class="kpi-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg></span></div>
+                <div class="kpi-value text-amber" id="kpi-var">--%</div>
+                <div class="kpi-sub" id="kpi-cvar">CVaR 95%: --%</div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-header"><span class="kpi-title">Bêta au Marché (β)</span><span class="kpi-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg></span></div>
+                <div class="kpi-value" id="kpi-beta">--</div>
+                <div class="kpi-sub" id="kpi-corr">Corrélation: --</div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-header"><span class="kpi-title">Tracking Error</span><span class="kpi-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line></svg></span></div>
+                <div class="kpi-value" id="kpi-te">--%</div>
+                <div class="kpi-sub" id="kpi-ir">Info Ratio: --</div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-header"><span class="kpi-title">Alpha de Jensen (α)</span><span class="kpi-icon positive"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"></polyline><polyline points="17 6 23 6 23 12"></polyline></svg></span></div>
+                <div class="kpi-value text-emerald" id="kpi-alpha">--%</div>
+                <div class="kpi-sub" id="kpi-r2">R²: --%</div>
+              </div>
+            </div>
+
+            <!-- 2. Tableau des Épisodes Historiques de Drawdown (Time to Recovery) -->
+            <div class="split-card">
+              <div class="card-header">
+                <h3>Analyse des Épisodes de Drawdown Majeurs (Time to Recovery)</h3>
+                <span class="card-hint">Historique des plus fortes baisses, durée du plongeon et temps de recouvrement</span>
+              </div>
+              <div class="table-responsive">
+                <table class="data-table" id="drawdowns-table">
+                  <thead>
+                    <tr>
+                      <th>Rang</th>
+                      <th>Date Début (Pic)</th>
+                      <th>Date Creux (Trough)</th>
+                      <th>Date Recouvrement</th>
+                      <th class="text-right">Perte Max</th>
+                      <th class="text-right">Durée Creux (j)</th>
+                      <th class="text-right">Durée Totale Recovery (j)</th>
+                    </tr>
+                  </thead>
+                  <tbody id="drawdowns-table-body">
+                    <!-- Populated dynamically -->
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- 3. Contrôles de Risque & Alertes -->
+            <div class="split-card">
+              <div class="card-header">
+                <h3>Règles de Surveillance & Contrôles de Risque</h3>
+                <span class="card-hint">Vérification automatique des limites de perte, de concentration et de volatilité</span>
+              </div>
+              <div class="alerts-list" id="monitoring-alerts-container"></div>
+            </div>
+
+          </div>
+
+          <!-- ================================================================= -->
+          <!-- SUBTAB 5: FACTEURS & STRESS TESTS                                -->
+          <!-- ================================================================= -->
+          <div class="subtab-pane" id="subtab-deepdive">
+
+            <!-- Stress Tests Historiques -->
+            <div class="split-card">
+              <div class="card-header">
+                <h3>Stress Tests Historiques (Comportement lors des Grandes Crises)</h3>
+                <span class="card-hint">Simulation de la réaction du portefeuille lors des krachs réels comparé au benchmark</span>
+              </div>
+              <div class="stress-grid" id="stress-scenarios-container"></div>
+            </div>
+
+            <!-- Décomposition Factorielle CAPM -->
+            <div class="split-card">
+              <div class="card-header">
+                <h3>Décomposition Factorielle (CAPM & Risque Systématique)</h3>
+                <span class="card-hint">Sensibilité au marché, part de risque systématique vs idiosyncratique</span>
+              </div>
+              <div class="factors-layout" id="factors-container"></div>
+            </div>
+
           </div>
 
         </section>
