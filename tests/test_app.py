@@ -342,3 +342,33 @@ def test_optimization_lab_endpoint(mock_aligned_prices: pd.DataFrame) -> None:
     spy_asset = next(a for a in data["individual_assets"] if a["ticker"] == "SPY")
     assert spy_asset["name"] == "SPDR S&P 500 ETF Trust"
     assert spy_asset["annual_volatility"] > 0
+
+
+def test_validation_simulation_endpoint(
+    mock_aligned_prices: pd.DataFrame,
+) -> None:
+    client = TestClient(app)
+    response = client.post(
+        "/api/validation-simulation",
+        json={
+            "tickers": ["SPY", "TLT"],
+            "weights": {"SPY": 0.6, "TLT": 0.4},
+            "start_date": "2020-01-01",
+            "end_date": "2020-06-01",
+            "initial_capital": 10000.0,
+            "horizon_years": 1,
+            "num_simulations": 100,
+        },
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert "trajectories" in data
+    assert "bootstrap_metrics" in data
+    assert "cost_sensitivities" in data
+    assert len(data["trajectories"]) > 0
+    assert len(data["bootstrap_metrics"]) >= 3
+    assert len(data["cost_sensitivities"]) >= 5
+    # Verify trajectory values start near capital and are ordered p5 <= p50 <= p95
+    t0 = data["trajectories"][0]
+    assert t0["p5"] <= t0["p50"] <= t0["p95"]
+

@@ -19,11 +19,14 @@ from portfolio_engine.app.schemas import (
     OptimizationResponse,
     PresetPortfolio,
     TearsheetRequest,
+    ValidationSimulationRequest,
+    ValidationSimulationResponse,
 )
 from portfolio_engine.app.services import (
     ASSET_DATABASE,
     PRESET_PORTFOLIOS,
     compute_optimization_lab,
+    compute_validation_simulation,
     generate_app_tearsheet,
     optimize_portfolio,
     run_studio_analysis,
@@ -80,6 +83,20 @@ def api_optimization_lab(
     """Compute Markowitz Efficient Frontier and strategic portfolio allocations."""
     try:
         return compute_optimization_lab(request)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post(
+    "/api/validation-simulation", response_model=ValidationSimulationResponse
+)
+def api_validation_simulation(
+    request: ValidationSimulationRequest,
+) -> ValidationSimulationResponse:
+    """Run forward Monte Carlo fan chart and transaction cost sensitivity analysis.
+    """
+    try:
+        return compute_validation_simulation(request)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

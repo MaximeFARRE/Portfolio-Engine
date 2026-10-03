@@ -118,6 +118,63 @@ class OptimizationLabResponse(BaseModel):
     risk_free_rate: float
 
 
+class MonteCarloTrajectoryPoint(BaseModel):
+    """Point along the forward simulated projection percentiles."""
+
+    period: int
+    p5: float
+    p25: float
+    p50: float
+    p75: float
+    p95: float
+
+
+class BootstrapMetricStats(BaseModel):
+    """Bootstrap confidence interval statistics for a single metric."""
+
+    metric: str
+    mean: float
+    std: float
+    p5: float
+    p25: float
+    p50: float
+    p75: float
+    p95: float
+
+
+class CostSensitivityPoint(BaseModel):
+    """Performance metrics under a specific transaction cost level."""
+
+    cost_bps: float
+    cagr: float
+    sharpe_ratio: float
+    max_drawdown: float
+    annual_volatility: float
+
+
+class ValidationSimulationRequest(BaseModel):
+    """Request payload for Monte Carlo fan chart and cost sensitivity validation."""
+
+    tickers: list[str] = Field(..., min_length=2)
+    weights: dict[str, float] | None = None
+    strategy: str = "equal_risk_contribution"
+    start_date: str = "2015-01-01"
+    end_date: str = "2025-01-01"
+    initial_capital: float = 10000.0
+    horizon_years: int = Field(default=3, ge=1, le=10)
+    num_simulations: int = Field(default=500, ge=100, le=2000)
+
+
+class ValidationSimulationResponse(BaseModel):
+    """Response payload containing forward Monte Carlo paths and cost drag."""
+
+    trajectories: list[MonteCarloTrajectoryPoint]
+    bootstrap_metrics: list[BootstrapMetricStats]
+    cost_sensitivities: list[CostSensitivityPoint]
+    initial_capital: float
+    horizon_years: int
+
+
 class BacktestRequest(BaseModel):
     """Request payload for the current in-sample portfolio analysis."""
 

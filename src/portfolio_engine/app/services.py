@@ -15,6 +15,7 @@ from portfolio_engine import (
     Instrument,
     annualized_arithmetic_return,
     annualized_volatility,
+    bootstrap_portfolio_metrics,
     cagr,
     calmar_ratio,
     capm_regression,
@@ -23,6 +24,7 @@ from portfolio_engine import (
     drawdown_series,
     equal_risk_contribution,
     equal_weight,
+    evaluate_cost_sensitivity,
     generate_tearsheet,
     hierarchical_risk_parity,
     historical_cvar,
@@ -52,12 +54,15 @@ from portfolio_engine.app.schemas import (
     BacktestRequest,
     BacktestResponse,
     BenchmarkComparisonResult,
+    BootstrapMetricStats,
+    CostSensitivityPoint,
     DrawdownEpisode,
     FactorRiskResult,
     FrontierAssetPoint,
     FrontierPoint,
     KeyPerformanceIndicators,
     MonitoringAlertResult,
+    MonteCarloTrajectoryPoint,
     OptimizationLabRequest,
     OptimizationLabResponse,
     OptimizationRequest,
@@ -66,8 +71,13 @@ from portfolio_engine.app.schemas import (
     StressScenarioResult,
     TearsheetRequest,
     TimeseriesPoint,
+    ValidationSimulationRequest,
+    ValidationSimulationResponse,
 )
 from portfolio_engine.reporting.monitoring import RiskLimits
+from portfolio_engine.validation.simulation import (
+    monte_carlo_portfolio_trajectories,
+)
 
 PERIODS_PER_YEAR = 252.0
 
@@ -696,6 +706,148 @@ def compute_optimization_lab(
         portfolios=portfolios,
         risk_free_rate=request.risk_free_rate,
     )
+
+
+def compute_validation_simulation(
+    request: ValidationSimulationRequest,
+) -> ValidationSimulationResponse:
+    """Run forward Monte Carlo trajectories and transaction cost sensitivity analysis.
+    """
+    unique_tickers = list(dict.fromkeys(request.tickers))
+    if len(unique_tickers) < 2:
+        raise ValueError("Validation simulation requires at least 2 distinct tickers")
+
+    market_prices, total_return_prices = (
+        load_aligned_market_and_total_return_prices(
+            unique_tickers, request.start_date, request.end_date
+        )
+    )
+    returns = pd.DataFrame(
+        {
+            symbol: simple_returns(total_return_prices[symbol])
+            for symbol in total_return_prices.columns
+        },
+        index=total_return_prices.index,
+    ).dropna()
+    if len(returns) < 20:
+        raise ValueError(
+            "Insufficient history for validation simulation (need >= 20 days)"
+        )
+
+
+    # 1. Resolve weights
+    if request.weights is not None and len(request.weights) > 0:
+        raw_w = {t: float(request.weights.get(t, 0.0)) for t in unique_tickers}
+        tot_w = sum(raw_w.values())
+        if tot_w <= 0:
+            weights_series = pd.Series(
+                1.0 / len(unique_tickers), index=unique_tickers, dtype=float
+            )
+        else:
+            weights_series = pd.Series(
+                {t: raw_w[t] / tot_w for t in unique_tickers}, dtype=float
+            )
+    else:
+        opt_req = OptimizationRequest(
+            tickers=unique_tickers,
+            strategy=request.strategy,  # type: ignore[arg-type]
+            start_date=request.start_date,
+            end_date=request.end_date,
+        )
+        opt_res = optimize_portfolio(opt_req)
+        weights_series = pd.Series(opt_res.weights, dtype=float)
+
+    # 2. Forward Monte Carlo Fan Chart Trajectories
+    mean_daily = returns.mean(axis=0)
+    cov_daily = sample_covariance(returns)
+    num_periods = int(request.horizon_years * 252)
+
+    traj_df = monte_carlo_portfolio_trajectories(
+        weights=weights_series,
+        mean_returns=mean_daily,
+        covariance=cov_daily,
+        num_periods=num_periods,
+        num_simulations=request.num_simulations,
+        initial_value=request.initial_capital,
+        seed=42,
+    )
+
+    step = max(1, num_periods // 40)
+    traj_indices = list(range(0, num_periods, step))
+    if (num_periods - 1) not in traj_indices:
+        traj_indices.append(num_periods - 1)
+
+    trajectories = [
+        MonteCarloTrajectoryPoint(
+            period=int(idx) + 1,
+            p5=float(traj_df.loc[idx, "p5"]),
+            p25=float(traj_df.loc[idx, "p25"]),
+            p50=float(traj_df.loc[idx, "p50"]),
+            p75=float(traj_df.loc[idx, "p75"]),
+            p95=float(traj_df.loc[idx, "p95"]),
+        )
+        for idx in traj_indices
+    ]
+
+    # 3. Bootstrap Metric Confidence Distributions
+    port_ret_series = returns.dot(weights_series[returns.columns])
+    bootstrap_df = bootstrap_portfolio_metrics(
+        port_ret_series,
+        num_simulations=min(request.num_simulations, 1000),
+        block_size=20,
+        periods_per_year=PERIODS_PER_YEAR,
+        seed=42,
+    )
+
+    bootstrap_metrics = [
+        BootstrapMetricStats(
+            metric=str(metric_name),
+            mean=float(row["mean"]),
+            std=float(row["std"]),
+            p5=float(row["p5"]),
+            p25=float(row["p25"]),
+            p50=float(row["p50"]),
+            p75=float(row["p75"]),
+            p95=float(row["p95"]),
+        )
+        for metric_name, row in bootstrap_df.iterrows()
+    ]
+
+    # 4. Transaction Cost Sensitivity
+    signals = studio_rebalance_signals(
+        market_prices,
+        {t: float(weights_series[t]) for t in unique_tickers},
+        "monthly",
+    )
+    cost_grid = (0.0, 5.0, 10.0, 20.0, 30.0, 50.0, 75.0, 100.0)
+    cost_df = evaluate_cost_sensitivity(
+        prices=market_prices,
+        signals=signals,
+        initial_cash=request.initial_capital,
+        cost_bps_grid=cost_grid,
+        total_return_prices=total_return_prices,
+    )
+
+    cost_sensitivities = [
+        CostSensitivityPoint(
+            cost_bps=float(cost_bps),
+            cagr=float(row["cagr"]),
+            sharpe_ratio=float(row["sharpe_ratio"]),
+            max_drawdown=float(row["max_drawdown"]),
+            annual_volatility=float(row["annualized_volatility"]),
+        )
+        for cost_bps, row in cost_df.iterrows()
+    ]
+
+
+    return ValidationSimulationResponse(
+        trajectories=trajectories,
+        bootstrap_metrics=bootstrap_metrics,
+        cost_sensitivities=cost_sensitivities,
+        initial_capital=request.initial_capital,
+        horizon_years=request.horizon_years,
+    )
+
 
 
 def compute_drawdown_episodes(
