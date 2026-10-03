@@ -8,6 +8,9 @@ import numpy as np
 import pandas as pd
 
 from portfolio_engine import (
+    Allocation,
+    ExecutionConfig,
+    Instrument,
     annualized_arithmetic_return,
     annualized_volatility,
     cagr,
@@ -24,6 +27,7 @@ from portfolio_engine import (
     historical_stress_test,
     historical_var,
     load_yahoo_adjusted_close,
+    load_yahoo_close,
     marginal_risk_contribution,
     maximum_diversification,
     maximum_drawdown,
@@ -31,6 +35,7 @@ from portfolio_engine import (
     mean_variance,
     minimum_cvar,
     minimum_variance,
+    run_backtest,
     sample_covariance,
     sharpe_ratio,
     simple_returns,
@@ -193,6 +198,83 @@ def compute_portfolio_nav(
         nav_list.append(current_nav)
 
     return pd.Series(nav_list, index=prices.index, name="NAV", dtype=float)
+
+
+def load_aligned_market_and_total_return_prices(
+    tickers: list[str], start_date: str, end_date: str
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Load common raw execution and adjusted total-return price calendars."""
+    unique_tickers = list(dict.fromkeys(tickers))
+    market_prices = pd.concat(
+        [load_yahoo_close(ticker, start_date, end_date) for ticker in unique_tickers],
+        axis=1,
+        join="inner",
+    ).dropna()
+    total_return_prices = pd.concat(
+        [
+            load_yahoo_adjusted_close(ticker, start_date, end_date)
+            for ticker in unique_tickers
+        ],
+        axis=1,
+        join="inner",
+    ).dropna()
+    common_index = market_prices.index.intersection(total_return_prices.index)
+    if len(common_index) < 2:
+        raise ValueError(
+            "At least two common raw and adjusted price observations are required."
+        )
+    return (
+        market_prices.loc[common_index, unique_tickers],
+        total_return_prices.loc[common_index, unique_tickers],
+    )
+
+
+def studio_rebalance_signals(
+    prices: pd.DataFrame,
+    weights: dict[str, float],
+    rebalance_frequency: str,
+) -> dict[pd.Timestamp, Allocation]:
+    """Create explicit close signals for next-observation target execution."""
+    instruments = {ticker: Instrument(ticker) for ticker in prices.columns}
+    allocation = Allocation(
+        {instruments[ticker]: float(weights[ticker]) for ticker in prices.columns}
+    )
+    index = pd.DatetimeIndex(prices.index)
+    signal_dates = {pd.Timestamp(index[0])}
+    period_frequency = {
+        "monthly": "M",
+        "quarterly": "Q",
+        "annual": "Y",
+    }.get(rebalance_frequency)
+    if period_frequency is not None:
+        period_end_dates = (
+            pd.Series(index, index=index)
+            .groupby(index.to_period(period_frequency))
+            .last()
+        )
+        signal_dates.update(
+            pd.Timestamp(timestamp)
+            for timestamp in period_end_dates
+            if timestamp < index[-1]
+        )
+    return {timestamp: allocation for timestamp in signal_dates}
+
+
+def _portfolio_weights_at_last_mark(
+    holdings: pd.DataFrame,
+    market_prices: pd.DataFrame,
+    nav: pd.Series[float],
+) -> dict[str, float]:
+    """Value the final engine holdings using the final executable prices."""
+    final_nav = float(nav.iloc[-1])
+    if final_nav <= 0.0:
+        raise ValueError("final portfolio NAV must be positive")
+    final_quantities = holdings.iloc[-1]
+    final_prices = market_prices.iloc[-1]
+    return {
+        ticker: float(final_quantities[ticker] * final_prices[ticker] / final_nav)
+        for ticker in market_prices.columns
+    } | {"CASH": float(final_quantities["CASH"] / final_nav)}
 
 
 def compute_kpis(nav: pd.Series[float]) -> KeyPerformanceIndicators:
