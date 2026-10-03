@@ -13,6 +13,7 @@ from portfolio_engine import (
     cagr,
     calmar_ratio,
     load_yahoo_adjusted_close,
+    load_yahoo_close,
     maximum_drawdown,
     sharpe_ratio,
     simple_returns,
@@ -46,6 +47,22 @@ def load_adjusted_prices(tickers: tuple[str, ...]) -> pd.DataFrame:
     if prices.empty:
         raise RuntimeError("Yahoo returned no common adjusted-price observations")
     return prices
+
+
+def load_market_and_total_return_prices(
+    tickers: tuple[str, ...],
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Load raw execution prices and adjusted returns on one common calendar."""
+    market = pd.concat(
+        [load_yahoo_close(ticker, START, END) for ticker in tickers],
+        axis=1,
+        join="inner",
+    ).dropna()
+    total_return = load_adjusted_prices(tickers)
+    common_index = market.index.intersection(total_return.index)
+    if common_index.empty:
+        raise RuntimeError("Yahoo returned no common market/total-return observations")
+    return market.loc[common_index], total_return.loc[common_index]
 
 
 def performance(nav: pd.Series[float]) -> Performance:
@@ -136,12 +153,20 @@ def turnover_by_execution(result: BacktestResult) -> pd.Series[float]:
     ).sort_index()
 
 
-def print_data_assumptions(prices: pd.DataFrame) -> None:
+def print_data_assumptions(
+    prices: pd.DataFrame, *, separate_execution_prices: bool = False
+) -> None:
     """Print the market-data and cost assumptions used by every example."""
     print(
         f"Period: {prices.index[0].date()} to {prices.index[-1].date()} "
         f"({len(prices):,} common observations)"
     )
-    print("Data: Yahoo Finance auto-adjusted daily Close; inner-aligned; no filling")
+    if separate_execution_prices:
+        print("Execution/marks: Yahoo raw Close; returns: separate adjusted Close")
+        print("Total-return adjustment: distributions reinvested at the current close")
+    else:
+        print(
+            "Data: Yahoo Finance auto-adjusted daily Close; inner-aligned; no filling"
+        )
     print("Costs: zero transaction costs, slippage, taxes, and explicit fees")
     print("Risk-free rate: 0%; annualization: 252 observations; CAGR: 365 days")
