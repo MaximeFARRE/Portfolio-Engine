@@ -1,0 +1,175 @@
+"""Pydantic schemas for the Portfolio Engine Application API."""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+
+class AssetWeight(BaseModel):
+    """Asset ticker with allocated weight and risk metrics."""
+
+    ticker: str
+    weight: float = Field(..., description="Portfolio weight between 0 and 1")
+    risk_contribution: float = Field(
+        default=0.0, description="Percentage contribution to total portfolio risk"
+    )
+    marginal_risk: float = Field(
+        default=0.0, description="Marginal contribution to total risk"
+    )
+
+
+class PresetPortfolio(BaseModel):
+    """Preconfigured portfolio strategy template."""
+
+    id: str
+    name: str
+    description: str
+    tickers: list[str]
+    default_strategy: str
+    tags: list[str] = Field(default_factory=list)
+
+
+class OptimizationRequest(BaseModel):
+    """Request payload to optimize portfolio weights."""
+
+    tickers: list[str] = Field(
+        ..., min_length=2, description="List of asset ticker symbols"
+    )
+    strategy: Literal[
+        "equal_weight",
+        "minimum_variance",
+        "equal_risk_contribution",
+        "maximum_diversification",
+        "maximum_sharpe",
+        "hierarchical_risk_parity",
+        "minimum_cvar",
+        "mean_variance",
+    ] = "equal_risk_contribution"
+    start_date: str = "2015-01-01"
+    end_date: str = "2025-01-01"
+    risk_aversion: float = Field(default=3.0, ge=0.1, le=20.0)
+    risk_free_rate: float = Field(default=0.0, ge=0.0, le=0.20)
+    cvar_confidence: float = Field(default=0.95, ge=0.80, le=0.99)
+
+
+class OptimizationResponse(BaseModel):
+    """Response payload for portfolio optimization."""
+
+    strategy: str
+    strategy_label: str
+    tickers: list[str]
+    weights: dict[str, float]
+    risk_contributions: dict[str, float]
+    expected_annual_return: float
+    annual_volatility: float
+    sharpe_ratio: float
+    assets_breakdown: list[AssetWeight]
+
+
+class BacktestRequest(BaseModel):
+    """Request payload to run backtest and complete risk/performance audit."""
+
+    tickers: list[str] = Field(..., min_length=2)
+    strategy: str = "equal_risk_contribution"
+    custom_weights: dict[str, float] | None = None
+    benchmark: str = "SPY"
+    start_date: str = "2015-01-01"
+    end_date: str = "2025-01-01"
+    initial_capital: float = 10_000.0
+    rebalance_frequency: Literal["none", "monthly", "quarterly", "annual"] = "monthly"
+    transaction_cost_bps: float = Field(
+        default=5.0, ge=0.0, description="Transaction fee in basis points"
+    )
+    slippage_bps: float = Field(
+        default=2.0, ge=0.0, description="Slippage in basis points"
+    )
+
+
+class KeyPerformanceIndicators(BaseModel):
+    """Core quantitative performance metrics."""
+
+    total_return: float
+    cagr: float
+    annual_volatility: float
+    sharpe_ratio: float
+    sortino_ratio: float
+    calmar_ratio: float
+    max_drawdown: float
+    var_95_daily: float
+    cvar_95_daily: float
+    final_value: float
+
+
+class TimeseriesPoint(BaseModel):
+    """Single date timeseries observation."""
+
+    date: str
+    portfolio_nav: float
+    portfolio_drawdown: float
+    benchmark_nav: float | None = None
+    benchmark_drawdown: float | None = None
+
+
+class StressScenarioResult(BaseModel):
+    """Impact of historical or hypothetical stress shock."""
+
+    name: str
+    description: str
+    start_date: str
+    end_date: str
+    portfolio_return: float
+    benchmark_return: float | None = None
+    max_drawdown: float
+
+
+class FactorRiskResult(BaseModel):
+    """CAPM / Factor model decomposition."""
+
+    benchmark: str
+    alpha_annualized: float
+    beta: float
+    r_squared: float
+    systematic_risk: float
+    idiosyncratic_risk: float
+    total_risk: float
+
+
+class MonitoringAlertResult(BaseModel):
+    """Health / Drift monitoring check."""
+
+    rule: str
+    severity: Literal["info", "warning", "critical"]
+    message: str
+    triggered: bool
+    current_value: float
+    threshold_value: float
+
+
+class BacktestResponse(BaseModel):
+    """Comprehensive backtest and portfolio studio response."""
+
+    strategy: str
+    strategy_label: str
+    tickers: list[str]
+    weights: dict[str, float]
+    assets_breakdown: list[AssetWeight]
+    kpis: KeyPerformanceIndicators
+    benchmark_kpis: KeyPerformanceIndicators | None = None
+    timeseries: list[TimeseriesPoint]
+    stress_scenarios: list[StressScenarioResult]
+    factor_decomposition: FactorRiskResult | None = None
+    monitoring_alerts: list[MonitoringAlertResult]
+    monthly_returns: dict[str, dict[str, float]]
+
+
+class TearsheetRequest(BaseModel):
+    """Request payload to generate formatted tearsheet export."""
+
+    tickers: list[str]
+    weights: dict[str, float]
+    benchmark: str = "SPY"
+    start_date: str = "2015-01-01"
+    end_date: str = "2025-01-01"
+    format: Literal["html", "json", "markdown"] = "html"

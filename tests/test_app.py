@@ -1,0 +1,176 @@
+"""Tests for the Portfolio Engine Studio application API and service layer."""
+
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+import pytest
+from fastapi.testclient import TestClient
+
+from portfolio_engine.app.api import app
+from portfolio_engine.app.services import compute_portfolio_nav
+
+
+@pytest.fixture
+def mock_aligned_prices(monkeypatch: pytest.MonkeyPatch) -> pd.DataFrame:
+    """Provide deterministic mock prices across SPY, TLT, GLD, IEF, DBC."""
+    dates = pd.date_range("2020-01-01", periods=120, freq="B")
+    np.random.seed(42)
+    spy_ret = 0.0005 + 0.01 * np.random.randn(len(dates))
+    tlt_ret = 0.0002 + 0.008 * np.random.randn(len(dates))
+    gld_ret = 0.0003 + 0.009 * np.random.randn(len(dates))
+    ief_ret = 0.0001 + 0.004 * np.random.randn(len(dates))
+    dbc_ret = 0.0002 + 0.012 * np.random.randn(len(dates))
+
+    spy_p = 300.0 * np.cumprod(1.0 + spy_ret)
+    tlt_p = 140.0 * np.cumprod(1.0 + tlt_ret)
+    gld_p = 150.0 * np.cumprod(1.0 + gld_ret)
+    ief_p = 110.0 * np.cumprod(1.0 + ief_ret)
+    dbc_p = 20.0 * np.cumprod(1.0 + dbc_ret)
+
+    df = pd.DataFrame(
+        {
+            "SPY": spy_p,
+            "TLT": tlt_p,
+            "GLD": gld_p,
+            "IEF": ief_p,
+            "DBC": dbc_p,
+        },
+        index=dates,
+    )
+
+    def fake_load_aligned_prices(
+        tickers: list[str], start_date: str, end_date: str
+    ) -> pd.DataFrame:
+        cols = [t for t in tickers if t in df.columns]
+        if not cols:
+            return df[["SPY", "TLT"]]
+        return df[cols]
+
+    monkeypatch.setattr(
+        "portfolio_engine.app.services.load_aligned_prices",
+        fake_load_aligned_prices,
+    )
+    return df
+
+
+def test_health_check_endpoint() -> None:
+    client = TestClient(app)
+    response = client.get("/api/health")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "ok"
+    assert "version" in data
+
+
+def test_presets_endpoint() -> None:
+    client = TestClient(app)
+    response = client.get("/api/presets")
+    assert response.status_code == 200
+    presets = response.json()
+    assert len(presets) >= 4
+    preset_ids = [p["id"] for p in presets]
+    assert "all_weather" in preset_ids
+    assert "classic_60_40" in preset_ids
+
+
+def test_optimize_service_and_endpoint(mock_aligned_prices: pd.DataFrame) -> None:
+    client = TestClient(app)
+
+    strategies = [
+        "equal_weight",
+        "minimum_variance",
+        "equal_risk_contribution",
+        "maximum_diversification",
+        "maximum_sharpe",
+        "hierarchical_risk_parity",
+        "minimum_cvar",
+        "mean_variance",
+    ]
+
+    for strat in strategies:
+        req_payload = {
+            "tickers": ["SPY", "TLT", "GLD"],
+            "strategy": strat,
+            "start_date": "2020-01-01",
+            "end_date": "2020-06-01",
+        }
+        response = client.post("/api/optimize", json=req_payload)
+        assert response.status_code == 200, (
+            f"Strategy {strat} failed with {response.text}"
+        )
+        data = response.json()
+        assert data["strategy"] == strat
+        assert len(data["weights"]) == 3
+        total_w = sum(data["weights"].values())
+        assert pytest.approx(total_w, abs=1e-4) == 1.0
+        assert len(data["assets_breakdown"]) == 3
+
+
+def test_backtest_service_and_endpoint(mock_aligned_prices: pd.DataFrame) -> None:
+    client = TestClient(app)
+    payload = {
+        "tickers": ["SPY", "TLT", "GLD"],
+        "strategy": "equal_risk_contribution",
+        "benchmark": "SPY",
+        "start_date": "2020-01-01",
+        "end_date": "2020-06-01",
+        "initial_capital": 10000.0,
+        "rebalance_frequency": "monthly",
+        "transaction_cost_bps": 5.0,
+        "slippage_bps": 2.0,
+    }
+
+    response = client.post("/api/backtest", json=payload)
+    assert response.status_code == 200
+    res = response.json()
+
+    assert "kpis" in res
+    assert "cagr" in res["kpis"]
+    assert "sharpe_ratio" in res["kpis"]
+    assert "max_drawdown" in res["kpis"]
+    assert len(res["timeseries"]) > 0
+    assert "assets_breakdown" in res
+    assert "stress_scenarios" in res
+    assert "monitoring_alerts" in res
+    assert "monthly_returns" in res
+
+
+def test_tearsheet_generation_endpoint(mock_aligned_prices: pd.DataFrame) -> None:
+    client = TestClient(app)
+    payload = {
+        "tickers": ["SPY", "TLT"],
+        "weights": {"SPY": 0.6, "TLT": 0.4},
+        "benchmark": "SPY",
+        "start_date": "2020-01-01",
+        "end_date": "2020-06-01",
+        "format": "html",
+    }
+
+    response = client.post("/api/tearsheet", json=payload)
+    assert response.status_code == 200
+    assert "text/html" in response.headers["content-type"]
+    assert "<html" in response.text.lower()
+
+
+def test_compute_portfolio_nav_edge_cases(mock_aligned_prices: pd.DataFrame) -> None:
+    weights = {"SPY": 0.5, "TLT": 0.5}
+    prices = mock_aligned_prices[["SPY", "TLT"]]
+
+    # Buy and hold
+    nav_bh = compute_portfolio_nav(
+        prices, weights, rebalance_frequency="none", initial_capital=10000.0
+    )
+    assert len(nav_bh) == len(prices)
+    assert not np.isnan(nav_bh.iloc[-1])
+
+    # Monthly rebalance with costs
+    nav_reb = compute_portfolio_nav(
+        prices,
+        weights,
+        rebalance_frequency="monthly",
+        initial_capital=10000.0,
+        cost_bps=10.0,
+    )
+    assert len(nav_reb) == len(prices)
+    assert not np.isnan(nav_reb.iloc[-1])

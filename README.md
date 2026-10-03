@@ -2,7 +2,7 @@
 
 A reproducible, testable foundation for quantitative portfolio research.
 
-The project is in Phase 6 (Completed). It provides canonical simple, logarithmic,
+The project is in Phase 10 (Completed). It provides canonical simple, logarithmic,
 cumulative, CAGR, arithmetic annualized return, volatility, drawdown, and
 risk-adjusted return calculations, plus a long-only single-currency portfolio
 core with positions, target weights, cash, valuation, rebalancing, and NAV.
@@ -11,10 +11,11 @@ execution, proportional costs, slippage, financing and explicit leverage.
 It provides train/test, walk-forward and rolling out-of-sample validation,
 parameter sensitivity, robustness summaries, and benchmark comparison.
 It provides covariance estimation, historical VaR/CVaR, covariance risk
-decomposition, Black-Litterman estimation, and eight portfolio optimizers:
-Equal Weight, Minimum Variance, Mean-Variance, Maximum Sharpe,
-Equal Risk Contribution, Maximum Diversification, Hierarchical Risk Parity (HRP),
-and Minimum CVaR. Strategies are not yet included.
+decomposition, Black-Litterman estimation, eight portfolio optimizers
+(Equal Weight, Minimum Variance, Mean-Variance, Maximum Sharpe,
+Equal Risk Contribution, Maximum Diversification, HRP, Minimum CVaR),
+factor models & attribution, automated tearsheet reporting, and a modern
+Single-Screen Portfolio Research Studio with FastAPI backend.
 
 ## Requirements
 
@@ -27,30 +28,27 @@ and Minimum CVaR. Strategies are not yet included.
 uv sync --all-groups
 ```
 
+## Launch Portfolio Studio Web App
+
+```bash
+uv run python -m portfolio_engine.app.cli
+```
+Then open `http://127.0.0.1:8000` in your browser.
+
 ## Development checks
 
 ```bash
 uv run ruff format --check .
 uv run ruff check .
-uv run mypy
+uv run mypy src
 uv run pytest
 ```
-
-## Releases
-
-The `main` branch is released automatically after every merged pull request.
-The release workflow increments the patch version, updates `pyproject.toml`,
-creates a signed-off release commit, tags it as `vX.Y.Z`, and publishes GitHub
-release notes. The repository starts at `v0.1.0`.
-
-For an intentional minor or major release, run the release workflow manually
-from GitHub after changing its bump type. Pull-request titles should follow
-[Conventional Commits](https://www.conventionalcommits.org/).
 
 ## Project layout
 
 ```text
 src/portfolio_engine/
+├── app/             FastAPI application, REST API schemas, and Web Studio SPA
 ├── core/            Instruments and logging configuration
 ├── data/            DuckDB store, providers (Stooq, Yahoo, FRED), and total return
 ├── analytics/       Returns, drawdown, volatility, Sharpe, Sortino, Calmar
@@ -59,7 +57,10 @@ src/portfolio_engine/
 ├── risk/            Sample/EWMA/Ledoit-Wolf covariance, VaR, CVaR, Euler risk contributions
 ├── estimation/      Black-Litterman prior-view reverse optimization
 ├── optimization/    Equal Weight, MinVar, MVO, Max Sharpe, ERC, MaxDiv, HRP, Min CVaR
-└── validation/      Chronological splits, sensitivity, walk-forward, benchmark comparison
+├── validation/      Chronological splits, sensitivity, walk-forward, benchmark comparison
+├── factors/         CAPM, multi-factor regression, systematic and specific risk decomposition
+├── attribution/     Brinson-Fachler, Brinson-Hood-Beebower, and multi-period Carino linking
+└── reporting/       Tearsheets (HTML/MD/JSON) and allocation drift/risk surveillance alerts
 tests/               Automated test suite
 examples/            Executable research examples and smoke tests
 ```

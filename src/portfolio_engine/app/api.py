@@ -1,0 +1,87 @@
+"""FastAPI application for Portfolio Engine Studio."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException, Response
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
+
+from portfolio_engine.app.schemas import (
+    BacktestRequest,
+    BacktestResponse,
+    OptimizationRequest,
+    OptimizationResponse,
+    PresetPortfolio,
+    TearsheetRequest,
+)
+from portfolio_engine.app.services import (
+    PRESET_PORTFOLIOS,
+    generate_app_tearsheet,
+    optimize_portfolio,
+    run_studio_backtest,
+)
+
+app = FastAPI(
+    title="Portfolio Engine Studio API",
+    description="Quantitative Research, Risk & Optimization API.",
+    version="0.1.1",
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+
+@app.get("/api/health")
+def health_check() -> dict[str, str]:
+    """Healthcheck endpoint."""
+    return {"status": "ok", "version": "0.1.1", "engine": "Portfolio-Engine"}
+
+
+@app.get("/api/presets", response_model=list[PresetPortfolio])
+def list_presets() -> list[PresetPortfolio]:
+    """List preconfigured portfolio templates."""
+    return PRESET_PORTFOLIOS
+
+
+@app.post("/api/optimize", response_model=OptimizationResponse)
+def api_optimize(request: OptimizationRequest) -> OptimizationResponse:
+    """Optimize portfolio weights according to chosen mathematical algorithm."""
+    try:
+        return optimize_portfolio(request)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/backtest", response_model=BacktestResponse)
+def api_backtest(request: BacktestRequest) -> BacktestResponse:
+    """Run full backtest, calculate KPIs, risk decomposition and stress tests."""
+    try:
+        return run_studio_backtest(request)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/tearsheet")
+def api_tearsheet(request: TearsheetRequest) -> Response:
+    """Generate and return comprehensive tearsheet report."""
+    try:
+        result = generate_app_tearsheet(request)
+        if request.format == "html":
+            return HTMLResponse(content=result["content"], media_type="text/html")
+        return Response(content=result["content"], media_type=result["media_type"])
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+if STATIC_DIR.exists():
+    app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")

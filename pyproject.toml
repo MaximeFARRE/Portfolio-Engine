@@ -12,15 +12,19 @@ license = { text = "MIT" }
 authors = [{ name = "Portfolio Engine Contributors" }]
 dependencies = [
     "duckdb>=1.1.0,<2.0.0",
+    "fastapi>=0.115.0",
     "numpy>=2.0.0,<3.0.0",
     "pandas>=2.2.0,<3.0.0",
     "pyarrow>=17.0.0,<20.0.0",
+    "pydantic>=2.8.0",
     "scipy>=1.13.0,<2.0.0",
+    "uvicorn>=0.30.0",
     "yfinance>=1.7.0,<2.0.0",
 ]
 
 [dependency-groups]
 dev = [
+    "httpx>=0.28.0,<1.0.0",
     "mypy>=1.15.0,<2.0.0",
     "pandas-stubs>=2.2.0,<3.0.0",
     "pytest>=8.3.0,<9.0.0",

@@ -145,9 +145,18 @@ Only after the analytical engine is stable:
 - alerts
 
 
-## Phase 10 — Application
+## Phase 10 — Application (Completed)
 
 Build the final user interface around the validated engine.
 
-The UI must consume the engine.
-The engine must never depend on the UI.
+Deliverables:
+- FastAPI backend exposing decoupled quantitative API (`/api/optimize`, `/api/backtest`, `/api/tearsheet`, `/api/presets`)
+- Single-Screen Studio workspace with modern Fintech UI/UX design system
+- Extensible Navigation Shell (Studio, Macro, Live Strategies, Assets Hub)
+- Interactive multi-series NAV & Drawdown visualizer with inspection crosshair
+- Donut & risk contribution breakdown with Euler marginal risk table
+- Deep-dive tabs (Historical Stress testing, CAPM Factor Decomposition, Surveillance/Drift Alerts, Monthly Returns Matrix)
+- 1-Click Tearsheet export modal (HTML/PDF/JSON)
+
+The UI consumes the engine.
+The engine never depends on the UI.
