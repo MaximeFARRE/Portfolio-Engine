@@ -34,6 +34,28 @@ def load_yahoo_adjusted_close(
         ValueError: If inputs are invalid or Yahoo Finance returns missing,
             empty, non-finite, non-positive, or malformed closing prices.
     """
+    return _load_yahoo_close(ticker, start, end, auto_adjust=True)
+
+
+def load_yahoo_close(
+    ticker: str, start: str | date | datetime, end: str | date | datetime
+) -> pd.Series[float]:
+    """Download observable daily Yahoo Finance closing prices for one ticker.
+
+    ``auto_adjust=False`` preserves the Close column separately from Yahoo's
+    adjusted/total-return proxy. The series is intended for execution and
+    mark-to-market prices; distributions are not included in its returns.
+    """
+    return _load_yahoo_close(ticker, start, end, auto_adjust=False)
+
+
+def _load_yahoo_close(
+    ticker: str,
+    start: str | date | datetime,
+    end: str | date | datetime,
+    *,
+    auto_adjust: bool,
+) -> pd.Series[float]:
     if not isinstance(ticker, str):
         raise TypeError("ticker must be a string")
 
@@ -51,7 +73,7 @@ def load_yahoo_adjusted_close(
         start=start_date.isoformat(),
         end=end_date.isoformat(),
         interval="1d",
-        auto_adjust=True,
+        auto_adjust=auto_adjust,
         progress=False,
         threads=False,
         multi_level_index=False,

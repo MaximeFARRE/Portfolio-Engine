@@ -2,7 +2,7 @@
 
 from portfolio_engine.backtest import run_backtest
 from portfolio_engine.backtest_types import BacktestResult, ExecutedFill
-from portfolio_engine.data import load_yahoo_adjusted_close
+from portfolio_engine.data import load_yahoo_adjusted_close, load_yahoo_close
 from portfolio_engine.execution import (
     ExecutionConfig,
     Fill,
@@ -77,6 +77,7 @@ __all__ = [
     "historical_var",
     "Instrument",
     "load_yahoo_adjusted_close",
+    "load_yahoo_close",
     "log_returns",
     "ledoit_wolf_covariance",
     "marginal_risk_contribution",
