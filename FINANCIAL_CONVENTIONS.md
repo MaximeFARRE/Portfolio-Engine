@@ -247,4 +247,24 @@ Active return $R_P - R_B$ relative to benchmark is decomposed across sectors/seg
 ### Multi-Period Attribution Linking (Cariño)
 Multi-period linking applies geometric logarithmic scaling factors $k_t = \frac{\ln(1 + R_{p,t}) - \ln(1 + R_{b,t})}{R_{p,t} - R_{b,t}} \cdot \frac{R_{P,\text{cum}} - R_{B,\text{cum}}}{\ln(1 + R_{P,\text{cum}}) - \ln(1 + R_{B,\text{cum}})}$, ensuring the multi-period sum of active effects strictly equals total compounded active excess return.
 
+## Portfolio Reporting & Health Monitoring
+
+### Tearsheet Structure
+The `PortfolioTearsheet` aggregates:
+- **Executive Performance**: Total observations, date range, cumulative return, CAGR, annualized volatility, Sharpe ratio, Sortino ratio, Calmar ratio, maximum drawdown, and peak/trough dates.
+- **Tail Risk Profile**: Skewness, excess kurtosis, 95%/99% historical Value-at-Risk (positive loss convention), and 95%/99% Conditional Value-at-Risk (Expected Shortfall).
+- **Monthly Return Matrix**: Compounded calendar monthly returns ($R_M = \prod (1 + r_t) - 1$) and year-to-date / full-year compounded returns.
+- **Crisis Stress Windows**: Historical crisis drawdowns across canonical periods (`2008_GFC`, `2020_COVID`, `2022_RATES`, etc.).
+- **Benchmark & Factor Comparison**: CAPM alpha/beta, tracking error, information ratio, and multi-factor regression loadings.
+
+### Reporting Exporters
+- **JSON**: Machine-readable serializable dictionary structure.
+- **Markdown**: Formatted tables and executive summaries for automated documentation.
+- **HTML**: Self-contained, dark-mode styling with pure native SVG vector graphics for NAV equity curves and monthly heatmap tables without external JS/CDN dependencies.
+
+### Allocation Drift & Risk Surveillance
+- **Allocation Drift**: Monitors absolute drift $|w_{i,\text{curr}} - w_{i,\text{target}}|$ and relative drift $\frac{|w_{i,\text{curr}} - w_{i,\text{target}}|}{w_{i,\text{target}}}$. Flags rebalancing requirement when configured tolerance bands are breached.
+- **Risk Limit Alerts**: Evaluates running portfolio state against hard constraints: maximum single-asset concentration, gross leverage, peak-to-date drawdown breaches, and trailing rolling volatility limits. Emits categorized `MonitoringAlert` objects (`INFO`, `WARNING`, `CRITICAL`).
+
+
 
