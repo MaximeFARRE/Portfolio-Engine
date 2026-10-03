@@ -79,13 +79,22 @@ assumption.
 ## Backtesting Execution
 
 A target allocation signalled from the closing price at t is executed only at
-the next supplied price observation. A signal on the final available price
-date is invalid because no non-look-ahead execution price exists.
+the next supplied executable-price observation. A signal on the final available
+price date is invalid because no non-look-ahead execution price exists.
+
+Executable and mark-to-market prices must be observable market prices. An
+optional, identically labelled adjusted/total-return series may separately
+describe realized holding-period returns. Return not explained by market-price
+appreciation is modeled as reinvestment into position quantity at the current
+close; it is never used as the order execution price.
 
 Transaction costs are proportional to executed absolute notional. Slippage is
 adverse: buy executions occur above the marked price and sell executions below
-it. Negative cash and short market value accrue separate configurable effective
-annual borrowing rates, converted geometrically to the backtest frequency.
+it. Without explicit leverage permission, buys are proportionally reduced after
+sells so slipped notionals and costs cannot create negative cash. Negative cash
+and short market value accrue separate configurable effective annual borrowing
+rates, converted geometrically over the actual calendar-day gap in dated
+backtests.
 
 Positive cash earns no interest in this initial execution model. Market impact,
 volume constraints, partial fills, taxes and corporate-action processing are

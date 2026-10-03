@@ -87,11 +87,15 @@ exclusive; the data remains subject to Yahoo's adjustment methodology.
 ## Backtest conventions
 
 - A target allocation signalled using prices at `t` is executed at the next
-  supplied price observation, never at `t`.
+  supplied observable market-price observation, never at `t`.
+- Optional adjusted/total-return prices are kept separate from executable
+  prices; their excess holding-period return is modeled as reinvestment.
 - Transaction costs apply to absolute executed notional. Buys receive adverse
   upward slippage and sells adverse downward slippage.
+- Non-leveraged buys are cash-feasible after costs and slippage; borrowing must
+  be explicitly enabled by the target allocation.
 - Cash borrowing and short borrowing are charged at configurable effective
-  annual rates, converted geometrically to the supplied period frequency.
+  annual rates, compounded over actual calendar-day gaps in dated backtests.
 - The engine records fills, holdings and NAV deterministically. It has no
   implicit forward filling, price inference, or cost-free same-bar execution.
 
