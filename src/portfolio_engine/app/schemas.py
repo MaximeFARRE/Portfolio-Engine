@@ -88,18 +88,44 @@ class BacktestRequest(BaseModel):
 
 
 class KeyPerformanceIndicators(BaseModel):
-    """Core quantitative performance metrics."""
+    """Core quantitative performance and tail-risk metrics from tearsheet."""
 
     total_return: float
     cagr: float
+    annualized_arithmetic_return: float = 0.0
     annual_volatility: float
     sharpe_ratio: float
     sortino_ratio: float
     calmar_ratio: float
     max_drawdown: float
+    win_rate_daily: float = 0.0
+    best_day: float = 0.0
+    worst_day: float = 0.0
     var_95_daily: float
     cvar_95_daily: float
+    var_99_daily: float = 0.0
+    cvar_99_daily: float = 0.0
+    skewness: float = 0.0
+    excess_kurtosis: float = 0.0
+    total_observations: int = 0
+    calendar_years: float = 0.0
     final_value: float
+
+
+class BenchmarkComparisonResult(BaseModel):
+    """Relative performance and regression statistics against benchmark."""
+
+    benchmark_cumulative_return: float
+    benchmark_cagr: float
+    benchmark_volatility: float
+    benchmark_sharpe: float
+    benchmark_max_drawdown: float
+    alpha_annualized: float
+    beta: float
+    r_squared: float
+    correlation: float
+    tracking_error: float
+    information_ratio: float
 
 
 class TimeseriesPoint(BaseModel):
@@ -108,6 +134,8 @@ class TimeseriesPoint(BaseModel):
     date: str
     portfolio_nav: float
     portfolio_drawdown: float
+    portfolio_rolling_vol: float | None = None
+    portfolio_rolling_sharpe: float | None = None
     benchmark_nav: float | None = None
     benchmark_drawdown: float | None = None
 
@@ -157,6 +185,7 @@ class BacktestResponse(BaseModel):
     assets_breakdown: list[AssetWeight]
     kpis: KeyPerformanceIndicators
     benchmark_kpis: KeyPerformanceIndicators | None = None
+    benchmark_comparison: BenchmarkComparisonResult | None = None
     timeseries: list[TimeseriesPoint]
     stress_scenarios: list[StressScenarioResult]
     factor_decomposition: FactorRiskResult | None = None

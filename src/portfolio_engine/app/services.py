@@ -1,3 +1,5 @@
+"""Service layer integrating Portfolio Engine modules for the application."""
+
 from __future__ import annotations
 
 from typing import Any, Literal, cast
@@ -41,6 +43,7 @@ from portfolio_engine.app.schemas import (
     AssetWeight,
     BacktestRequest,
     BacktestResponse,
+    BenchmarkComparisonResult,
     FactorRiskResult,
     KeyPerformanceIndicators,
     MonitoringAlertResult,
@@ -69,7 +72,7 @@ PRESET_PORTFOLIOS: list[PresetPortfolio] = [
     ),
     PresetPortfolio(
         id="classic_60_40",
-        name="Classic 60/40 Portfolio",
+        name="Classique 60/40 Portfolio",
         description=(
             "Traditional benchmark allocation: 60% US Equities and "
             "40% US Aggregate/Treasury Bonds."
@@ -103,14 +106,14 @@ PRESET_PORTFOLIOS: list[PresetPortfolio] = [
 ]
 
 STRATEGY_LABELS: dict[str, str] = {
-    "equal_weight": "Equal Weight (1/N)",
-    "minimum_variance": "Minimum Variance",
     "equal_risk_contribution": "Equal Risk Contribution (Risk Parity)",
-    "maximum_diversification": "Maximum Diversification",
-    "maximum_sharpe": "Maximum Sharpe Ratio",
     "hierarchical_risk_parity": "Hierarchical Risk Parity (HRP)",
+    "maximum_sharpe": "Maximum Sharpe Ratio",
+    "minimum_variance": "Minimum Variance",
     "minimum_cvar": "Minimum CVaR (95%)",
-    "mean_variance": "Mean-Variance Optimization",
+    "maximum_diversification": "Maximum Diversification",
+    "mean_variance": "Mean-Variance (Markowitz)",
+    "equal_weight": "Equal Weight (1/N)",
 }
 
 
@@ -192,30 +195,69 @@ def compute_portfolio_nav(
 
 
 def compute_kpis(nav: pd.Series[float]) -> KeyPerformanceIndicators:
-    """Calculate all key performance indicators from a NAV series."""
+    """Calculate tearsheet performance and tail risk metrics from a NAV series."""
     returns = simple_returns(nav).dropna()
+    t_obs = len(returns)
+
     total_ret = float(nav.iloc[-1] / nav.iloc[0] - 1.0) if len(nav) > 1 else 0.0
-    cagr_val = cagr(nav) if len(nav) > 1 else 0.0
-    vol_val = (
-        annualized_volatility(returns, PERIODS_PER_YEAR) if len(returns) > 1 else 0.0
+    cagr_val = cagr(nav, days_per_year=365.25) if len(nav) > 1 else 0.0
+    arith_ann = (
+        annualized_arithmetic_return(returns, periods_per_year=PERIODS_PER_YEAR)
+        if t_obs > 0
+        else 0.0
     )
-    sharpe_val = sharpe_ratio(returns, PERIODS_PER_YEAR) if len(returns) > 1 else 0.0
-    sortino_val = sortino_ratio(returns, PERIODS_PER_YEAR) if len(returns) > 1 else 0.0
-    calmar_val = calmar_ratio(returns, PERIODS_PER_YEAR) if len(returns) > 1 else 0.0
-    mdd_val = maximum_drawdown(returns) if len(returns) > 1 else 0.0
-    var_95 = historical_var(returns, 0.95) if len(returns) > 1 else 0.0
-    cvar_95 = historical_cvar(returns, 0.95) if len(returns) > 1 else 0.0
+    vol_val = (
+        annualized_volatility(returns, PERIODS_PER_YEAR) if t_obs > 1 else 0.0
+    )
+    sharpe_val = sharpe_ratio(returns, PERIODS_PER_YEAR) if t_obs > 1 else 0.0
+    sortino_val = sortino_ratio(returns, PERIODS_PER_YEAR) if t_obs > 1 else 0.0
+    calmar_val = calmar_ratio(returns, PERIODS_PER_YEAR) if t_obs > 1 else 0.0
+    mdd_val = maximum_drawdown(returns) if t_obs > 1 else 0.0
+
+    ret_arr = returns.to_numpy(dtype=float)
+    win_rate = float(np.mean(ret_arr > 0.0)) if t_obs > 0 else 0.0
+    best_day = float(np.max(ret_arr)) if t_obs > 0 else 0.0
+    worst_day = float(np.min(ret_arr)) if t_obs > 0 else 0.0
+
+    var_95 = float(historical_var(returns, 0.95)) if t_obs > 1 else 0.0
+    cvar_95 = float(historical_cvar(returns, 0.95)) if t_obs > 1 else 0.0
+    var_99 = float(historical_var(returns, 0.99)) if t_obs > 1 else 0.0
+    cvar_99 = float(historical_cvar(returns, 0.99)) if t_obs > 1 else 0.0
+
+    if t_obs > 2:
+        mean_r = float(np.mean(ret_arr))
+        std_r = float(np.std(ret_arr, ddof=1))
+        std_r = std_r if std_r > 0 else 1.0
+        skewness = float(np.mean(((ret_arr - mean_r) / std_r) ** 3))
+        excess_kurt = float(np.mean(((ret_arr - mean_r) / std_r) ** 4) - 3.0)
+    else:
+        skewness = 0.0
+        excess_kurt = 0.0
+
+    idx = nav.index
+    elapsed_days = float((idx[-1] - idx[0]).total_seconds() / 86_400.0)
+    calendar_years = max(elapsed_days / 365.25, 1.0 / PERIODS_PER_YEAR)
 
     return KeyPerformanceIndicators(
         total_return=float(total_ret),
         cagr=float(cagr_val),
+        annualized_arithmetic_return=float(arith_ann),
         annual_volatility=float(vol_val),
         sharpe_ratio=float(sharpe_val),
         sortino_ratio=float(sortino_val),
         calmar_ratio=float(calmar_val),
         max_drawdown=float(mdd_val),
-        var_95_daily=float(var_95),
-        cvar_95_daily=float(cvar_95),
+        win_rate_daily=win_rate,
+        best_day=best_day,
+        worst_day=worst_day,
+        var_95_daily=var_95,
+        cvar_95_daily=cvar_95,
+        var_99_daily=var_99,
+        cvar_99_daily=cvar_99,
+        skewness=skewness,
+        excess_kurtosis=excess_kurt,
+        total_observations=t_obs,
+        calendar_years=calendar_years,
         final_value=float(nav.iloc[-1]),
     )
 
@@ -257,7 +299,9 @@ def optimize_portfolio(request: OptimizationRequest) -> OptimizationResponse:
     elif strategy == "hierarchical_risk_parity":
         weights_series = hierarchical_risk_parity(covariance)
     elif strategy == "minimum_cvar":
-        weights_series = minimum_cvar(returns, confidence_level=request.cvar_confidence)
+        weights_series = minimum_cvar(
+            returns, confidence_level=request.cvar_confidence
+        )
     elif strategy == "mean_variance":
         weights_series = mean_variance(
             expected_returns, covariance, risk_aversion=request.risk_aversion
@@ -365,15 +409,60 @@ def run_studio_backtest(request: BacktestRequest) -> BacktestResponse:
     port_kpis = compute_kpis(portfolio_nav)
     port_dd = drawdown_series(simple_returns(portfolio_nav).dropna())
 
+    # Rolling 60-day stats
+    port_returns = simple_returns(portfolio_nav).dropna()
+    rolling_vol_series = port_returns.rolling(window=60).std(ddof=1) * np.sqrt(
+        PERIODS_PER_YEAR
+    )
+    rolling_mean_series = (
+        port_returns.rolling(window=60).mean() * PERIODS_PER_YEAR
+    )
+    rolling_sharpe_series = rolling_mean_series / rolling_vol_series.replace(
+        0.0, np.nan
+    )
+
     bench_kpis: KeyPerformanceIndicators | None = None
     bench_nav: pd.Series[float] | None = None
     bench_dd: pd.Series[float] | None = None
+    bench_comparison: BenchmarkComparisonResult | None = None
 
     if request.benchmark in prices.columns:
         bench_raw = prices[request.benchmark]
         bench_nav = (bench_raw / bench_raw.iloc[0]) * request.initial_capital
         bench_kpis = compute_kpis(bench_nav)
         bench_dd = drawdown_series(simple_returns(bench_nav).dropna())
+
+        # Full Benchmark Comparison
+        bench_returns = simple_returns(bench_nav).dropna()
+        common_idx = port_returns.index.intersection(bench_returns.index)
+        if len(common_idx) >= 2:
+            p_slice = port_returns.loc[common_idx]
+            b_slice = bench_returns.loc[common_idx]
+
+            corr = float(p_slice.corr(b_slice))
+            diff = p_slice - b_slice
+            te = float(np.std(diff, ddof=1) * np.sqrt(PERIODS_PER_YEAR))
+            mean_diff = float(np.mean(diff) * PERIODS_PER_YEAR)
+            ir = float(mean_diff / te) if te > 0.0 else 0.0
+
+            reg = capm_regression(
+                p_slice, b_slice, periods_per_year=PERIODS_PER_YEAR
+            )
+            beta_val = float(reg.betas.iloc[0]) if len(reg.betas) > 0 else 1.0
+
+            bench_comparison = BenchmarkComparisonResult(
+                benchmark_cumulative_return=bench_kpis.total_return,
+                benchmark_cagr=bench_kpis.cagr,
+                benchmark_volatility=bench_kpis.annual_volatility,
+                benchmark_sharpe=bench_kpis.sharpe_ratio,
+                benchmark_max_drawdown=bench_kpis.max_drawdown,
+                alpha_annualized=float(reg.alpha_annualized),
+                beta=beta_val,
+                r_squared=float(reg.r_squared),
+                correlation=corr,
+                tracking_error=te,
+                information_ratio=ir,
+            )
 
     timeseries: list[TimeseriesPoint] = []
     sample_step = max(1, len(portfolio_nav) // 800)
@@ -382,6 +471,18 @@ def run_studio_backtest(request: BacktestRequest) -> BacktestResponse:
         date_str = date_ts.strftime("%Y-%m-%d")
         p_nav = float(portfolio_nav.iloc[i])
         p_dd = float(port_dd.loc[date_ts]) if date_ts in port_dd.index else 0.0
+        r_vol = (
+            float(rolling_vol_series.loc[date_ts])
+            if date_ts in rolling_vol_series.index
+            and not np.isnan(rolling_vol_series.loc[date_ts])
+            else None
+        )
+        r_sharpe = (
+            float(rolling_sharpe_series.loc[date_ts])
+            if date_ts in rolling_sharpe_series.index
+            and not np.isnan(rolling_sharpe_series.loc[date_ts])
+            else None
+        )
         b_nav = float(bench_nav.iloc[i]) if bench_nav is not None else None
         b_dd = (
             float(bench_dd.loc[date_ts])
@@ -394,6 +495,8 @@ def run_studio_backtest(request: BacktestRequest) -> BacktestResponse:
                 date=date_str,
                 portfolio_nav=p_nav,
                 portfolio_drawdown=p_dd,
+                portfolio_rolling_vol=r_vol,
+                portfolio_rolling_sharpe=r_sharpe,
                 benchmark_nav=b_nav,
                 benchmark_drawdown=b_dd,
             )
@@ -407,6 +510,18 @@ def run_studio_backtest(request: BacktestRequest) -> BacktestResponse:
                 portfolio_nav=float(portfolio_nav.iloc[-1]),
                 portfolio_drawdown=(
                     float(port_dd.iloc[-1]) if len(port_dd) > 0 else 0.0
+                ),
+                portfolio_rolling_vol=(
+                    float(rolling_vol_series.iloc[-1])
+                    if len(rolling_vol_series) > 0
+                    and not np.isnan(rolling_vol_series.iloc[-1])
+                    else None
+                ),
+                portfolio_rolling_sharpe=(
+                    float(rolling_sharpe_series.iloc[-1])
+                    if len(rolling_sharpe_series) > 0
+                    and not np.isnan(rolling_sharpe_series.iloc[-1])
+                    else None
                 ),
                 benchmark_nav=(
                     float(bench_nav.iloc[-1]) if bench_nav is not None else None
@@ -446,15 +561,16 @@ def run_studio_backtest(request: BacktestRequest) -> BacktestResponse:
         for ticker in weights_series.index
     ]
 
-    port_returns = simple_returns(portfolio_nav).dropna()
-    bench_returns = (
+    bench_returns_opt = (
         simple_returns(bench_nav).dropna() if bench_nav is not None else None
     )
     stress_scenarios: list[StressScenarioResult] = []
 
     port_stress_df = historical_stress_test(port_returns)
     bench_stress_df = (
-        historical_stress_test(bench_returns) if bench_returns is not None else None
+        historical_stress_test(bench_returns_opt)
+        if bench_returns_opt is not None
+        else None
     )
 
     if not port_stress_df.empty:
@@ -479,12 +595,12 @@ def run_studio_backtest(request: BacktestRequest) -> BacktestResponse:
             )
 
     factor_decomp: FactorRiskResult | None = None
-    if bench_returns is not None and len(port_returns) > 30:
-        common_idx = port_returns.index.intersection(bench_returns.index)
+    if bench_returns_opt is not None and len(port_returns) > 30:
+        common_idx = port_returns.index.intersection(bench_returns_opt.index)
         if len(common_idx) > 30:
             reg = capm_regression(
                 port_returns.loc[common_idx],
-                bench_returns.loc[common_idx],
+                bench_returns_opt.loc[common_idx],
                 periods_per_year=PERIODS_PER_YEAR,
             )
             beta_val = float(reg.betas.iloc[0]) if len(reg.betas) > 0 else 1.0
@@ -564,6 +680,7 @@ def run_studio_backtest(request: BacktestRequest) -> BacktestResponse:
         assets_breakdown=assets_breakdown,
         kpis=port_kpis,
         benchmark_kpis=bench_kpis,
+        benchmark_comparison=bench_comparison,
         timeseries=timeseries,
         stress_scenarios=stress_scenarios,
         factor_decomposition=factor_decomp,
