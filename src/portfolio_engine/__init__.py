@@ -2,6 +2,12 @@
 
 from portfolio_engine.backtest import run_backtest
 from portfolio_engine.backtest_types import BacktestResult, ExecutedFill
+from portfolio_engine.black_litterman import (
+    BlackLittermanResult,
+    black_litterman_posterior,
+    equilibrium_returns,
+    view_uncertainty_from_confidences,
+)
 from portfolio_engine.data import load_yahoo_adjusted_close, load_yahoo_close
 from portfolio_engine.execution import (
     ExecutionConfig,
@@ -68,6 +74,8 @@ __all__ = [
     "Allocation",
     "apply_financing",
     "BacktestResult",
+    "black_litterman_posterior",
+    "BlackLittermanResult",
     "BenchmarkComparison",
     "calmar_ratio",
     "cagr",
@@ -78,6 +86,7 @@ __all__ = [
     "drawdown_series",
     "equal_risk_contribution",
     "equal_weight",
+    "equilibrium_returns",
     "ewma_covariance",
     "ExecutedFill",
     "execute_orders",
@@ -118,4 +127,5 @@ __all__ = [
     "walk_forward_evaluate",
     "WalkForwardResult",
     "walk_forward_splits",
+    "view_uncertainty_from_confidences",
 ]
