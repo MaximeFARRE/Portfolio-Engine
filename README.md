@@ -2,7 +2,7 @@
 
 A reproducible, testable foundation for quantitative portfolio research.
 
-The project is in Phase 4. It provides canonical simple, logarithmic,
+The project is in Phase 5. It provides canonical simple, logarithmic,
 cumulative, CAGR, arithmetic annualized return, volatility, drawdown, and
 risk-adjusted return calculations, plus a long-only single-currency portfolio
 core with positions, target weights, cash, valuation, rebalancing, and NAV.
@@ -10,7 +10,8 @@ It also provides a deterministic backtesting engine with next-observation
 execution, proportional costs, slippage, financing and explicit leverage.
 It also provides train/test, walk-forward and rolling out-of-sample validation,
 parameter sensitivity, robustness summaries, and benchmark comparison.
-Strategies are not yet included.
+It also provides covariance estimation, historical VaR/CVaR, and covariance
+risk decomposition. Strategies are not yet included.
 
 ## Requirements
 
@@ -104,3 +105,14 @@ exclusive; the data remains subject to Yahoo's adjustment methodology.
   supplies the metric, so its financial interpretation remains explicit.
 - Strategy and benchmark returns must use exactly the same complete timestamps;
   no calendar alignment or filling is inferred.
+
+## Risk conventions
+
+- Historical covariance uses the sample estimator. EWMA uses normalized
+  exponential weights; its zero-mean second-moment variant is explicit.
+- Ledoit-Wolf uses a scaled-identity shrinkage target and a maximum-likelihood
+  empirical covariance. Annualization is opt-in for all covariance estimators.
+- Historical VaR and CVaR are losses, using a conservative discrete quantile.
+  A negative VaR therefore means the selected historical loss quantile is a gain.
+- Marginal, component, and normalized risk contributions use the supplied
+  covariance matrix and Euler decomposition of portfolio volatility.

@@ -106,3 +106,19 @@ distribution; they do not claim that a historical maximum is meaningful.
 Strategy and benchmark simple returns must have identical, complete calendars.
 Relative return compares terminal compounded wealth and is undefined when the
 benchmark terminal wealth is zero.
+
+## Risk
+
+Covariance estimators require complete synchronized simple-return histories.
+Sample covariance uses the unbiased sample estimator. EWMA uses normalized
+exponential weights with an explicit choice of demeaned covariance or
+zero-mean second moment. Ledoit-Wolf shrinks the maximum-likelihood empirical
+covariance toward a scaled identity target.
+
+Covariance annualization is never implicit. Callers must specify the number of
+periods per year when annualization is required.
+
+Historical VaR and CVaR are stated as loss values at a confidence level in
+`(0, 1)`. The historical VaR quantile uses conservative higher interpolation;
+CVaR averages all losses at or above that VaR. Covariance-based marginal and
+component contributions describe volatility, not expected loss or return.
