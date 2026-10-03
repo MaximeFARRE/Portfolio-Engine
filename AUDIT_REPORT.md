@@ -71,9 +71,9 @@ Ratios use risk-free rate 0; volatility uses 252 observations/year; CAGR uses
 | Portfolio | Evaluation | CAGR | Volatility | Max DD | Sharpe | Sortino | Calmar | Final value |
 |---|---|---:|---:|---:|---:|---:|---:|---:|
 | SPY buy/hold | 2005-01-03–2024-12-31 | 10.29% | 19.03% | -55.19% | 0.6110 | 0.8596 | 0.1869 | $70,984.66 |
-| 60% SPY / 40% TLT, annual | 2005-01-03–2024-12-31 | 8.23% | 10.42% | -28.43% | 0.8129 | 1.1542 | 0.2902 | $48,683.71 |
-| Equal weight SPY/TLT/GLD | OOS 2015-01-02–2024-12-31 | 7.87% | 9.50% | -22.47% | 0.8465 | 1.1989 | 0.3511 | $21,335.04 |
-| Minimum variance SPY/TLT/GLD | OOS 2015-01-02–2024-12-31 | 6.45% | 9.63% | -26.53% | 0.6983 | 0.9764 | 0.2435 | $18,678.25 |
+| 60% SPY / 40% TLT, annual | 2005-01-03–2024-12-31 | 8.23% | 10.42% | -28.43% | 0.8129 | 1.1542 | 0.2902 | $48,683.68 |
+| Equal weight SPY/TLT/GLD | OOS 2015-01-02–2024-12-31 | 7.87% | 9.50% | -22.47% | 0.8465 | 1.1989 | 0.3511 | $21,335.05 |
+| Minimum variance SPY/TLT/GLD | OOS 2015-01-02–2024-12-31 | 6.45% | 9.63% | -26.53% | 0.6983 | 0.9764 | 0.2435 | $18,678.23 |
 
 The 60/40 test executed 20 allocations, including inception. Initial turnover
 was 100.00%, later mean rebalance turnover was 8.46%, and cumulative turnover
