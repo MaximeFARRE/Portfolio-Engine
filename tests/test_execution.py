@@ -68,6 +68,14 @@ def test_financing_charges_cash_and_short_borrowing_from_start_prices() -> None:
         90.0
     )
 
+    elapsed = apply_financing(
+        leveraged,
+        {"SPY": 50.0},
+        ExecutionConfig(annual_cash_borrow_rate=0.21),
+        elapsed_days=182.5,
+    )
+    assert elapsed.cash == pytest.approx(-110.0)
+
 
 def test_execution_config_rejects_invalid_rates() -> None:
     with pytest.raises(ValueError, match="rates"):
@@ -76,3 +84,5 @@ def test_execution_config_rejects_invalid_rates() -> None:
         ExecutionConfig(periods_per_year=0.0)
     with pytest.raises(ValueError, match="transaction_cost_rate"):
         ExecutionConfig(transaction_cost_rate=1.0)
+    with pytest.raises(ValueError, match="financing_days_per_year"):
+        ExecutionConfig(financing_days_per_year=0.0)

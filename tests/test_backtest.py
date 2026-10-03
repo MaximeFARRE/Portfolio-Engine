@@ -76,8 +76,9 @@ def test_transaction_cost_scales_purchase_instead_of_borrowing() -> None:
     assert result.holdings["CASH"].iloc[-1] == pytest.approx(0.0, abs=1e-12)
 
 
-def test_financing_is_charged_before_the_next_execution_opportunity() -> None:
+def test_financing_accrues_over_elapsed_calendar_days() -> None:
     prices = _prices([100.0, 100.0, 100.0])
+    prices.index = pd.to_datetime(["2024-01-01", "2024-01-02", "2024-07-02"])
     result = run_backtest(
         prices,
         {
@@ -87,11 +88,14 @@ def test_financing_is_charged_before_the_next_execution_opportunity() -> None:
         },
         initial_cash=1_000.0,
         execution_config=ExecutionConfig(
-            annual_cash_borrow_rate=0.25, periods_per_year=1.0
+            annual_cash_borrow_rate=0.21, financing_days_per_year=365.0
         ),
     )
 
-    assert result.nav.tolist() == pytest.approx([1_000.0, 1_000.0, 750.0])
+    expected_cost = 1_000.0 * (1.21 ** (182.0 / 365.0) - 1.0)
+    assert result.nav.tolist() == pytest.approx(
+        [1_000.0, 1_000.0, 1_000.0 - expected_cost]
+    )
     assert result.holdings["CASH"].iloc[1] == pytest.approx(-1_000.0)
 
 
