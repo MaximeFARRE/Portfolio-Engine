@@ -175,6 +175,47 @@ class ValidationSimulationResponse(BaseModel):
     horizon_years: int
 
 
+class MacroPointDto(BaseModel):
+    """Single macroeconomic historical observation point."""
+
+    date: str
+    value: float
+
+
+class MacroIndicatorSeries(BaseModel):
+    """Descriptive metadata and timeseries for a macroeconomic indicator."""
+
+    series_id: str
+    name: str
+    category: str
+    unit: str
+    latest_value: float
+    latest_date: str
+    change_1y: float
+    status_label: str
+    status_color: str
+    timeseries: list[MacroPointDto]
+
+
+class MacroRegimeAnalysis(BaseModel):
+    """Macroeconomic quadrant regime detection and cross-asset allocations."""
+
+    growth_status: str
+    inflation_status: str
+    active_quadrant: str
+    quadrant_label: str
+    quadrant_description: str
+    favorable_assets: list[str]
+    unfavorable_assets: list[str]
+    yield_curve_spread_10y_2y: float
+    yield_curve_inverted: bool
+    fed_funds_rate: float
+    cpi_inflation_yoy: float
+    vix_index: float
+    indicators: list[MacroIndicatorSeries]
+
+
+
 class BacktestRequest(BaseModel):
     """Request payload for the current in-sample portfolio analysis."""
 

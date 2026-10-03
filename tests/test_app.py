@@ -372,3 +372,20 @@ def test_validation_simulation_endpoint(
     t0 = data["trajectories"][0]
     assert t0["p5"] <= t0["p50"] <= t0["p95"]
 
+
+def test_macro_regimes_endpoint() -> None:
+    client = TestClient(app)
+    response = client.get("/api/macro-regimes")
+    assert response.status_code == 200
+    data = response.json()
+    assert "active_quadrant" in data
+    assert "quadrant_label" in data
+    assert "favorable_assets" in data
+    assert "indicators" in data
+    assert len(data["indicators"]) >= 4
+    sids = [i["series_id"] for i in data["indicators"]]
+    assert "T10Y2Y" in sids
+    assert "FEDFUNDS" in sids
+    assert "VIXCLS" in sids
+
+

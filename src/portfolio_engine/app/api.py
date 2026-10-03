@@ -13,6 +13,7 @@ from portfolio_engine.app.schemas import (
     AssetInfo,
     BacktestRequest,
     BacktestResponse,
+    MacroRegimeAnalysis,
     OptimizationLabRequest,
     OptimizationLabResponse,
     OptimizationRequest,
@@ -25,6 +26,7 @@ from portfolio_engine.app.schemas import (
 from portfolio_engine.app.services import (
     ASSET_DATABASE,
     PRESET_PORTFOLIOS,
+    compute_macro_regimes,
     compute_optimization_lab,
     compute_validation_simulation,
     generate_app_tearsheet,
@@ -65,6 +67,15 @@ def list_assets() -> list[AssetInfo]:
 def list_presets() -> list[PresetPortfolio]:
     """List preconfigured portfolio templates."""
     return PRESET_PORTFOLIOS
+
+
+@app.get("/api/macro-regimes", response_model=MacroRegimeAnalysis)
+def api_macro_regimes() -> MacroRegimeAnalysis:
+    """Analyze macroeconomic indicators, yield curves and Dalio 4-regime quadrant."""
+    try:
+        return compute_macro_regimes()
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.post("/api/optimize", response_model=OptimizationResponse)
