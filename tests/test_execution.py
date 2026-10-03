@@ -41,6 +41,20 @@ def test_execute_sell_receives_lower_slipped_price() -> None:
     assert portfolio.cash == pytest.approx(196.0)
 
 
+def test_execute_orders_scales_buys_to_cash_after_slippage_and_costs() -> None:
+    portfolio, fills = execute_orders(
+        Portfolio(cash=1_000.0),
+        (Order(SPY, 10.0),),
+        {"SPY": 100.0},
+        ExecutionConfig(transaction_cost_rate=0.01, slippage_rate=0.02),
+    )
+
+    expected_quantity = 1_000.0 / (102.0 * 1.01)
+    assert fills[0].order.quantity == pytest.approx(expected_quantity)
+    assert portfolio.positions[0].quantity == pytest.approx(expected_quantity)
+    assert portfolio.cash == pytest.approx(0.0, abs=1e-12)
+
+
 def test_financing_charges_cash_and_short_borrowing_from_start_prices() -> None:
     leveraged = Portfolio(positions=(Position(SPY, 2.0),), cash=-100.0)
     short = Portfolio(positions=(Position(SPY, -2.0),), cash=100.0)
@@ -60,3 +74,5 @@ def test_execution_config_rejects_invalid_rates() -> None:
         ExecutionConfig(transaction_cost_rate=-0.01)
     with pytest.raises(ValueError, match="periods"):
         ExecutionConfig(periods_per_year=0.0)
+    with pytest.raises(ValueError, match="transaction_cost_rate"):
+        ExecutionConfig(transaction_cost_rate=1.0)

@@ -33,7 +33,7 @@ def test_signal_executes_at_next_observation_without_look_ahead() -> None:
     assert result.fills[0].timestamp == prices.index[1]
 
 
-def test_transaction_cost_reduces_nav_on_execution_date() -> None:
+def test_transaction_cost_scales_purchase_instead_of_borrowing() -> None:
     prices = _prices([100.0, 100.0])
     result = run_backtest(
         prices,
@@ -42,8 +42,10 @@ def test_transaction_cost_reduces_nav_on_execution_date() -> None:
         execution_config=ExecutionConfig(transaction_cost_rate=0.01),
     )
 
-    assert result.nav.tolist() == pytest.approx([1_000.0, 990.0])
-    assert result.holdings["CASH"].iloc[-1] == pytest.approx(-10.0)
+    affordable_quantity = 1_000.0 / (100.0 * 1.01)
+    assert result.nav.tolist() == pytest.approx([1_000.0, affordable_quantity * 100.0])
+    assert result.holdings["SPY"].iloc[-1] == pytest.approx(affordable_quantity)
+    assert result.holdings["CASH"].iloc[-1] == pytest.approx(0.0, abs=1e-12)
 
 
 def test_financing_is_charged_before_the_next_execution_opportunity() -> None:
@@ -62,6 +64,7 @@ def test_financing_is_charged_before_the_next_execution_opportunity() -> None:
     )
 
     assert result.nav.tolist() == pytest.approx([1_000.0, 1_000.0, 750.0])
+    assert result.holdings["CASH"].iloc[1] == pytest.approx(-1_000.0)
 
 
 def test_final_date_signal_is_rejected_to_prevent_look_ahead() -> None:
