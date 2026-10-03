@@ -33,3 +33,7 @@ def test_optimizers_reject_invalid_asset_and_covariance_inputs() -> None:
         minimum_variance(
             pd.DataFrame([[1.0, 0.1], [0.2, 1.0]], index=["A", "B"], columns=["A", "B"])
         )
+    with pytest.raises(ValueError, match="unique"):
+        minimum_variance(
+            pd.DataFrame([[1.0, 0.0], [0.0, 1.0]], index=["A", "A"], columns=["A", "A"])
+        )
