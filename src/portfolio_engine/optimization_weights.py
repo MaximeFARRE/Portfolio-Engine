@@ -8,6 +8,8 @@ import numpy as np
 import pandas as pd
 from scipy.optimize import minimize  # type: ignore[import-untyped]
 
+from portfolio_engine.risk_metrics import component_risk_contribution
+
 
 def equal_weight(assets: pd.Index) -> pd.Series[float]:
     """Return deterministic long-only equal weights summing to one."""
@@ -151,6 +153,108 @@ def maximum_sharpe(
     return weights
 
 
+def equal_risk_contribution(
+    covariance: pd.DataFrame,
+    *,
+    lower_bounds: float | pd.Series[float] = 0.0,
+    upper_bounds: float | pd.Series[float] = 1.0,
+    tolerance: float = 1e-6,
+) -> pd.Series[float]:
+    """Construct a long-only portfolio with equal volatility contributions.
+
+    The optimizer equalizes each asset's actual component contribution
+    ``w_i * (Sigma w)_i / sqrt(w' Sigma w)``. Bounds must be non-negative and
+    permit an equal-risk solution; otherwise an error is raised. ``tolerance``
+    is the maximum absolute difference in normalized risk budget.
+    """
+    matrix = _validate_covariance(covariance)
+    lower, upper = _validate_bounds(covariance.index, lower_bounds, upper_bounds)
+    _validate_long_only_bounds(lower)
+    if not np.isfinite(tolerance) or tolerance <= 0.0:
+        raise ValueError("tolerance must be finite and positive")
+    initial_weights = _positive_variance_initial_weights(matrix, lower, upper)
+    if initial_weights is None:
+        raise ValueError(
+            "equal-risk-contribution optimization requires positive volatility"
+        )
+
+    def unequal_risk_penalty(weights: np.ndarray) -> float:
+        variance = float(weights @ matrix @ weights)
+        if variance <= 1e-16:
+            return float("inf")
+        normalized_contributions = weights * (matrix @ weights) / variance
+        return float(np.sum((normalized_contributions - 1.0 / len(weights)) ** 2))
+
+    solution = minimize(
+        unequal_risk_penalty,
+        initial_weights,
+        method="SLSQP",
+        bounds=list(zip(lower, upper, strict=True)),
+        constraints=[_full_investment_constraint()],
+        options={"ftol": 1e-12, "maxiter": 1_000},
+    )
+    if not solution.success:
+        raise RuntimeError(
+            f"equal-risk-contribution optimization failed: {solution.message}"
+        )
+    weights = _as_bounded_weights(solution.x, covariance.index, lower, upper)
+    contributions = component_risk_contribution(weights, covariance)
+    normalized_contributions = contributions / float(contributions.sum())
+    if not np.allclose(
+        normalized_contributions, 1.0 / len(contributions), atol=tolerance, rtol=0.0
+    ):
+        raise RuntimeError(
+            "equal risk contributions are infeasible under the supplied bounds"
+        )
+    return weights
+
+
+def maximum_diversification(
+    covariance: pd.DataFrame,
+    *,
+    lower_bounds: float | pd.Series[float] = 0.0,
+    upper_bounds: float | pd.Series[float] = 1.0,
+) -> pd.Series[float]:
+    """Maximize the long-only diversification ratio under supplied bounds.
+
+    The diversification ratio is ``(w' sigma) / sqrt(w' Sigma w)``, where
+    ``sigma`` is the vector of individual asset volatilities implied by the
+    covariance diagonal.
+    """
+    matrix = _validate_covariance(covariance)
+    lower, upper = _validate_bounds(covariance.index, lower_bounds, upper_bounds)
+    _validate_long_only_bounds(lower)
+    initial_weights = _positive_variance_initial_weights(matrix, lower, upper)
+    if initial_weights is None:
+        raise ValueError(
+            "maximum-diversification optimization requires positive volatility"
+        )
+    individual_volatility = np.sqrt(np.clip(np.diag(matrix), 0.0, None))
+
+    def negative_diversification_ratio(weights: np.ndarray) -> float:
+        variance = float(weights @ matrix @ weights)
+        if variance <= 1e-16:
+            return float("inf")
+        return -float(weights @ individual_volatility / np.sqrt(variance))
+
+    solution = minimize(
+        negative_diversification_ratio,
+        initial_weights,
+        method="SLSQP",
+        bounds=list(zip(lower, upper, strict=True)),
+        constraints=[_full_investment_constraint()],
+        options={"ftol": 1e-12, "maxiter": 1_000},
+    )
+    if not solution.success:
+        raise RuntimeError(
+            f"maximum-diversification optimization failed: {solution.message}"
+        )
+    weights = _as_bounded_weights(solution.x, covariance.index, lower, upper)
+    if float(weights @ matrix @ weights) <= 1e-16:
+        raise RuntimeError("maximum-diversification portfolio has zero volatility")
+    return weights
+
+
 def _validate_covariance(covariance: pd.DataFrame) -> np.ndarray:
     if not isinstance(covariance, pd.DataFrame):
         raise TypeError("covariance must be a pandas DataFrame")
@@ -200,6 +304,11 @@ def _validate_bounds(
     if lower.sum() > 1.0 + 1e-12 or upper.sum() < 1.0 - 1e-12:
         raise ValueError("weight bounds cannot satisfy the full-investment constraint")
     return lower, upper
+
+
+def _validate_long_only_bounds(lower: np.ndarray) -> None:
+    if (lower < 0.0).any():
+        raise ValueError("this optimizer requires non-negative lower_bounds")
 
 
 def _bound_values(
