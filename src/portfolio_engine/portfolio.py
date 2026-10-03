@@ -114,6 +114,8 @@ def rebalance(
     ):
         raise ValueError("allocation instruments must use the portfolio base currency")
     nav = portfolio.value(prices)
+    if nav <= 0.0:
+        raise ValueError("portfolio NAV must be positive to rebalance")
     positions = tuple(
         Position(instrument, nav * weight / _price_for(instrument, prices))
         for instrument, weight in allocation.weights.items()
