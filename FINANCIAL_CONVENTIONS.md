@@ -147,6 +147,23 @@ those bounds cannot produce equal normalized risk budgets. Maximum
 Diversification maximizes the long-only diversification ratio based on the
 same covariance matrix and also requires non-negative lower bounds.
 
+## Black-Litterman Estimation
+
+Black-Litterman is an estimation step, not a portfolio optimizer. Equilibrium
+excess-return priors are reverse-optimized from a covariance matrix, market
+weights, and positive risk-aversion coefficient. Investor views are supplied
+explicitly as a labelled view matrix P and expected view-return vector Q.
+Priors and Q must use the same periodicity and return convention, normally
+excess returns; no risk-free-rate conversion is inferred.
+
+View uncertainty Omega must use the same return period and squared units as
+the covariance. Confidence inputs in (0, 1) can be converted to diagonal Omega
+using the documented Idzorek-style approximation. The model returns posterior
+expected returns, posterior mean-estimation covariance, and predictive
+posterior return covariance. The latter can be passed with posterior returns to
+the existing portfolio optimizers. No market caps, views, confidences, or tau
+are inferred from data.
+
 Historical VaR and CVaR are stated as loss values at a confidence level in
 `(0, 1)`. The historical VaR quantile uses conservative higher interpolation;
 CVaR averages all losses at or above that VaR. Covariance-based marginal and
