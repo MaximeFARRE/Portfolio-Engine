@@ -13,8 +13,15 @@ from _audit_utils import (
     reference_performance,
 )
 
-from portfolio_engine import sample_covariance, simple_returns
-from portfolio_engine.optimization_weights import equal_weight, minimum_variance
+from portfolio_engine import (
+    annualized_arithmetic_return,
+    equal_weight,
+    maximum_sharpe,
+    mean_variance,
+    minimum_variance,
+    sample_covariance,
+    simple_returns,
+)
 
 TRAIN_END = "2014-12-31"
 TEST_START = "2015-01-01"
@@ -41,11 +48,26 @@ def main() -> None:
     ).dropna()
     training_returns = returns.loc[returns.index <= pd.Timestamp(TRAIN_END)]
     test_prices = prices.loc[prices.index >= pd.Timestamp(TEST_START)]
+    expected_returns = pd.Series(
+        {
+            asset: annualized_arithmetic_return(
+                training_returns[asset], periods_per_year=252.0
+            )
+            for asset in training_returns.columns
+        },
+        dtype=float,
+    )
     covariance = sample_covariance(training_returns, periods_per_year=252.0)
 
     weights = {
         "Equal weight": equal_weight(prices.columns),
         "Minimum variance": minimum_variance(covariance),
+        "Mean-variance (risk aversion 3)": mean_variance(
+            expected_returns, covariance, risk_aversion=3.0
+        ),
+        "Maximum Sharpe (rf 0%)": maximum_sharpe(
+            expected_returns, covariance, risk_free_rate=0.0
+        ),
     }
     matrix = covariance.to_numpy(dtype=float)
     ones = np.ones(len(covariance))
@@ -66,6 +88,8 @@ def main() -> None:
     )
     print("Execution: idealized same-price initial purchase; no OOS rebalancing")
     print("Turnover: 100.00% initial one-way turnover for each portfolio; 0% later")
+    print("Estimates: annualized arithmetic return and sample covariance from training")
+    print("Optimizer constraints: fully invested, long-only, 0% to 100% per asset")
     print(f"Minimum-variance analytic weight error: {optimizer_error:.3g}\n")
 
     weight_table = pd.DataFrame(weights).T
@@ -76,7 +100,7 @@ def main() -> None:
         nav = fixed_weight_nav(test_prices, optimizer_weights)
         print()
         print_performance(name, performance(nav), reference_performance(nav))
-    print("\nValidation: PASS — both implemented optimizers satisfy their references")
+    print("\nValidation: PASS — minimum variance satisfies its analytic reference")
 
 
 if __name__ == "__main__":
