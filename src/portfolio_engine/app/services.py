@@ -141,65 +141,6 @@ def load_aligned_prices(
     return prices
 
 
-def compute_portfolio_nav(
-    prices: pd.DataFrame,
-    weights: dict[str, float],
-    rebalance_frequency: str = "monthly",
-    initial_capital: float = 10_000.0,
-    cost_bps: float = 5.0,
-) -> pd.Series[float]:
-    """Calculate daily portfolio Net Asset Value (NAV) with rebalancing and costs."""
-    weight_series = pd.Series(weights)[prices.columns].astype(float)
-    total_w = weight_series.sum()
-    if total_w > 0:
-        weight_series = weight_series / total_w
-
-    daily_returns = prices.pct_change().dropna()
-    if daily_returns.empty:
-        return pd.Series([initial_capital], index=prices.index, name="NAV")
-
-    if rebalance_frequency == "none":
-        quantities = (initial_capital * weight_series) / prices.iloc[0]
-        nav_values = prices.to_numpy(dtype=float) @ quantities.to_numpy(dtype=float)
-        initial_cost = initial_capital * (cost_bps / 10_000.0)
-        nav_values = nav_values - initial_cost
-        return pd.Series(nav_values, index=prices.index, name="NAV", dtype=float)
-
-    period_group: list[str]
-    if rebalance_frequency == "monthly":
-        period_group = [d.strftime("%Y-%m") for d in daily_returns.index]
-    elif rebalance_frequency == "quarterly":
-        period_group = [
-            f"{d.year}-Q{(d.month - 1) // 3 + 1}" for d in daily_returns.index
-        ]
-    elif rebalance_frequency == "annual":
-        period_group = [str(d.year) for d in daily_returns.index]
-    else:
-        period_group = [d.strftime("%Y-%m") for d in daily_returns.index]
-
-    nav_list = [initial_capital]
-    current_nav = initial_capital * (1.0 - (cost_bps / 10_000.0))
-    current_weights = weight_series.copy().to_numpy(dtype=float)
-
-    for i in range(len(daily_returns.index)):
-        if i > 0 and period_group[i] != period_group[i - 1]:
-            turnover = (
-                float(np.sum(np.abs(current_weights - weight_series.to_numpy()))) / 2.0
-            )
-            rebalance_cost = current_nav * turnover * (cost_bps / 10_000.0)
-            current_nav -= rebalance_cost
-            current_weights = weight_series.copy().to_numpy(dtype=float)
-
-        ret_vec = daily_returns.iloc[i].to_numpy(dtype=float)
-        port_ret = float(np.dot(current_weights, ret_vec))
-        current_nav = current_nav * (1.0 + port_ret)
-        asset_values = current_weights * (1.0 + ret_vec)
-        current_weights = asset_values / np.sum(asset_values)
-        nav_list.append(current_nav)
-
-    return pd.Series(nav_list, index=prices.index, name="NAV", dtype=float)
-
-
 def load_aligned_market_and_total_return_prices(
     tickers: list[str], start_date: str, end_date: str
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -793,20 +734,31 @@ def generate_app_tearsheet(request: TearsheetRequest) -> dict[str, Any]:
     if request.benchmark and request.benchmark not in all_tickers:
         all_tickers.append(request.benchmark)
 
-    prices = load_aligned_prices(all_tickers, request.start_date, request.end_date)
-    asset_prices = prices[request.tickers]
-
-    portfolio_nav = compute_portfolio_nav(
-        asset_prices,
-        request.weights,
-        rebalance_frequency="monthly",
-        initial_capital=10_000.0,
+    market_prices, total_return_prices = load_aligned_market_and_total_return_prices(
+        all_tickers, request.start_date, request.end_date
     )
+    asset_market_prices = market_prices[request.tickers]
+    asset_total_return_prices = total_return_prices[request.tickers]
+    portfolio_nav = run_backtest(
+        prices=asset_market_prices,
+        signals=studio_rebalance_signals(
+            asset_market_prices, request.weights, "monthly"
+        ),
+        initial_cash=10_000.0,
+        total_return_prices=asset_total_return_prices,
+    ).nav
 
     bench_nav: pd.Series[float] | None = None
-    if request.benchmark in prices.columns:
-        bench_raw = prices[request.benchmark]
-        bench_nav = (bench_raw / bench_raw.iloc[0]) * 10_000.0
+    if request.benchmark in market_prices.columns:
+        benchmark_market_prices = market_prices[[request.benchmark]]
+        bench_nav = run_backtest(
+            prices=benchmark_market_prices,
+            signals=studio_rebalance_signals(
+                benchmark_market_prices, {request.benchmark: 1.0}, "none"
+            ),
+            initial_cash=10_000.0,
+            total_return_prices=total_return_prices[[request.benchmark]],
+        ).nav
 
     tearsheet = generate_tearsheet(
         nav_or_returns=portfolio_nav,
