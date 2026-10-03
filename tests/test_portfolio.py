@@ -47,6 +47,11 @@ def test_rebalance_can_liquidate_to_cash() -> None:
     assert rebalanced.cash == pytest.approx(250.0)
 
 
+def test_rebalance_rejects_nonpositive_nav_for_long_only_target() -> None:
+    with pytest.raises(ValueError, match="NAV must be positive"):
+        rebalance(Portfolio(cash=-100.0), Allocation({SPY: 1.0}), {"SPY": 100.0})
+
+
 @pytest.mark.parametrize("quantity", [0.0, math.inf, math.nan])
 def test_position_rejects_zero_or_non_finite_quantity(quantity: float) -> None:
     with pytest.raises(ValueError, match="quantity"):
