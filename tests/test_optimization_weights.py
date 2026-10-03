@@ -115,6 +115,16 @@ def test_maximum_sharpe_respects_bounds() -> None:
     assert weights.tolist() == pytest.approx([0.60, 0.40], abs=1e-8)
 
 
+def test_maximum_sharpe_rejects_an_undefined_zero_volatility_problem() -> None:
+    covariance = pd.DataFrame(
+        [[0.0, 0.0], [0.0, 0.0]], index=["A", "B"], columns=["A", "B"]
+    )
+    expected_returns = pd.Series([0.08, 0.06], index=["A", "B"])
+
+    with pytest.raises(ValueError, match="positive volatility"):
+        maximum_sharpe(expected_returns, covariance)
+
+
 def test_optimizers_reject_invalid_asset_and_covariance_inputs() -> None:
     with pytest.raises(ValueError, match="unique"):
         equal_weight(pd.Index(["A", "A"]))
