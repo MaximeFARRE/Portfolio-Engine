@@ -95,6 +95,7 @@ class PortfolioStudioApp {
     this.badgeMethodology = document.getElementById('badge-methodology');
     this.badgePeriod = document.getElementById('badge-period');
     this.badgeEvaluation = document.getElementById('badge-evaluation');
+    this.analysisProvenance = document.getElementById('analysis-provenance');
     this.badgeObs = document.getElementById('badge-obs');
 
     // Scorecards (6 cards)
@@ -363,6 +364,7 @@ class PortfolioStudioApp {
     this.badgeMethodology.textContent = data.evaluation_mode === 'out_of_sample'
       ? 'OOS · poids estimés avant évaluation'
       : 'IN-SAMPLE · pas un backtest OOS';
+    this.analysisProvenance.textContent = ` Données : ${data.data_source}. Exécution : ${data.execution_price_convention}. Rendement : ${data.total_return_convention}.`;
     this.badgeObs.textContent = `${data.kpis.total_observations} séances (${data.kpis.calendar_years.toFixed(1)} ans)`;
     this.legendBenchLabel.textContent = this.state.benchmark;
     this.tableBenchLabel.textContent = this.state.benchmark;
