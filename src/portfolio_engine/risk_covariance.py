@@ -60,8 +60,7 @@ def ledoit_wolf_covariance(
     delta = float(np.sum((empirical - target) ** 2) / assets)
     fourth_moment = float(np.sum((centered**2).T @ (centered**2)))
     beta = float(
-        (fourth_moment / observations - np.sum(empirical**2))
-        / (assets * observations)
+        (fourth_moment / observations - np.sum(empirical**2)) / (assets * observations)
     )
     shrinkage = 0.0 if delta == 0.0 else min(beta, delta) / delta
     covariance = (1.0 - shrinkage) * empirical + shrinkage * target
