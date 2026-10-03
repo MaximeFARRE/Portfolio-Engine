@@ -57,7 +57,13 @@ def run_backtest(
         current_prices = _prices_at(symbols, price_values, row_number)
         if row_number > 0:
             previous_prices = _prices_at(symbols, price_values, row_number - 1)
-            portfolio = apply_financing(portfolio, previous_prices, config)
+            elapsed_days = float(
+                (price_index[row_number] - price_index[row_number - 1]).total_seconds()
+                / 86_400.0
+            )
+            portfolio = apply_financing(
+                portfolio, previous_prices, config, elapsed_days=elapsed_days
+            )
             portfolio = _apply_total_return_adjustment(
                 portfolio,
                 symbols,

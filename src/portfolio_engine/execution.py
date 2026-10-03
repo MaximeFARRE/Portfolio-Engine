@@ -20,6 +20,7 @@ class ExecutionConfig:
     annual_cash_borrow_rate: float = 0.0
     annual_short_borrow_rate: float = 0.0
     periods_per_year: float = 252.0
+    financing_days_per_year: float = 365.0
 
     def __post_init__(self) -> None:
         rates = (
@@ -36,10 +37,23 @@ class ExecutionConfig:
             raise ValueError("slippage_rate must be less than one")
         if not isfinite(self.periods_per_year) or self.periods_per_year <= 0.0:
             raise ValueError("periods_per_year must be positive and finite")
+        if (
+            not isfinite(self.financing_days_per_year)
+            or self.financing_days_per_year <= 0.0
+        ):
+            raise ValueError("financing_days_per_year must be positive and finite")
 
     def periodic_rate(self, annual_rate: float) -> float:
         """Convert an effective annual rate to one periodic effective rate."""
         return float((1.0 + annual_rate) ** (1.0 / self.periods_per_year) - 1.0)
+
+    def elapsed_days_rate(self, annual_rate: float, elapsed_days: float) -> float:
+        """Convert an effective annual rate over an explicit calendar-day gap."""
+        if not isfinite(elapsed_days) or elapsed_days < 0.0:
+            raise ValueError("elapsed_days must be finite and non-negative")
+        return float(
+            (1.0 + annual_rate) ** (elapsed_days / self.financing_days_per_year) - 1.0
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,7 +160,11 @@ def _execution_price(
 
 
 def apply_financing(
-    portfolio: Portfolio, prices: Mapping[str, float], config: ExecutionConfig
+    portfolio: Portfolio,
+    prices: Mapping[str, float],
+    config: ExecutionConfig,
+    *,
+    elapsed_days: float | None = None,
 ) -> Portfolio:
     """Deduct one period of cash-borrow and short-borrow financing costs.
 
@@ -159,9 +177,17 @@ def apply_financing(
         for position in portfolio.positions
         if position.quantity < 0.0
     )
-    financing_cost = cash_borrowing * config.periodic_rate(
-        config.annual_cash_borrow_rate
-    ) + short_market_value * config.periodic_rate(config.annual_short_borrow_rate)
+    cash_rate = (
+        config.periodic_rate(config.annual_cash_borrow_rate)
+        if elapsed_days is None
+        else config.elapsed_days_rate(config.annual_cash_borrow_rate, elapsed_days)
+    )
+    short_rate = (
+        config.periodic_rate(config.annual_short_borrow_rate)
+        if elapsed_days is None
+        else config.elapsed_days_rate(config.annual_short_borrow_rate, elapsed_days)
+    )
+    financing_cost = cash_borrowing * cash_rate + short_market_value * short_rate
     return Portfolio(
         portfolio.positions, portfolio.cash - financing_cost, portfolio.base_currency
     )
