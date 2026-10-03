@@ -1,19 +1,18 @@
-# Pre-Phase-7 Audit Report
+# Pre-Phase-7 Audit Report — Remediation Rerun
 
 Audit date: 2026-10-03
 
-Production-code baseline: `5c77ca8` on `feat/portfolio-optimization`
+Remediation baseline: `550d206` on `feat/portfolio-optimization`
 
 Market-data window: 2005-01-01 (inclusive) to 2025-01-01 (exclusive)
 
 ## Verdict
 
-**Do not start Phase 7 yet.** The core accounting and next-observation event loop
-work on the tested zero-cost cases, but the project is not yet reliable as a
-professional Phase-6 engine. Two implemented financial calculations are wrong,
-seven of the nine roadmap optimizers do not exist, and adjusted Yahoo prices are
-being treated as executable prices. Fix F-01 through F-05 and rerun this audit
-before building advanced validation on top of the current outputs.
+**The implemented core now passes the corrected audit, but do not start Phase 7
+yet.** F-01, F-02, and F-04 through F-10 are resolved with regression coverage.
+Phase 6 remains incomplete because seven of the nine roadmap optimizers do not
+exist (F-03); those optimizers were explicitly outside this remediation task.
+F-11 through F-13 also remain deferred as requested.
 
 Severity means: **critical** = invalidates a stated Phase deliverable or common
 research result; **high** = can materially bias realistic results; **medium** =
@@ -22,45 +21,51 @@ documentation, or maintainability concern.
 
 ## Scope and Method
 
-All modules under `src/portfolio_engine` and all existing tests were reviewed.
-The baseline suite produced 131 passes. Independent checks used manual examples,
-NumPy/pandas identities, closed-form optimization, Euler decomposition, and
-scikit-learn 1.9.1. Live smoke tests used Yahoo `auto_adjust=True` Close data for
-SPY, TLT, and GLD. No production code was changed.
+All modules under `src/portfolio_engine` and all tests were rerun after the
+fixes. The suite produced 142 passes and no xfails. Independent checks used
+manual examples, NumPy/pandas identities, closed-form optimization, Euler
+decomposition, and direct scikit-learn 1.9.1 comparisons. Live smoke tests used
+Yahoo raw Close for 60/40 execution and a separate adjusted Close for realized
+total returns. SPY and optimizer analytics continue to use adjusted Close as
+explicit total-return proxies without simulated execution.
 
 | Component | Independent reference or invariant | Result |
 |---|---|---|
 | Simple/log/cumulative returns, CAGR, volatility | Manual compounding, logarithm, elapsed-time CAGR, sample standard deviation | Pass |
-| Drawdown and Calmar | Wealth path including initial wealth of 1.0 | **Fail (F-01)** |
+| Drawdown and Calmar | Wealth path including initial wealth of 1.0 | Pass; F-01 resolved |
 | Sharpe and Sortino | Manual periodic risk-free conversion and downside deviation | Pass under documented convention |
-| Portfolio valuation/rebalance | Cash plus quantity times price; NAV preservation | Pass for positive NAV; fail edge case F-07 |
-| Orders/execution/financing | Manual notionals, adverse slippage, proportional costs, geometric rate | Arithmetic passes; practical gaps F-04/F-05/F-09 |
-| Backtest timing | Signal at close `t` fills only at next supplied observation | Pass |
-| Validation splits/walk-forward | Strict train-before-test and disjoint OOS observations | Main path passes; ordering gap F-08 |
+| Portfolio valuation/rebalance | Cash plus quantity times price; positive-NAV requirement | Pass; F-07 resolved |
+| Orders/execution/financing | Cash feasibility, raw fills, proportional costs, elapsed-day rates | Pass; F-04/F-05/F-09 resolved |
+| Backtest timing and returns | Next-observation raw execution plus separate return adjustment | Pass |
+| Validation splits/walk-forward | Strict chronological train/test and combined OOS order | Pass; F-08 resolved |
 | Sample covariance | `pandas.DataFrame.cov()` | Pass |
 | EWMA covariance | Manual normalized exponential weights | Pass for stated biased convention |
-| Ledoit-Wolf covariance | `sklearn.covariance.ledoit_wolf` | **Fail (F-02)** |
+| Ledoit-Wolf covariance | `sklearn.covariance.ledoit_wolf`, including `n < p` | Pass; F-02 resolved |
 | Historical VaR/CVaR | Manual discrete loss quantiles/tail means | Pass under documented tie convention |
-| Portfolio risk contributions | Euler identity: components sum to volatility | Pass for valid covariance; validation gap F-10 |
+| Portfolio risk contributions | Euler identity and positive-semidefinite covariance | Pass; F-10 resolved |
 | Equal weight | Exact `1 / n`, sum to one | Pass |
-| Minimum variance | Closed-form global minimum where solution is long-only | Pass within `3.1e-7`; input gap F-06 |
+| Minimum variance | Closed-form global minimum; unique labels | Pass within `3.1e-7`; F-06 resolved |
 | Other roadmap optimizers | Existence/public API | **Absent (F-03)** |
 
 ## Expected Versus Obtained
 
 | Check | Expected | Obtained |
 |---|---:|---:|
-| Immediate `[-20%, +10%]` drawdowns | `[-20%, -12%]` | `[0%, 0%]` |
-| Immediate-loss maximum drawdown | `-20%` | `0%` |
-| Ledoit-Wolf shrinkage, six-row golden case | `0.5802097` | `1.0000000` (inferred) |
-| Ledoit-Wolf off-diagonal A/B | `-0.0000075795` | `0.0` |
+| Immediate `[-20%, +10%]` drawdowns | `[-20%, -12%]` | `[-20%, -12%]` |
+| Immediate-loss Max Drawdown / Calmar | `-20% / -0.60` | `-20% / -0.60` |
+| Ledoit-Wolf, ordinary and `n < p` matrices | equal to scikit-learn | max absolute error `1.08e-19` |
+| Cost/slippage-constrained $1,000 buy | cash `0`; quantity `9.70685` | cash `0`; quantity `9.70685` |
+| Raw execution + separate total return | fill `100`; terminal NAV `1,010` | fill `100`; terminal NAV `1,010` |
+| Duplicate optimizer labels / nonpositive NAV | rejected | rejected |
+| Reversed OOS folds / indefinite covariance | rejected | rejected |
 | SPY NAV vs normalized SPY price | max error approximately `0` | `$0.0000000000` |
 | 60/40 post-trade weights | `60% / 40%` | max error `1.11e-16` |
 | Minimum-variance real-data weights vs analytic | equal within `1e-6` | max error about `3.1e-7` |
 
 The Ledoit-Wolf reference is the scaled-identity estimator documented by
 [scikit-learn](https://scikit-learn.org/stable/modules/generated/sklearn.covariance.ledoit_wolf.html).
-Its golden covariance is preserved in `tests/test_audit_regressions.py`.
+Direct ordinary and wide-matrix comparisons are preserved in
+`tests/test_audit_regressions.py`.
 
 ## Real-Data Smoke-Test Results
 
@@ -71,9 +76,9 @@ Ratios use risk-free rate 0; volatility uses 252 observations/year; CAGR uses
 | Portfolio | Evaluation | CAGR | Volatility | Max DD | Sharpe | Sortino | Calmar | Final value |
 |---|---|---:|---:|---:|---:|---:|---:|---:|
 | SPY buy/hold | 2005-01-03–2024-12-31 | 10.29% | 19.03% | -55.19% | 0.6110 | 0.8596 | 0.1869 | $70,984.66 |
-| 60% SPY / 40% TLT, annual | 2005-01-03–2024-12-31 | 8.23% | 10.42% | -28.43% | 0.8129 | 1.1542 | 0.2902 | $48,683.68 |
+| 60% SPY / 40% TLT, annual | 2005-01-03–2024-12-31 | 8.23% | 10.42% | -28.43% | 0.8129 | 1.1542 | 0.2902 | $48,683.73 |
 | Equal weight SPY/TLT/GLD | OOS 2015-01-02–2024-12-31 | 7.87% | 9.50% | -22.47% | 0.8465 | 1.1989 | 0.3511 | $21,335.05 |
-| Minimum variance SPY/TLT/GLD | OOS 2015-01-02–2024-12-31 | 6.45% | 9.63% | -26.53% | 0.6983 | 0.9764 | 0.2435 | $18,678.23 |
+| Minimum variance SPY/TLT/GLD | OOS 2015-01-02–2024-12-31 | 6.45% | 9.63% | -26.53% | 0.6983 | 0.9764 | 0.2435 | $18,678.24 |
 
 The 60/40 test executed 20 allocations, including inception. Initial turnover
 was 100.00%, later mean rebalance turnover was 8.46%, and cumulative turnover
