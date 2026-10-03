@@ -125,7 +125,9 @@ def maximum_sharpe(
     if not np.isfinite(risk_free_rate):
         raise ValueError("risk_free_rate must be finite")
     lower, upper = _validate_bounds(covariance.index, lower_bounds, upper_bounds)
-    initial_weights = _initial_weights(lower, upper)
+    initial_weights = _positive_variance_initial_weights(matrix, lower, upper)
+    if initial_weights is None:
+        raise ValueError("maximum-Sharpe optimization requires positive volatility")
 
     def negative_sharpe(weights: np.ndarray) -> float:
         variance = float(weights @ matrix @ weights)
@@ -222,6 +224,26 @@ def _initial_weights(lower: np.ndarray, upper: np.ndarray) -> np.ndarray:
     if np.isclose(remaining, 0.0, atol=1e-12):
         return lower.copy()
     return np.asarray(lower + remaining * capacity / float(capacity.sum()), dtype=float)
+
+
+def _positive_variance_initial_weights(
+    covariance: np.ndarray, lower: np.ndarray, upper: np.ndarray
+) -> np.ndarray | None:
+    initial = _initial_weights(lower, upper)
+    if float(initial @ covariance @ initial) > 1e-16:
+        return initial
+
+    for first_asset in range(len(lower)):
+        weights = lower.copy()
+        remaining = 1.0 - float(weights.sum())
+        order = np.roll(np.arange(len(lower)), -first_asset)
+        for asset in order:
+            allocation = min(remaining, upper[asset] - lower[asset])
+            weights[asset] += allocation
+            remaining -= allocation
+        if float(weights @ covariance @ weights) > 1e-16:
+            return weights
+    return None
 
 
 def _full_investment_constraint() -> dict[str, object]:
