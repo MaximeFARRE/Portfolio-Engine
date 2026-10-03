@@ -54,8 +54,12 @@ from portfolio_engine.app.schemas import (
     BenchmarkComparisonResult,
     DrawdownEpisode,
     FactorRiskResult,
+    FrontierAssetPoint,
+    FrontierPoint,
     KeyPerformanceIndicators,
     MonitoringAlertResult,
+    OptimizationLabRequest,
+    OptimizationLabResponse,
     OptimizationRequest,
     OptimizationResponse,
     PresetPortfolio,
@@ -517,6 +521,180 @@ def optimize_portfolio(request: OptimizationRequest) -> OptimizationResponse:
         annual_volatility=port_vol,
         sharpe_ratio=port_sharpe,
         assets_breakdown=assets_breakdown,
+    )
+
+
+def compute_optimization_lab(
+    request: OptimizationLabRequest,
+) -> OptimizationLabResponse:
+    """Compute Markowitz Efficient Frontier curve and benchmark strategic portfolios.
+    """
+    unique_tickers = list(dict.fromkeys(request.tickers))
+    if len(unique_tickers) < 2:
+        raise ValueError("Optimization lab requires at least 2 distinct tickers")
+
+    prices = load_aligned_prices(
+        unique_tickers, request.start_date, request.end_date
+    )
+    returns = pd.DataFrame(
+        {symbol: simple_returns(prices[symbol]) for symbol in prices.columns},
+        index=prices.index,
+    ).dropna()
+    if len(returns) < 5:
+        raise ValueError("Insufficient observation history for optimization lab")
+
+    expected_returns = pd.Series(
+        {
+            asset: annualized_arithmetic_return(
+                returns[asset], periods_per_year=PERIODS_PER_YEAR
+            )
+            for asset in returns.columns
+        },
+        dtype=float,
+    )
+    covariance = sample_covariance(returns, periods_per_year=PERIODS_PER_YEAR)
+
+    # 1. Individual Assets
+    individual_assets: list[FrontierAssetPoint] = []
+    for ticker in unique_tickers:
+        asset_vol = float(np.sqrt(covariance.loc[ticker, ticker]))
+        asset_ret = float(expected_returns[ticker])
+        asset_sharpe = (
+            float((asset_ret - request.risk_free_rate) / asset_vol)
+            if asset_vol > 0
+            else 0.0
+        )
+        individual_assets.append(
+            FrontierAssetPoint(
+                ticker=ticker,
+                name=_get_asset_name(ticker),
+                annual_volatility=asset_vol,
+                expected_annual_return=asset_ret,
+                sharpe_ratio=asset_sharpe,
+            )
+        )
+
+    # Helper to build an OptimizationResponse for a given weight series
+    def _build_portfolio_response(
+        strategy_name: str, weights_s: pd.Series[float]
+    ) -> OptimizationResponse:
+        risk_contrib_s = component_risk_contribution(weights_s, covariance)
+        tot_rc = float(risk_contrib_s.sum())
+        rc_shares = (
+            (risk_contrib_s / tot_rc)
+            if tot_rc > 0
+            else pd.Series(1.0 / len(weights_s), index=weights_s.index)
+        )
+        marg_risk = marginal_risk_contribution(weights_s, covariance)
+        w_dict = {t: float(weights_s[t]) for t in weights_s.index}
+        rc_dict = {t: float(rc_shares[t]) for t in rc_shares.index}
+        w_arr = weights_s.to_numpy(dtype=float)
+        exp_ret = float(np.dot(expected_returns.to_numpy(dtype=float), w_arr))
+        vol = float(np.sqrt(w_arr @ covariance.to_numpy(dtype=float) @ w_arr))
+        sr = float((exp_ret - request.risk_free_rate) / vol) if vol > 0 else 0.0
+        breakdown = [
+            AssetWeight(
+                ticker=t,
+                name=_get_asset_name(t),
+                weight=w_dict[t],
+                risk_contribution=rc_dict[t],
+                marginal_risk=float(marg_risk[t]),
+            )
+            for t in weights_s.index
+        ]
+        return OptimizationResponse(
+            strategy=strategy_name,
+            strategy_label=STRATEGY_LABELS.get(strategy_name, strategy_name),
+            tickers=list(weights_s.index),
+            weights=w_dict,
+            risk_contributions=rc_dict,
+            expected_annual_return=exp_ret,
+            annual_volatility=vol,
+            sharpe_ratio=sr,
+            assets_breakdown=breakdown,
+        )
+
+    # 2. Key Portfolios
+    portfolios: list[OptimizationResponse] = []
+
+    # Max Sharpe
+    try:
+        w_max_sharpe = maximum_sharpe(
+            expected_returns, covariance, risk_free_rate=request.risk_free_rate
+        )
+        portfolios.append(_build_portfolio_response("maximum_sharpe", w_max_sharpe))
+    except Exception:
+        pass
+
+    # Min Variance
+    w_min_var = minimum_variance(covariance)
+    portfolios.append(_build_portfolio_response("minimum_variance", w_min_var))
+
+    # Equal Risk Contribution
+    try:
+        w_erc = equal_risk_contribution(covariance)
+        portfolios.append(_build_portfolio_response("equal_risk_contribution", w_erc))
+    except Exception:
+        pass
+
+    # Equal Weight
+    w_ew = equal_weight(returns.columns)
+    portfolios.append(_build_portfolio_response("equal_weight", w_ew))
+
+    # Hierarchical Risk Parity
+    try:
+        w_hrp = hierarchical_risk_parity(covariance)
+        portfolios.append(
+            _build_portfolio_response("hierarchical_risk_parity", w_hrp)
+        )
+    except Exception:
+        pass
+
+    # Maximum Diversification
+    try:
+        w_max_div = maximum_diversification(covariance)
+        portfolios.append(
+            _build_portfolio_response("maximum_diversification", w_max_div)
+        )
+    except Exception:
+        pass
+
+    # 3. Markowitz Efficient Frontier curve
+    min_ret = float(
+        w_min_var.to_numpy(dtype=float) @ expected_returns.to_numpy(dtype=float)
+    )
+    max_ret = float(expected_returns.max())
+
+    frontier_curve: list[FrontierPoint] = []
+    if max_ret > min_ret:
+        target_returns = np.linspace(min_ret, max_ret, request.num_frontier_points)
+        for r_target in target_returns:
+            try:
+                w_mv = mean_variance(
+                    expected_returns,
+                    covariance,
+                    target_return=float(r_target),
+                )
+                w_arr = w_mv.to_numpy(dtype=float)
+                v = float(np.sqrt(w_arr @ covariance.to_numpy(dtype=float) @ w_arr))
+                r = float(w_arr @ expected_returns.to_numpy(dtype=float))
+                s = float((r - request.risk_free_rate) / v) if v > 0 else 0.0
+                frontier_curve.append(
+                    FrontierPoint(
+                        annual_volatility=v,
+                        expected_annual_return=r,
+                        sharpe_ratio=s,
+                        weights={t: float(w_mv[t]) for t in w_mv.index},
+                    )
+                )
+            except Exception:
+                continue
+
+    return OptimizationLabResponse(
+        frontier_curve=frontier_curve,
+        individual_assets=individual_assets,
+        portfolios=portfolios,
+        risk_free_rate=request.risk_free_rate,
     )
 
 

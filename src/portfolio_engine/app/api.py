@@ -13,6 +13,8 @@ from portfolio_engine.app.schemas import (
     AssetInfo,
     BacktestRequest,
     BacktestResponse,
+    OptimizationLabRequest,
+    OptimizationLabResponse,
     OptimizationRequest,
     OptimizationResponse,
     PresetPortfolio,
@@ -21,6 +23,7 @@ from portfolio_engine.app.schemas import (
 from portfolio_engine.app.services import (
     ASSET_DATABASE,
     PRESET_PORTFOLIOS,
+    compute_optimization_lab,
     generate_app_tearsheet,
     optimize_portfolio,
     run_studio_analysis,
@@ -66,6 +69,17 @@ def api_optimize(request: OptimizationRequest) -> OptimizationResponse:
     """Optimize portfolio weights according to chosen mathematical algorithm."""
     try:
         return optimize_portfolio(request)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/optimization-lab", response_model=OptimizationLabResponse)
+def api_optimization_lab(
+    request: OptimizationLabRequest,
+) -> OptimizationLabResponse:
+    """Compute Markowitz Efficient Frontier and strategic portfolio allocations."""
+    try:
+        return compute_optimization_lab(request)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

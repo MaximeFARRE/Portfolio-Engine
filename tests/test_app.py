@@ -314,3 +314,31 @@ def test_tearsheet_rejects_unknown_run() -> None:
     client = TestClient(app)
     response = client.post("/api/tearsheet", json={"run_id": "unknown"})
     assert response.status_code == 400
+
+
+def test_optimization_lab_endpoint(mock_aligned_prices: pd.DataFrame) -> None:
+    client = TestClient(app)
+    response = client.post(
+        "/api/optimization-lab",
+        json={
+            "tickers": ["SPY", "TLT", "GLD"],
+            "start_date": "2020-01-01",
+            "end_date": "2020-06-01",
+            "risk_free_rate": 0.0,
+            "num_frontier_points": 15,
+        },
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert "frontier_curve" in data
+    assert "individual_assets" in data
+    assert "portfolios" in data
+    assert len(data["individual_assets"]) == 3
+    assert len(data["portfolios"]) >= 3
+    strat_names = [p["strategy"] for p in data["portfolios"]]
+    assert "minimum_variance" in strat_names
+    assert "equal_weight" in strat_names
+    # Check that individual assets have valid names and volatilities
+    spy_asset = next(a for a in data["individual_assets"] if a["ticker"] == "SPY")
+    assert spy_asset["name"] == "SPDR S&P 500 ETF Trust"
+    assert spy_asset["annual_volatility"] > 0

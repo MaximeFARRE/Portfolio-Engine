@@ -79,6 +79,45 @@ class OptimizationResponse(BaseModel):
     assets_breakdown: list[AssetWeight]
 
 
+class FrontierPoint(BaseModel):
+    """Single point on the Markowitz Efficient Frontier curve."""
+
+    annual_volatility: float
+    expected_annual_return: float
+    sharpe_ratio: float
+    weights: dict[str, float]
+
+
+class FrontierAssetPoint(BaseModel):
+    """Individual asset location in the risk-return spectrum."""
+
+    ticker: str
+    name: str
+    annual_volatility: float
+    expected_annual_return: float
+    sharpe_ratio: float
+
+
+class OptimizationLabRequest(BaseModel):
+    """Request payload for Markowitz Frontier and multi-strategy comparison.
+    """
+
+    tickers: list[str] = Field(..., min_length=2)
+    start_date: str = "2015-01-01"
+    end_date: str = "2025-01-01"
+    risk_free_rate: float = Field(default=0.0, ge=0.0, le=0.20)
+    num_frontier_points: int = Field(default=30, ge=10, le=100)
+
+
+class OptimizationLabResponse(BaseModel):
+    """Response payload containing efficient frontier curve and optimal portfolios."""
+
+    frontier_curve: list[FrontierPoint]
+    individual_assets: list[FrontierAssetPoint]
+    portfolios: list[OptimizationResponse]
+    risk_free_rate: float
+
+
 class BacktestRequest(BaseModel):
     """Request payload for the current in-sample portfolio analysis."""
 
