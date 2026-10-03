@@ -19,7 +19,18 @@ Log returns must never silently replace simple returns.
 
 Investment performance should use total-return data whenever available.
 
-The data source and adjustment methodology must be recorded.
+Observable market closing prices are stored raw without retroactive alteration.
+Corporate actions (cash dividends and stock splits) are recorded separately.
+The canonical point-in-time Total Return index compounds daily returns as:
+$$R_t = \frac{\text{Close}_t \cdot \text{Split}_t + \text{Dividend}_t}{\text{Close}_{t-1}} - 1$$
+$$\text{TR}_t = \text{TR}_{t-1} \cdot (1 + R_t)$$
+
+## Data Layer & Point-in-Time Storage
+
+The analytical engine uses a persistent, column-oriented DuckDB storage layer:
+- `market_bars`: Observable raw OHLCV prices indexed by (symbol, UTC timestamp).
+- `corporate_actions`: Discrete dividend payments and split ratios indexed by (symbol, UTC timestamp, action_type).
+- `macro_series`: Point-in-time observations distinguishing `observation_date` from `publication_date`. Queries with `as_of` filter out revisions published after the cutoff, strictly preventing look-ahead bias in macroeconomic research.
 
 
 ## Execution
@@ -146,6 +157,19 @@ same bounds but requires non-negative lower bounds and raises an error when
 those bounds cannot produce equal normalized risk budgets. Maximum
 Diversification maximizes the long-only diversification ratio based on the
 same covariance matrix and also requires non-negative lower bounds.
+
+Hierarchical Risk Parity (HRP) implements the three-stage graph/clustering
+portfolio allocation (López de Prado, 2016): tree clustering on correlation
+distance, quasi-diagonalization (seriation), and recursive bisection allocating
+weights across sub-clusters via inverse sub-cluster variance. It operates directly
+on the covariance matrix without matrix inversion, does not require expected returns,
+and enforces long-only full investment.
+
+Conditional Value-at-Risk (CVaR / Expected Shortfall) optimization minimizes the
+tail loss beyond VaR at a stated confidence level beta in (0, 1) using the
+Rockafellar-Uryasev (2000) linear program. It operates on the discrete return matrix,
+supports explicit per-asset weight bounds, full investment, and an optional minimum
+target expected return constraint.
 
 ## Black-Litterman Estimation
 
