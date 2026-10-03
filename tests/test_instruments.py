@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from portfolio_engine.instruments import Instrument
+from portfolio_engine.core import Instrument
 
 
 def test_instrument_normalizes_symbol_and_currency() -> None:

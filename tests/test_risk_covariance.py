@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from portfolio_engine.risk_covariance import (
+from portfolio_engine.risk import (
     ewma_covariance,
     ledoit_wolf_covariance,
     sample_covariance,

@@ -18,9 +18,11 @@ from portfolio_engine import (
     component_risk_contribution,
     equal_risk_contribution,
     equal_weight,
+    hierarchical_risk_parity,
     maximum_diversification,
     maximum_sharpe,
     mean_variance,
+    minimum_cvar,
     minimum_variance,
     sample_covariance,
     simple_returns,
@@ -67,6 +69,8 @@ def main() -> None:
         "Minimum variance": minimum_variance(covariance),
         "Equal risk contribution": equal_risk_contribution(covariance),
         "Maximum diversification": maximum_diversification(covariance),
+        "Hierarchical risk parity": hierarchical_risk_parity(covariance),
+        "Minimum CVaR (95%)": minimum_cvar(training_returns, confidence_level=0.95),
         "Mean-variance (risk aversion 3)": mean_variance(
             expected_returns, covariance, risk_aversion=3.0
         ),

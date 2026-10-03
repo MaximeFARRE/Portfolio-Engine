@@ -7,9 +7,9 @@ import pandas as pd
 import pytest
 from sklearn.covariance import ledoit_wolf  # type: ignore[import-untyped]
 
-from portfolio_engine.optimization_weights import minimum_variance
-from portfolio_engine.returns import calmar_ratio, drawdown_series, maximum_drawdown
-from portfolio_engine.risk_covariance import (
+from portfolio_engine.analytics import calmar_ratio, drawdown_series, maximum_drawdown
+from portfolio_engine.optimization import minimum_variance
+from portfolio_engine.risk import (
     ledoit_wolf_covariance,
     sample_covariance,
 )

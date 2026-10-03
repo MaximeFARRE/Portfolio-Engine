@@ -5,9 +5,8 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
-from portfolio_engine.backtest import run_backtest
-from portfolio_engine.execution import ExecutionConfig
-from portfolio_engine.instruments import Instrument
+from portfolio_engine.backtest import ExecutionConfig, run_backtest
+from portfolio_engine.core import Instrument
 from portfolio_engine.portfolio import Allocation
 
 

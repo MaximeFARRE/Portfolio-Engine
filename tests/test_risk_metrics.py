@@ -7,7 +7,7 @@ import math
 import pandas as pd
 import pytest
 
-from portfolio_engine.risk_metrics import (
+from portfolio_engine.risk import (
     component_risk_contribution,
     historical_cvar,
     historical_var,

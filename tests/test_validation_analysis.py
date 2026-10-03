@@ -7,7 +7,7 @@ from collections.abc import Mapping
 import pandas as pd
 import pytest
 
-from portfolio_engine.validation_analysis import (
+from portfolio_engine.validation import (
     compare_to_benchmark,
     parameter_sensitivity,
     robustness_report,

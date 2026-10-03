@@ -4,9 +4,13 @@ from __future__ import annotations
 
 import pytest
 
-from portfolio_engine.execution import ExecutionConfig, apply_financing, execute_orders
-from portfolio_engine.instruments import Instrument
-from portfolio_engine.orders import Order
+from portfolio_engine.backtest import (
+    ExecutionConfig,
+    Order,
+    apply_financing,
+    execute_orders,
+)
+from portfolio_engine.core import Instrument
 from portfolio_engine.portfolio import Portfolio, Position
 
 SPY = Instrument("SPY")

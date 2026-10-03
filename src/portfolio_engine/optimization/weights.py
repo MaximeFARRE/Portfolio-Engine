@@ -6,9 +6,11 @@ from collections.abc import Callable
 
 import numpy as np
 import pandas as pd
-from scipy.optimize import minimize  # type: ignore[import-untyped]
+import scipy.cluster.hierarchy as sch  # type: ignore[import-untyped]
+from scipy.optimize import linprog, minimize  # type: ignore[import-untyped]
+from scipy.spatial.distance import pdist  # type: ignore[import-untyped]
 
-from portfolio_engine.risk_metrics import component_risk_contribution
+from portfolio_engine.risk.metrics import component_risk_contribution
 
 
 def equal_weight(assets: pd.Index) -> pd.Series[float]:
@@ -253,6 +255,222 @@ def maximum_diversification(
     if float(weights @ matrix @ weights) <= 1e-16:
         raise RuntimeError("maximum-diversification portfolio has zero volatility")
     return weights
+
+
+def hierarchical_risk_parity(
+    covariance: pd.DataFrame,
+    *,
+    linkage_method: str = "single",
+) -> pd.Series[float]:
+    """Construct a Hierarchical Risk Parity (HRP) portfolio.
+
+    Implements the three-stage algorithm from López de Prado (2016):
+    1. Tree Clustering based on correlation distance.
+    2. Quasi-Diagonalization of the covariance matrix.
+    3. Recursive Bisection using inverse-variance cluster allocation.
+    """
+    matrix = _validate_covariance(covariance)
+    num_assets = len(covariance)
+    if num_assets == 1:
+        return pd.Series([1.0], index=covariance.index, dtype=float)
+
+    diag_var = np.diag(matrix)
+    if (diag_var <= 1e-16).any():
+        raise ValueError(
+            "hierarchical-risk-parity optimization requires "
+            "positive volatility for all assets"
+        )
+
+    volatilities = np.sqrt(diag_var)
+    outer_vols = np.outer(volatilities, volatilities)
+    correlation = np.clip(matrix / outer_vols, -1.0, 1.0)
+    np.fill_diagonal(correlation, 1.0)
+
+    dist_matrix = np.sqrt(np.clip(0.5 * (1.0 - correlation), 0.0, 1.0))
+    np.fill_diagonal(dist_matrix, 0.0)
+
+    condensed_dist = pdist(dist_matrix, metric="euclidean")
+
+    supported_linkages = {"single", "complete", "average", "ward"}
+    if linkage_method not in supported_linkages:
+        raise ValueError(
+            f"unsupported linkage_method '{linkage_method}'; "
+            f"must be one of {sorted(supported_linkages)}"
+        )
+
+    linkage_tree = sch.linkage(condensed_dist, method=linkage_method)
+    ordered_indices = _get_quasi_diagonal_indices(linkage_tree)
+
+    weights = np.ones(num_assets, dtype=float)
+    clusters: list[list[int]] = [ordered_indices]
+
+    while len(clusters) > 0:
+        new_clusters: list[list[int]] = []
+        for cluster in clusters:
+            if len(cluster) <= 1:
+                continue
+            split_idx = len(cluster) // 2
+            left_cluster = cluster[:split_idx]
+            right_cluster = cluster[split_idx:]
+
+            left_var = _cluster_variance(matrix, left_cluster)
+            right_var = _cluster_variance(matrix, right_cluster)
+
+            total_var = left_var + right_var
+            if total_var <= 1e-16:
+                alpha_left = 0.5
+            else:
+                alpha_left = right_var / total_var
+            alpha_right = 1.0 - alpha_left
+
+            weights[left_cluster] *= alpha_left
+            weights[right_cluster] *= alpha_right
+
+            if len(left_cluster) > 1:
+                new_clusters.append(left_cluster)
+            if len(right_cluster) > 1:
+                new_clusters.append(right_cluster)
+        clusters = new_clusters
+
+    return _as_weights(weights, covariance.index)
+
+
+def _get_quasi_diagonal_indices(linkage_tree: np.ndarray) -> list[int]:
+    """Return ordered leaf indices from dendrogram linkage tree."""
+    tree = sch.to_tree(linkage_tree, rd=False)
+
+    def _extract_leaves(node: sch.ClusterNode | None) -> list[int]:
+        if node is None:
+            return []
+        if node.is_leaf():
+            return [node.id]
+        return _extract_leaves(node.left) + _extract_leaves(node.right)
+
+    return _extract_leaves(tree)
+
+
+def _cluster_variance(covariance: np.ndarray, cluster_indices: list[int]) -> float:
+    """Compute the variance of a sub-cluster using inverse-variance weighting."""
+    sub_cov = covariance[np.ix_(cluster_indices, cluster_indices)]
+    diag_var = np.diag(sub_cov)
+    inv_var = 1.0 / diag_var
+    inv_weights = inv_var / float(inv_var.sum())
+    return float(inv_weights @ sub_cov @ inv_weights)
+
+
+def minimum_cvar(
+    returns: pd.DataFrame,
+    *,
+    confidence_level: float = 0.95,
+    lower_bounds: float | pd.Series[float] = 0.0,
+    upper_bounds: float | pd.Series[float] = 1.0,
+    target_return: float | None = None,
+    expected_returns: pd.Series[float] | None = None,
+) -> pd.Series[float]:
+    """Construct a portfolio minimizing Conditional Value-at-Risk (Expected Shortfall).
+
+    Solves the Rockafellar & Uryasev (2000) linear program:
+        min_{w, gamma, u} gamma + 1 / ((1 - beta) * T) * sum_{t=1}^T u_t
+    subject to:
+        u_t >= - r_t' w - gamma
+        u_t >= 0
+        sum(w) == 1
+        lower <= w <= upper
+        (optional) mu' w >= target_return
+    """
+    matrix = _validate_returns(returns)
+    num_periods, num_assets = matrix.shape
+    if num_assets == 1:
+        return pd.Series([1.0], index=returns.columns, dtype=float)
+
+    if not np.isfinite(confidence_level) or not (0.0 < confidence_level < 1.0):
+        raise ValueError("confidence_level must be in (0, 1)")
+
+    lower, upper = _validate_bounds(returns.columns, lower_bounds, upper_bounds)
+
+    if expected_returns is not None:
+        means = _validate_expected_returns(expected_returns, returns.columns)
+    else:
+        means = matrix.mean(axis=0)
+
+    if target_return is not None:
+        if not np.isfinite(target_return):
+            raise ValueError("target_return must be finite")
+        minimum_return = _bounded_extreme_return(means, lower, upper, maximize=False)
+        maximum_return = _bounded_extreme_return(means, lower, upper, maximize=True)
+        if (
+            target_return < minimum_return - 1e-10
+            or target_return > maximum_return + 1e-10
+        ):
+            raise ValueError(
+                "target_return is infeasible under the supplied weight bounds "
+                f"[{minimum_return}, {maximum_return}]"
+            )
+
+    num_vars = num_assets + 1 + num_periods
+    c = np.zeros(num_vars, dtype=float)
+    c[num_assets] = 1.0
+    tail_weight = 1.0 / ((1.0 - confidence_level) * num_periods)
+    c[num_assets + 1 :] = tail_weight
+
+    A_ub_list = [
+        np.hstack(
+            [
+                -matrix,
+                -np.ones((num_periods, 1)),
+                -np.eye(num_periods),
+            ]
+        )
+    ]
+    b_ub_list = [np.zeros(num_periods, dtype=float)]
+
+    if target_return is not None:
+        target_row = np.zeros((1, num_vars), dtype=float)
+        target_row[0, :num_assets] = -means
+        A_ub_list.append(target_row)
+        b_ub_list.append(np.array([-target_return], dtype=float))
+
+    A_ub = np.vstack(A_ub_list)
+    b_ub = np.concatenate(b_ub_list)
+
+    A_eq = np.zeros((1, num_vars), dtype=float)
+    A_eq[0, :num_assets] = 1.0
+    b_eq = np.array([1.0], dtype=float)
+
+    bounds: list[tuple[float | None, float | None]] = []
+    for i in range(num_assets):
+        bounds.append((float(lower[i]), float(upper[i])))
+    bounds.append((None, None))
+    for _ in range(num_periods):
+        bounds.append((0.0, None))
+
+    result = linprog(
+        c,
+        A_ub=A_ub,
+        b_ub=b_ub,
+        A_eq=A_eq,
+        b_eq=b_eq,
+        bounds=bounds,
+        method="highs",
+    )
+    if not result.success:
+        raise RuntimeError(f"minimum-CVaR optimization failed: {result.message}")
+
+    weights = result.x[:num_assets]
+    return _as_bounded_weights(weights, returns.columns, lower, upper)
+
+
+def _validate_returns(returns: pd.DataFrame) -> np.ndarray:
+    if not isinstance(returns, pd.DataFrame):
+        raise TypeError("returns must be a pandas DataFrame")
+    if returns.empty or returns.columns.empty:
+        raise ValueError("returns must be non-empty")
+    if returns.columns.has_duplicates:
+        raise ValueError("returns asset labels must be unique")
+    matrix = returns.to_numpy(dtype=float)
+    if not np.isfinite(matrix).all():
+        raise ValueError("returns must be finite")
+    return matrix
 
 
 def _validate_covariance(covariance: pd.DataFrame) -> np.ndarray:

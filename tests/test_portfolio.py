@@ -6,7 +6,7 @@ import math
 
 import pytest
 
-from portfolio_engine.instruments import Instrument
+from portfolio_engine.core import Instrument
 from portfolio_engine.portfolio import Allocation, Portfolio, Position, rebalance
 
 SPY = Instrument("SPY")

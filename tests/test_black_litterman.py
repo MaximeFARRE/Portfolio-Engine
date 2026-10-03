@@ -6,12 +6,12 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from portfolio_engine.black_litterman import (
+from portfolio_engine.estimation import (
     black_litterman_posterior,
     equilibrium_returns,
     view_uncertainty_from_confidences,
 )
-from portfolio_engine.optimization_weights import mean_variance
+from portfolio_engine.optimization import mean_variance
 
 
 def _inputs() -> tuple[pd.Series[float], pd.DataFrame, pd.DataFrame, pd.Series[float]]:

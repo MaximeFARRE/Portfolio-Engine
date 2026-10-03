@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from portfolio_engine.instruments import Instrument
-from portfolio_engine.orders import Order, orders_for_target
+from portfolio_engine.backtest import Order, orders_for_target
+from portfolio_engine.core import Instrument
 from portfolio_engine.portfolio import Allocation, Portfolio, Position
 
 SPY = Instrument("SPY")

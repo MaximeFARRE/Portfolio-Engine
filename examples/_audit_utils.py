@@ -19,7 +19,7 @@ from portfolio_engine import (
     simple_returns,
     sortino_ratio,
 )
-from portfolio_engine.backtest_types import BacktestResult
+from portfolio_engine.backtest import BacktestResult
 
 START = "2005-01-01"
 END = "2025-01-01"

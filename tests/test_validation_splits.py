@@ -5,7 +5,7 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
-from portfolio_engine.validation_splits import (
+from portfolio_engine.validation import (
     rolling_oos_splits,
     train_test_split,
     walk_forward_splits,

@@ -9,7 +9,7 @@ from math import isfinite
 import numpy as np
 import pandas as pd
 
-from portfolio_engine.validation_types import BenchmarkComparison, RobustnessReport
+from portfolio_engine.validation.types import BenchmarkComparison, RobustnessReport
 
 
 def parameter_sensitivity(

@@ -7,8 +7,8 @@ from typing import Any
 import pandas as pd
 import pytest
 
+from portfolio_engine.analytics import simple_returns
 from portfolio_engine.data import load_yahoo_adjusted_close, load_yahoo_close
-from portfolio_engine.returns import simple_returns
 
 
 def test_load_yahoo_adjusted_close_returns_clean_series(
@@ -24,7 +24,7 @@ def test_load_yahoo_adjusted_close_returns_clean_series(
             index=pd.to_datetime(["2024-01-02", "2024-01-03"]),
         )
 
-    monkeypatch.setattr("portfolio_engine.data.yf.download", fake_download)
+    monkeypatch.setattr("portfolio_engine.data.loaders.yf.download", fake_download)
 
     prices = load_yahoo_adjusted_close(" spy ", "2024-01-02", "2024-01-04")
 
@@ -56,7 +56,7 @@ def test_load_yahoo_close_disables_adjustment_for_execution_prices(
             index=pd.to_datetime(["2024-01-02", "2024-01-03"]),
         )
 
-    monkeypatch.setattr("portfolio_engine.data.yf.download", fake_download)
+    monkeypatch.setattr("portfolio_engine.data.loaders.yf.download", fake_download)
 
     prices = load_yahoo_close("SPY", "2024-01-02", "2024-01-04")
 
@@ -82,7 +82,7 @@ def test_load_yahoo_adjusted_close_rejects_invalid_data(
     monkeypatch: pytest.MonkeyPatch, frame: pd.DataFrame
 ) -> None:
     monkeypatch.setattr(
-        "portfolio_engine.data.yf.download", lambda *_args, **_kwargs: frame
+        "portfolio_engine.data.loaders.yf.download", lambda *_args, **_kwargs: frame
     )
 
     with pytest.raises(ValueError):

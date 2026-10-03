@@ -12,8 +12,13 @@ from _audit_utils import (
     reference_performance,
 )
 
-from portfolio_engine import Allocation, Instrument, Portfolio, portfolio_nav_series
-from portfolio_engine.portfolio import rebalance
+from portfolio_engine import (
+    Allocation,
+    Instrument,
+    Portfolio,
+    portfolio_nav_series,
+    rebalance,
+)
 
 
 def main() -> None:

@@ -8,7 +8,7 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-from portfolio_engine.validation_splits import TimeSplit
+from portfolio_engine.validation.splits import TimeSplit
 
 
 @dataclass(frozen=True, slots=True)

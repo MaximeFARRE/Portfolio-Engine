@@ -6,8 +6,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from math import isfinite
 
-from portfolio_engine.instruments import Instrument
-from portfolio_engine.portfolio import Allocation, Portfolio
+from portfolio_engine.core.instruments import Instrument
+from portfolio_engine.portfolio.state import Allocation, Portfolio
 
 
 @dataclass(frozen=True, slots=True)

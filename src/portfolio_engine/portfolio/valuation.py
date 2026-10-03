@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from portfolio_engine.portfolio import Portfolio
+from portfolio_engine.portfolio.state import Portfolio
 
 
 def portfolio_nav_series(

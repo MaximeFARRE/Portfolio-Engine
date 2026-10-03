@@ -9,7 +9,7 @@ from typing import cast
 import pandas as pd
 import pytest
 
-from portfolio_engine.returns import (
+from portfolio_engine.analytics import (
     annualized_arithmetic_return,
     annualized_volatility,
     cagr,

@@ -6,9 +6,9 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from math import isfinite
 
-from portfolio_engine.instruments import Instrument
-from portfolio_engine.orders import Order
-from portfolio_engine.portfolio import Portfolio, Position
+from portfolio_engine.backtest.orders import Order
+from portfolio_engine.core.instruments import Instrument
+from portfolio_engine.portfolio.state import Portfolio, Position
 
 
 @dataclass(frozen=True, slots=True)

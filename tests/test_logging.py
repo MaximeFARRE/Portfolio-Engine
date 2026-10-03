@@ -6,7 +6,7 @@ import io
 import json
 import logging
 
-from portfolio_engine.logging import configure_logging
+from portfolio_engine.core import configure_logging
 
 
 def test_configure_logging_emits_structured_json() -> None:

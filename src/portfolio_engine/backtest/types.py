@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 import pandas as pd
 
-from portfolio_engine.execution import ExecutionConfig, Fill
+from portfolio_engine.backtest.execution import ExecutionConfig, Fill
 
 
 @dataclass(frozen=True, slots=True)

@@ -8,9 +8,14 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from portfolio_engine.instruments import Instrument
-from portfolio_engine.portfolio import Allocation, Portfolio, Position, rebalance
-from portfolio_engine.valuation import portfolio_nav_series
+from portfolio_engine.core import Instrument
+from portfolio_engine.portfolio import (
+    Allocation,
+    Portfolio,
+    Position,
+    portfolio_nav_series,
+    rebalance,
+)
 
 
 def _spy_total_return_prices() -> pd.DataFrame:

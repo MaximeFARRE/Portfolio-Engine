@@ -5,15 +5,17 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
-from portfolio_engine.optimization_weights import (
+from portfolio_engine.optimization import (
     equal_risk_contribution,
     equal_weight,
+    hierarchical_risk_parity,
     maximum_diversification,
     maximum_sharpe,
     mean_variance,
+    minimum_cvar,
     minimum_variance,
 )
-from portfolio_engine.risk_metrics import component_risk_contribution
+from portfolio_engine.risk import component_risk_contribution
 
 
 def test_equal_weight_assigns_every_asset_the_same_weight() -> None:
@@ -226,3 +228,148 @@ def test_constrained_optimizers_reject_misaligned_or_infeasible_inputs() -> None
         equal_risk_contribution(covariance, lower_bounds=-0.10)
     with pytest.raises(ValueError, match="non-negative"):
         maximum_diversification(covariance, lower_bounds=-0.10)
+
+
+def test_hierarchical_risk_parity_matches_two_asset_analytic_solution() -> None:
+    covariance = pd.DataFrame(
+        [[0.04, 0.0], [0.0, 0.09]], index=["A", "B"], columns=["A", "B"]
+    )
+
+    weights = hierarchical_risk_parity(covariance)
+
+    # For 2 assets, HRP bisects into single assets and allocates inversely to variance:
+    # w_A = (1/0.04) / (1/0.04 + 1/0.09) = 25 / (25 + 11.111...) = 0.69230769
+    assert weights.tolist() == pytest.approx([0.09 / 0.13, 0.04 / 0.13], abs=1e-8)
+    assert weights.sum() == pytest.approx(1.0)
+
+
+def test_hierarchical_risk_parity_uncorrelated_equal_variance_is_equal_weight() -> None:
+    covariance = pd.DataFrame(
+        [[0.04, 0.0, 0.0], [0.0, 0.04, 0.0], [0.0, 0.0, 0.04]],
+        index=["A", "B", "C"],
+        columns=["A", "B", "C"],
+    )
+
+    weights = hierarchical_risk_parity(covariance)
+
+    assert weights.tolist() == pytest.approx(
+        [1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0], abs=1e-8
+    )
+    assert weights.sum() == pytest.approx(1.0)
+
+
+def test_hierarchical_risk_parity_allocates_across_correlated_clusters() -> None:
+    # Correlated assets A & B (corr = 0.9), correlated C & D (corr = 0.9)
+    # Volatility of all assets is 20% (var = 0.04). Zero cross-cluster correlation.
+    cov_ab = 0.04 * 0.9
+    cov_cd = 0.04 * 0.9
+    covariance = pd.DataFrame(
+        [
+            [0.04, cov_ab, 0.0, 0.0],
+            [cov_ab, 0.04, 0.0, 0.0],
+            [0.0, 0.0, 0.04, cov_cd],
+            [0.0, 0.0, cov_cd, 0.04],
+        ],
+        index=["A", "B", "C", "D"],
+        columns=["A", "B", "C", "D"],
+    )
+
+    weights = hierarchical_risk_parity(covariance)
+
+    # HRP clusters [A, B] and [C, D], each cluster receives 50% allocation,
+    # split equally 25% / 25% within each cluster.
+    assert weights.tolist() == pytest.approx([0.25, 0.25, 0.25, 0.25], abs=1e-6)
+    assert weights.sum() == pytest.approx(1.0)
+
+
+def test_hierarchical_risk_parity_single_asset() -> None:
+    covariance = pd.DataFrame([[0.04]], index=["A"], columns=["A"])
+    weights = hierarchical_risk_parity(covariance)
+    assert weights.tolist() == [1.0]
+
+
+def test_hierarchical_risk_parity_rejects_zero_volatility_or_invalid_linkage() -> None:
+    zero_cov = pd.DataFrame(
+        [[0.0, 0.0], [0.0, 0.09]], index=["A", "B"], columns=["A", "B"]
+    )
+    valid_cov = pd.DataFrame(
+        [[0.04, 0.0], [0.0, 0.09]], index=["A", "B"], columns=["A", "B"]
+    )
+
+    with pytest.raises(ValueError, match="positive volatility"):
+        hierarchical_risk_parity(zero_cov)
+
+    with pytest.raises(ValueError, match="unsupported linkage_method"):
+        hierarchical_risk_parity(valid_cov, linkage_method="invalid")
+
+
+def test_minimum_cvar_allocates_to_safe_asset_with_lower_tail_loss() -> None:
+    returns = pd.DataFrame(
+        {
+            "A": [0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01],
+            "B": [0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, -0.20, -0.30, -0.40],
+        }
+    )
+
+    weights = minimum_cvar(returns, confidence_level=0.90)
+
+    # Asset A has zero downside loss, whereas B has heavy tail losses.
+    assert weights.tolist() == pytest.approx([1.0, 0.0], abs=1e-6)
+    assert weights.sum() == pytest.approx(1.0)
+
+
+def test_minimum_cvar_respects_bounds() -> None:
+    returns = pd.DataFrame(
+        {
+            "A": [0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01],
+            "B": [0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, -0.20, -0.30, -0.40],
+        }
+    )
+
+    weights = minimum_cvar(returns, confidence_level=0.90, upper_bounds=0.70)
+
+    assert weights.tolist() == pytest.approx([0.70, 0.30], abs=1e-6)
+    assert weights.sum() == pytest.approx(1.0)
+
+
+def test_minimum_cvar_meets_target_return_constraint() -> None:
+    returns = pd.DataFrame(
+        {
+            "A": [0.02, 0.02, 0.02, 0.02, 0.02],
+            "B": [0.10, 0.10, 0.10, -0.05, -0.05],
+        }
+    )
+    # Expected return of A = 0.02, B = 0.04
+    # Target return 0.03 requires at least 50% in B: w_A <= 0.50, w_B >= 0.50
+    weights = minimum_cvar(returns, confidence_level=0.80, target_return=0.03)
+
+    assert weights.tolist() == pytest.approx([0.50, 0.50], abs=1e-5)
+    realized_mean = float(weights.to_numpy() @ returns.mean().to_numpy())
+    assert realized_mean >= 0.03 - 1e-6
+
+
+def test_minimum_cvar_single_asset() -> None:
+    returns = pd.DataFrame({"A": [0.01, -0.02, 0.03]})
+    weights = minimum_cvar(returns)
+    assert weights.tolist() == [1.0]
+
+
+def test_minimum_cvar_rejects_invalid_or_infeasible_inputs() -> None:
+    returns = pd.DataFrame(
+        {
+            "A": [0.01, 0.02],
+            "B": [0.03, 0.04],
+        }
+    )
+
+    with pytest.raises(ValueError, match="confidence_level"):
+        minimum_cvar(returns, confidence_level=0.0)
+
+    with pytest.raises(ValueError, match="confidence_level"):
+        minimum_cvar(returns, confidence_level=1.0)
+
+    with pytest.raises(ValueError, match="infeasible"):
+        minimum_cvar(returns, target_return=0.10)
+
+    with pytest.raises(ValueError, match="non-empty"):
+        minimum_cvar(pd.DataFrame())

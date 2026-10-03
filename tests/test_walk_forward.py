@@ -5,8 +5,10 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
-from portfolio_engine.validation_splits import walk_forward_splits
-from portfolio_engine.walk_forward import walk_forward_evaluate
+from portfolio_engine.validation import (
+    walk_forward_evaluate,
+    walk_forward_splits,
+)
 
 
 def _data() -> pd.DataFrame:

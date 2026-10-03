@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from math import isclose, isfinite
 from types import MappingProxyType
 
-from portfolio_engine.instruments import Instrument
+from portfolio_engine.core.instruments import Instrument
 
 
 @dataclass(frozen=True, slots=True)
