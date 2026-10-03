@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 from _audit_utils import (
     INITIAL_VALUE,
-    load_adjusted_prices,
+    load_market_and_total_return_prices,
     performance,
     print_data_assumptions,
     print_performance,
@@ -57,17 +57,24 @@ def validate_execution(
 
 
 def main() -> None:
-    prices = load_adjusted_prices(("SPY", "TLT"))
-    signals = annual_signals(prices)
-    result = run_backtest(prices, signals, initial_cash=INITIAL_VALUE)
+    market_prices, total_return_prices = load_market_and_total_return_prices(
+        ("SPY", "TLT")
+    )
+    signals = annual_signals(market_prices)
+    result = run_backtest(
+        market_prices,
+        signals,
+        initial_cash=INITIAL_VALUE,
+        total_return_prices=total_return_prices,
+    )
     turnover = turnover_by_execution(result)
-    weight_error = validate_execution(prices, signals, result.holdings)
+    weight_error = validate_execution(market_prices, signals, result.holdings)
     if weight_error > 1e-10:
         raise AssertionError("post-trade weights do not match the 60/40 target")
 
     print("60% SPY / 40% TLT — ANNUAL REBALANCING AUDIT")
-    print_data_assumptions(prices)
-    print("Signal: each calendar year-end close; execution: next adjusted close")
+    print_data_assumptions(market_prices, separate_execution_prices=True)
+    print("Signal: each calendar year-end close; execution: next raw close")
     print(f"Rebalances executed: {len(turnover)} (including initial investment)")
     print(f"Initial one-way turnover: {turnover.iloc[0]:.2%}")
     print(f"Cumulative one-way turnover: {turnover.sum():.2%}")
