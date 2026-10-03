@@ -127,6 +127,19 @@ covariance toward a scaled identity target.
 Covariance annualization is never implicit. Callers must specify the number of
 periods per year when annualization is required.
 
+## Portfolio Optimization
+
+Portfolio optimizers consume separately estimated cross-sectional expected
+returns and covariance matrices. Their labels must match exactly, and all
+inputs, including any risk-free rate or target return, must use the same
+periodicity. They do not estimate returns or covariance from price histories.
+
+Mean-variance optimization maximizes the stated quadratic utility when no
+target return is supplied. With a target return, it minimizes variance while
+meeting that target exactly. Maximum-Sharpe optimization maximizes the stated
+period Sharpe ratio. Both enforce full investment and explicit scalar or
+per-asset lower and upper bounds; the defaults are long-only weights in [0, 1].
+
 Historical VaR and CVaR are stated as loss values at a confidence level in
 `(0, 1)`. The historical VaR quantile uses conservative higher interpolation;
 CVaR averages all losses at or above that VaR. Covariance-based marginal and

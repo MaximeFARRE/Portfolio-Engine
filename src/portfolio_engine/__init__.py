@@ -11,6 +11,12 @@ from portfolio_engine.execution import (
 )
 from portfolio_engine.instruments import Instrument
 from portfolio_engine.logging import configure_logging
+from portfolio_engine.optimization_weights import (
+    equal_weight,
+    maximum_sharpe,
+    mean_variance,
+    minimum_variance,
+)
 from portfolio_engine.orders import Order, orders_for_target
 from portfolio_engine.portfolio import Allocation, Portfolio, Position, rebalance
 from portfolio_engine.returns import (
@@ -68,6 +74,7 @@ __all__ = [
     "compare_to_benchmark",
     "cumulative_returns",
     "drawdown_series",
+    "equal_weight",
     "ewma_covariance",
     "ExecutedFill",
     "execute_orders",
@@ -82,6 +89,9 @@ __all__ = [
     "ledoit_wolf_covariance",
     "marginal_risk_contribution",
     "maximum_drawdown",
+    "maximum_sharpe",
+    "mean_variance",
+    "minimum_variance",
     "Order",
     "orders_for_target",
     "Portfolio",
