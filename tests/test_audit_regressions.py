@@ -7,17 +7,13 @@ import pandas as pd
 import pytest
 
 from portfolio_engine.optimization_weights import minimum_variance
-from portfolio_engine.returns import drawdown_series
+from portfolio_engine.returns import calmar_ratio, drawdown_series, maximum_drawdown
 from portfolio_engine.risk_covariance import (
     ledoit_wolf_covariance,
     sample_covariance,
 )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="drawdown omits initial wealth as a peak; see AUDIT_REPORT.md F-01",
-)
 def test_drawdown_includes_initial_wealth_peak() -> None:
     returns = pd.Series(
         [-0.20, 0.10],
@@ -26,6 +22,8 @@ def test_drawdown_includes_initial_wealth_peak() -> None:
     )
 
     assert drawdown_series(returns).tolist() == pytest.approx([-0.20, -0.12])
+    assert maximum_drawdown(returns) == pytest.approx(-0.20)
+    assert calmar_ratio(returns, periods_per_year=2.0) == pytest.approx(-0.60)
 
 
 @pytest.mark.xfail(
