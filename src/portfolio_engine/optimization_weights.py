@@ -35,6 +35,8 @@ def _validate_covariance(covariance: pd.DataFrame) -> np.ndarray:
         raise TypeError("covariance must be a pandas DataFrame")
     if covariance.empty or not covariance.index.equals(covariance.columns):
         raise ValueError("covariance must be non-empty with matching labels")
+    if covariance.index.has_duplicates:
+        raise ValueError("covariance asset labels must be unique")
     matrix = covariance.to_numpy(dtype=float)
     if not np.isfinite(matrix).all() or not np.allclose(matrix, matrix.T, atol=1e-12):
         raise ValueError("covariance must be finite and symmetric")
