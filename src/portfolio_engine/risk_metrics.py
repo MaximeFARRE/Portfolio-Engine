@@ -104,4 +104,8 @@ def _validated_weights_and_covariance(
         raise ValueError("weights and covariance must be finite")
     if not np.allclose(matrix, matrix.T, rtol=0.0, atol=1e-12):
         raise ValueError("covariance must be symmetric")
+    eigenvalues = np.linalg.eigvalsh(matrix)
+    scale = max(float(np.max(np.abs(eigenvalues))), np.finfo(float).eps)
+    if float(eigenvalues.min()) < -1e-10 * scale:
+        raise ValueError("covariance must be positive semidefinite")
     return values, matrix
