@@ -233,14 +233,16 @@ def annualized_volatility(
 def drawdown_series(returns: pd.Series[float]) -> pd.Series[float]:
     """Calculate drawdowns from periodic simple returns.
 
-    The first observation is treated as the first investable return. Drawdown
-    at time ``t`` is current compounded wealth divided by its prior peak,
-    minus one. A drawdown is consequently always in ``[-1, 0]``.
+    Initial wealth of 1.0 is included in the running peak before the first
+    investable return. Drawdown at time ``t`` is current compounded wealth
+    divided by its running peak, minus one. A drawdown is consequently always
+    in ``[-1, 0]``.
     """
     _validate_complete_simple_returns(returns)
 
     wealth = (1.0 + returns).cumprod()
-    return wealth / wealth.cummax() - 1.0
+    running_peak = wealth.cummax().clip(lower=1.0)
+    return wealth / running_peak - 1.0
 
 
 def maximum_drawdown(returns: pd.Series[float]) -> float:
