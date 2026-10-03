@@ -39,7 +39,7 @@ def main() -> None:
 
     # Create a 60/30/10 multi-asset portfolio NAV
     weights = {"SPY": 0.60, "TLT": 0.30, "GLD": 0.10}
-    p_rets = sum(returns[s] * w for s, w in weights.items())
+    p_rets = returns.mul(pd.Series(weights), axis="columns").sum(axis="columns")
     p_nav = 1000.0 * (1.0 + p_rets).cumprod()
     b_nav = prices["SPY"].loc[p_nav.index]
 
