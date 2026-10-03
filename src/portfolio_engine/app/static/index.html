@@ -51,7 +51,6 @@
             <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
           </svg>
           <span>Indicateurs Macro</span>
-          <span class="badge-pill">Bientôt</span>
         </button>
 
         <button class="nav-tab-btn" data-view="live" title="Stratégies Live & Signaux d'Exécution">
@@ -753,19 +752,258 @@
         </section>
       </main>
 
-      <!-- VIEW: FUTURE PAGES -->
-      <section id="view-macro" class="view-panel future-page-panel">
-        <div class="future-page-card">
-          <div class="future-icon">
-            <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-              <circle cx="12" cy="12" r="10"></circle>
-              <line x1="2" y1="12" x2="22" y2="12"></line>
-              <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
-            </svg>
+      <!-- VIEW: MACRO & CYCLES TERMINAL -->
+      <section id="view-macro" class="view-panel">
+        <div class="content-scrollable">
+
+          <!-- Macro Header Card -->
+          <div class="dashboard-header-card">
+            <div class="header-main-info">
+              <div class="portfolio-meta-title">
+                <span class="meta-label">Module Conjoncturel & Régimes de Marché</span>
+                <h2 class="meta-portfolio-name">Surveillance Macroéconomique & All-Weather Regimes</h2>
+              </div>
+              <div class="meta-summary-chips">
+                <div class="summary-chip">
+                  <span class="chip-label">Source des Données</span>
+                  <strong class="chip-value">FRED (St. Louis Fed)</strong>
+                </div>
+                <div class="summary-chip">
+                  <span class="chip-label">Période d'Historique</span>
+                  <strong class="chip-value">10 Ans Glissants</strong>
+                </div>
+                <div class="summary-chip">
+                  <span class="chip-label">Régime Actuel Détecté</span>
+                  <strong class="chip-value" id="macro-active-regime-name" style="color: #2563EB;">Chargement...</strong>
+                </div>
+              </div>
+            </div>
           </div>
-          <h2>Module Macroéconomique & Cycles</h2>
-          <p>Supervision des régimes macro (Inflation FRED, Taux FED, Courbe des taux 10Y-2Y, Volatilité VIX) et signaux d'anticipation économique.</p>
-          <span class="badge-status">Prévu dans la prochaine évolution</span>
+
+          <!-- Macro Scorecards Grid (4 Key Indicators) -->
+          <div class="macro-kpi-grid">
+            <div class="macro-kpi-card" id="card-macro-t10y2y">
+              <div class="macro-kpi-header">
+                <span class="macro-kpi-title">Courbe 10Y - 2Y (Pente)</span>
+                <span class="macro-badge" id="macro-t10y2y-status">--</span>
+              </div>
+              <div class="macro-kpi-body">
+                <div class="macro-kpi-value" id="macro-t10y2y-val">--%</div>
+                <div class="macro-kpi-sub">
+                  <span class="sub-label">Variation 1 an :</span>
+                  <strong id="macro-t10y2y-chg" class="sub-val">--</strong>
+                </div>
+              </div>
+            </div>
+
+            <div class="macro-kpi-card" id="card-macro-fedfunds">
+              <div class="macro-kpi-header">
+                <span class="macro-kpi-title">Taux Directeur FED (Fed Funds)</span>
+                <span class="macro-badge" id="macro-fedfunds-status">--</span>
+              </div>
+              <div class="macro-kpi-body">
+                <div class="macro-kpi-value" id="macro-fedfunds-val">--%</div>
+                <div class="macro-kpi-sub">
+                  <span class="sub-label">Variation 1 an :</span>
+                  <strong id="macro-fedfunds-chg" class="sub-val">--</strong>
+                </div>
+              </div>
+            </div>
+
+            <div class="macro-kpi-card" id="card-macro-cpi">
+              <div class="macro-kpi-header">
+                <span class="macro-kpi-title">Inflation CPI YoY (États-Unis)</span>
+                <span class="macro-badge" id="macro-cpi-status">--</span>
+              </div>
+              <div class="macro-kpi-body">
+                <div class="macro-kpi-value" id="macro-cpi-val">--%</div>
+                <div class="macro-kpi-sub">
+                  <span class="sub-label">Variation 1 an :</span>
+                  <strong id="macro-cpi-chg" class="sub-val">--</strong>
+                </div>
+              </div>
+            </div>
+
+            <div class="macro-kpi-card" id="card-macro-vix">
+              <div class="macro-kpi-header">
+                <span class="macro-kpi-title">Indice de Volatilité CBOE (VIX)</span>
+                <span class="macro-badge" id="macro-vix-status">--</span>
+              </div>
+              <div class="macro-kpi-body">
+                <div class="macro-kpi-value" id="macro-vix-val">-- Pts</div>
+                <div class="macro-kpi-sub">
+                  <span class="sub-label">Variation 1 an :</span>
+                  <strong id="macro-vix-chg" class="sub-val">--</strong>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Ray Dalio 4-Quadrant Regime Matrix -->
+          <div class="split-card">
+            <div class="card-header">
+              <div class="header-left">
+                <h3>Matrice des 4 Régimes Macroéconomiques de Ray Dalio</h3>
+                <span class="card-hint">Classification systématique selon la dynamique de Croissance (Axe Vertical) et d'Inflation (Axe Horizontal)</span>
+              </div>
+            </div>
+
+            <div class="dalio-matrix-container">
+              <div class="dalio-axis-y-label"><span>DYNAMIQUE DE CROISSANCE (PIB / EMPLOI)</span></div>
+              <div class="dalio-matrix-inner">
+                <div class="dalio-axis-x-label-top">
+                  <span>DÉSINFLATION / MODÉRÉE</span>
+                  <span>INFLATION ÉLEVÉE / ACCÉLÉRATION</span>
+                </div>
+
+                <div class="dalio-quadrants-grid">
+                  <!-- Quadrant 1: Goldilocks -->
+                  <div class="quadrant-card" id="quadrant-goldilocks">
+                    <div class="quadrant-badge">RÉGIME 1</div>
+                    <div class="quadrant-active-banner hidden">RÉGIME ACTUEL DÉTECTÉ</div>
+                    <h4 class="quadrant-title">Goldilocks & Expansion</h4>
+                    <p class="quadrant-subtitle">Croissance Résiliente + Désinflation</p>
+                    <p class="quadrant-desc">Environnement optimal pour les actifs à risque. Politiques monétaires stables ou accommodantes, bénéfices solides.</p>
+                    <div class="quadrant-assets">
+                      <div class="asset-group">
+                        <span class="asset-group-label favorable">Actifs Favorables :</span>
+                        <div class="asset-tags favorable-tags">
+                          <span class="tag-favorable">Actions US (SPY/QQQ)</span>
+                          <span class="tag-favorable">Actions Globales (VEA)</span>
+                          <span class="tag-favorable">Crédit IG (LQD)</span>
+                        </div>
+                      </div>
+                      <div class="asset-group">
+                        <span class="asset-group-label unfavorable">Actifs Défavorables :</span>
+                        <div class="asset-tags unfavorable-tags">
+                          <span class="tag-unfavorable">Cash (SHY)</span>
+                          <span class="tag-unfavorable">Obligations Long Terme (TLT)</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Quadrant 2: Overheating -->
+                  <div class="quadrant-card" id="quadrant-overheating">
+                    <div class="quadrant-badge">RÉGIME 2</div>
+                    <div class="quadrant-active-banner hidden">RÉGIME ACTUEL DÉTECTÉ</div>
+                    <h4 class="quadrant-title">Surchauffe & Inflation</h4>
+                    <p class="quadrant-subtitle">Croissance Forte + Inflation Accélérée</p>
+                    <p class="quadrant-desc">Économie sous pression capacitaire, poussée des salaires et matières premières, hausses de taux directeurs par les banques centrales.</p>
+                    <div class="quadrant-assets">
+                      <div class="asset-group">
+                        <span class="asset-group-label favorable">Actifs Favorables :</span>
+                        <div class="asset-tags favorable-tags">
+                          <span class="tag-favorable">Matières Premières (DBC)</span>
+                          <span class="tag-favorable">Or & Métaux (GLD)</span>
+                          <span class="tag-favorable">Obligations Inflation (TIPS)</span>
+                        </div>
+                      </div>
+                      <div class="asset-group">
+                        <span class="asset-group-label unfavorable">Actifs Défavorables :</span>
+                        <div class="asset-tags unfavorable-tags">
+                          <span class="tag-unfavorable">Obligations Nominales Longues</span>
+                          <span class="tag-unfavorable">Actions High Growth / Multiples Élevés</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Quadrant 4: Recession / Deflation -->
+                  <div class="quadrant-card" id="quadrant-recession">
+                    <div class="quadrant-badge">RÉGIME 4</div>
+                    <div class="quadrant-active-banner hidden">RÉGIME ACTUEL DÉTECTÉ</div>
+                    <h4 class="quadrant-title">Déflation & Récession</h4>
+                    <p class="quadrant-subtitle">Contraction de l'Activité + Baisse de l'Inflation</p>
+                    <p class="quadrant-desc">Chute de la demande globale, baisses d'urgence des taux, compression des marges et fuite massive vers la qualité souveraine sans risque.</p>
+                    <div class="quadrant-assets">
+                      <div class="asset-group">
+                        <span class="asset-group-label favorable">Actifs Favorables :</span>
+                        <div class="asset-tags favorable-tags">
+                          <span class="tag-favorable">Obligations d'État Long Terme (TLT)</span>
+                          <span class="tag-favorable">Obligations Moyen Terme (IEF)</span>
+                          <span class="tag-favorable">Cash & T-Bills (SHY)</span>
+                        </div>
+                      </div>
+                      <div class="asset-group">
+                        <span class="asset-group-label unfavorable">Actifs Défavorables :</span>
+                        <div class="asset-tags unfavorable-tags">
+                          <span class="tag-unfavorable">Actions Cycliques & Émergents</span>
+                          <span class="tag-unfavorable">Matières Premières (DBC)</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Quadrant 3: Stagflation -->
+                  <div class="quadrant-card" id="quadrant-stagflation">
+                    <div class="quadrant-badge">RÉGIME 3</div>
+                    <div class="quadrant-active-banner hidden">RÉGIME ACTUEL DÉTECTÉ</div>
+                    <h4 class="quadrant-title">Stagflation</h4>
+                    <p class="quadrant-subtitle">Ralentissement / Crise + Inflation Tenace</p>
+                    <p class="quadrant-desc">Le piège macroéconomique : chocs d'offre, contraction économique et persistance de l'inflation limitant la marge de manœuvre des banques centrales.</p>
+                    <div class="quadrant-assets">
+                      <div class="asset-group">
+                        <span class="asset-group-label favorable">Actifs Favorables :</span>
+                        <div class="asset-tags favorable-tags">
+                          <span class="tag-favorable">Or (GLD)</span>
+                          <span class="tag-favorable">Cash & Court Terme (SHY)</span>
+                          <span class="tag-favorable">Énergie & Matières Premières</span>
+                        </div>
+                      </div>
+                      <div class="asset-group">
+                        <span class="asset-group-label unfavorable">Actifs Défavorables :</span>
+                        <div class="asset-tags unfavorable-tags">
+                          <span class="tag-unfavorable">Actions Cycliques & Tech</span>
+                          <span class="tag-unfavorable">Obligations Nominales Longues</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Historical Macro Time Series Chart -->
+          <div class="split-card">
+            <div class="card-header">
+              <div class="header-left">
+                <h3>Historique Multi-Indicateurs FRED (10 Ans)</h3>
+                <span class="card-hint">Évolution historique synchronisée de la pente 10Y-2Y, des taux directeurs, de l'inflation CPI et de la volatilité</span>
+              </div>
+              <div class="chart-controls">
+                <div class="macro-chart-toggles">
+                  <label class="macro-toggle-checkbox">
+                    <input type="checkbox" id="toggle-macro-t10y2y" checked />
+                    <span class="toggle-indicator-color" style="background-color: #2563EB;"></span>
+                    <span>10Y-2Y Spread (%)</span>
+                  </label>
+                  <label class="macro-toggle-checkbox">
+                    <input type="checkbox" id="toggle-macro-fedfunds" checked />
+                    <span class="toggle-indicator-color" style="background-color: #7C3AED;"></span>
+                    <span>FED Funds (%)</span>
+                  </label>
+                  <label class="macro-toggle-checkbox">
+                    <input type="checkbox" id="toggle-macro-cpi" checked />
+                    <span class="toggle-indicator-color" style="background-color: #D97706;"></span>
+                    <span>Inflation CPI (Indice)</span>
+                  </label>
+                  <label class="macro-toggle-checkbox">
+                    <input type="checkbox" id="toggle-macro-vix" checked />
+                    <span class="toggle-indicator-color" style="background-color: #DC2626;"></span>
+                    <span>VIX (Pts)</span>
+                  </label>
+                </div>
+              </div>
+            </div>
+            <div class="chart-wrapper">
+              <svg id="svg-macro-chart" class="main-svg-chart" viewBox="0 0 960 320" preserveAspectRatio="xMidYMid meet"></svg>
+              <div id="macro-tooltip" class="chart-tooltip hidden"></div>
+            </div>
+          </div>
+
         </div>
       </section>
 

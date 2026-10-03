@@ -209,6 +209,46 @@ class PortfolioStudioApp {
     this.btnCloseModal = document.getElementById('btn-close-modal');
     this.btnPrintTearsheet = document.getElementById('btn-print-tearsheet');
     this.tearsheetIframe = document.getElementById('tearsheet-iframe');
+
+    // Macro Terminal Elements
+    this.macroActiveRegimeName = document.getElementById('macro-active-regime-name');
+    this.macroScorecards = {
+      t10y2y: {
+        val: document.getElementById('macro-t10y2y-val'),
+        status: document.getElementById('macro-t10y2y-status'),
+        chg: document.getElementById('macro-t10y2y-chg'),
+      },
+      fedfunds: {
+        val: document.getElementById('macro-fedfunds-val'),
+        status: document.getElementById('macro-fedfunds-status'),
+        chg: document.getElementById('macro-fedfunds-chg'),
+      },
+      cpi: {
+        val: document.getElementById('macro-cpi-val'),
+        status: document.getElementById('macro-cpi-status'),
+        chg: document.getElementById('macro-cpi-chg'),
+      },
+      vix: {
+        val: document.getElementById('macro-vix-val'),
+        status: document.getElementById('macro-vix-status'),
+        chg: document.getElementById('macro-vix-chg'),
+      },
+    };
+    this.quadrantCards = {
+      goldilocks: document.getElementById('quadrant-goldilocks'),
+      overheating: document.getElementById('quadrant-overheating'),
+      recession: document.getElementById('quadrant-recession'),
+      stagflation: document.getElementById('quadrant-stagflation'),
+    };
+    this.svgMacroChart = document.getElementById('svg-macro-chart');
+    this.macroTooltip = document.getElementById('macro-tooltip');
+    this.macroToggles = {
+      T10Y2Y: document.getElementById('toggle-macro-t10y2y'),
+      FEDFUNDS: document.getElementById('toggle-macro-fedfunds'),
+      CPIAUCSL: document.getElementById('toggle-macro-cpi'),
+      VIXCLS: document.getElementById('toggle-macro-vix'),
+    };
+    this.macroData = null;
   }
 
   async loadCatalogFromApi() {
@@ -267,7 +307,22 @@ class PortfolioStudioApp {
         this.viewPanels.forEach((p) => p.classList.remove('active'));
         const target = document.getElementById(`view-${view}`);
         if (target) target.classList.add('active');
+
+        if (view === 'macro') {
+          this.fetchMacroRegimes();
+        }
       });
+    });
+
+    // Macro Chart series toggles
+    Object.values(this.macroToggles).forEach((chk) => {
+      if (chk) {
+        chk.addEventListener('change', () => {
+          if (this.macroData && this.macroData.indicators) {
+            this.renderMacroChart(this.macroData.indicators);
+          }
+        });
+      }
     });
 
     // Subnav analytical tabs switching
@@ -1755,6 +1810,272 @@ class PortfolioStudioApp {
       console.error(err);
       this.tearsheetIframe.srcdoc = `<p style="color: red; padding: 20px;">Erreur : ${err.message}</p>`;
     }
+  }
+
+  async fetchMacroRegimes() {
+    if (this.macroData) {
+      this.renderMacroRegimes(this.macroData);
+      return;
+    }
+    try {
+      if (this.macroActiveRegimeName) {
+        this.macroActiveRegimeName.textContent = 'Chargement FRED...';
+      }
+      const res = await fetch('/api/macro-regimes');
+      if (!res.ok) throw new Error('Échec du chargement des indicateurs macroéconomiques');
+      const data = await res.json();
+      this.macroData = data;
+      this.renderMacroRegimes(data);
+    } catch (err) {
+      console.error(err);
+      if (this.macroActiveRegimeName) {
+        this.macroActiveRegimeName.textContent = 'Indisponible';
+        this.macroActiveRegimeName.style.color = '#DC2626';
+      }
+    }
+  }
+
+  renderMacroRegimes(data) {
+    if (!data) return;
+
+    // 1. Header Active Regime Name
+    if (this.macroActiveRegimeName) {
+      this.macroActiveRegimeName.textContent = data.quadrant_label;
+      this.macroActiveRegimeName.style.color = '#2563EB';
+    }
+
+    // 2. Scorecards
+    if (this.macroScorecards.t10y2y.val) {
+      const v = data.yield_curve_spread_10y_2y;
+      this.macroScorecards.t10y2y.val.textContent = `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`;
+      this.macroScorecards.t10y2y.val.style.color = v < 0 ? '#DC2626' : '#059669';
+      
+      const t10Ind = (data.indicators || []).find((i) => i.series_id === 'T10Y2Y');
+      if (t10Ind) {
+        this.macroScorecards.t10y2y.status.textContent = t10Ind.status_label;
+        this.macroScorecards.t10y2y.status.style.color = t10Ind.status_color;
+        const chg = t10Ind.change_1y;
+        this.macroScorecards.t10y2y.chg.textContent = `${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%`;
+      }
+    }
+
+    if (this.macroScorecards.fedfunds.val) {
+      const v = data.fed_funds_rate;
+      this.macroScorecards.fedfunds.val.textContent = `${v.toFixed(2)}%`;
+      const ffInd = (data.indicators || []).find((i) => i.series_id === 'FEDFUNDS');
+      if (ffInd) {
+        this.macroScorecards.fedfunds.status.textContent = ffInd.status_label;
+        this.macroScorecards.fedfunds.status.style.color = ffInd.status_color;
+        const chg = ffInd.change_1y;
+        this.macroScorecards.fedfunds.chg.textContent = `${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%`;
+      }
+    }
+
+    if (this.macroScorecards.cpi.val) {
+      const v = data.cpi_inflation_yoy;
+      this.macroScorecards.cpi.val.textContent = `+${v.toFixed(2)}%`;
+      this.macroScorecards.cpi.val.style.color = v > 3.2 ? '#D97706' : '#059669';
+      this.macroScorecards.cpi.status.textContent = data.inflation_status;
+      this.macroScorecards.cpi.status.style.color = v > 3.2 ? '#D97706' : '#059669';
+      
+      const cpiInd = (data.indicators || []).find((i) => i.series_id === 'CPIAUCSL');
+      if (cpiInd) {
+        const chg = cpiInd.change_1y;
+        this.macroScorecards.cpi.chg.textContent = `${chg >= 0 ? '+' : ''}${chg.toFixed(1)} pts`;
+      }
+    }
+
+    if (this.macroScorecards.vix.val) {
+      const v = data.vix_index;
+      this.macroScorecards.vix.val.textContent = `${v.toFixed(1)} Pts`;
+      const vixInd = (data.indicators || []).find((i) => i.series_id === 'VIXCLS');
+      if (vixInd) {
+        this.macroScorecards.vix.status.textContent = vixInd.status_label;
+        this.macroScorecards.vix.status.style.color = vixInd.status_color;
+        const chg = vixInd.change_1y;
+        this.macroScorecards.vix.chg.textContent = `${chg >= 0 ? '+' : ''}${chg.toFixed(1)} pts`;
+      }
+    }
+
+    // 3. Dalio 2x2 Quadrants Highlighting
+    Object.keys(this.quadrantCards).forEach((qKey) => {
+      const card = this.quadrantCards[qKey];
+      if (card) {
+        card.classList.remove('active-quadrant');
+        const banner = card.querySelector('.quadrant-active-banner');
+        if (banner) banner.classList.add('hidden');
+      }
+    });
+
+    const activeCard = this.quadrantCards[data.active_quadrant];
+    if (activeCard) {
+      activeCard.classList.add('active-quadrant');
+      const banner = activeCard.querySelector('.quadrant-active-banner');
+      if (banner) banner.classList.remove('hidden');
+    }
+
+    // 4. Render Multi-indicator historical chart
+    if (data.indicators) {
+      this.renderMacroChart(data.indicators);
+    }
+  }
+
+  renderMacroChart(indicators) {
+    if (!this.svgMacroChart || !indicators || !indicators.length) return;
+
+    // Filter enabled series
+    const seriesConfigs = [
+      { id: 'T10Y2Y', color: '#2563EB', strokeWidth: 2.2, label: '10Y-2Y Spread (%)' },
+      { id: 'FEDFUNDS', color: '#7C3AED', strokeWidth: 2.0, label: 'FED Funds (%)' },
+      { id: 'CPIAUCSL', color: '#D97706', strokeWidth: 2.0, label: 'CPI (Indice)' },
+      { id: 'VIXCLS', color: '#DC2626', strokeWidth: 1.8, label: 'VIX (Pts)' },
+    ];
+
+    const activeSeriesList = [];
+    seriesConfigs.forEach((cfg) => {
+      const toggle = this.macroToggles[cfg.id];
+      if (toggle && toggle.checked) {
+        const ind = indicators.find((i) => i.series_id === cfg.id);
+        if (ind && ind.timeseries && ind.timeseries.length > 0) {
+          activeSeriesList.push({
+            ...cfg,
+            data: ind.timeseries,
+          });
+        }
+      }
+    });
+
+    this.svgMacroChart.innerHTML = '';
+    if (activeSeriesList.length === 0) {
+      this.svgMacroChart.innerHTML = '<text x="480" y="160" fill="#64748B" font-size="13" text-anchor="middle">Aucune série sélectionnée</text>';
+      return;
+    }
+
+    const width = 960;
+    const height = 320;
+    const padding = { top: 25, right: 35, bottom: 35, left: 55 };
+    const plotW = width - padding.left - padding.right;
+    const plotH = height - padding.top - padding.bottom;
+
+    // Find date range
+    const allDates = [];
+    activeSeriesList.forEach((s) => {
+      s.data.forEach((pt) => allDates.push(pt.date));
+    });
+    const uniqueDates = Array.from(new Set(allDates)).sort();
+    if (uniqueDates.length < 2) return;
+
+    // Draw Background & Gridlines
+    for (let i = 0; i <= 4; i++) {
+      const y = padding.top + (plotH / 4) * i;
+      const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+      line.setAttribute('x1', padding.left);
+      line.setAttribute('y1', y);
+      line.setAttribute('x2', width - padding.right);
+      line.setAttribute('y2', y);
+      line.setAttribute('stroke', '#E2E8F0');
+      line.setAttribute('stroke-dasharray', '3,3');
+      line.setAttribute('stroke-width', '1');
+      this.svgMacroChart.appendChild(line);
+    }
+
+    // Time X scale mapping
+    const getX = (dateStr) => {
+      const idx = uniqueDates.indexOf(dateStr);
+      if (idx === -1) return padding.left;
+      return padding.left + (idx / (uniqueDates.length - 1)) * plotW;
+    };
+
+    // Draw zero-line if 10Y2Y is active
+    const t10Series = activeSeriesList.find((s) => s.id === 'T10Y2Y');
+    if (t10Series) {
+      const minV = Math.min(...t10Series.data.map((d) => d.value));
+      const maxV = Math.max(...t10Series.data.map((d) => d.value));
+      if (minV < 0 && maxV > 0) {
+        const zeroFrac = (0 - minV) / (maxV - minV || 1);
+        const zeroY = padding.top + plotH - zeroFrac * plotH;
+        const zeroLine = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+        zeroLine.setAttribute('x1', padding.left);
+        zeroLine.setAttribute('y1', zeroY);
+        zeroLine.setAttribute('x2', width - padding.right);
+        zeroLine.setAttribute('y2', zeroY);
+        zeroLine.setAttribute('stroke', '#DC2626');
+        zeroLine.setAttribute('stroke-width', '1.2');
+        zeroLine.setAttribute('stroke-dasharray', '4,2');
+        this.svgMacroChart.appendChild(zeroLine);
+      }
+    }
+
+    // Draw Each Active Series
+    activeSeriesList.forEach((s) => {
+      const vals = s.data.map((d) => d.value);
+      const minVal = Math.min(...vals);
+      const maxVal = Math.max(...vals);
+      const valSpan = maxVal - minVal || 1;
+
+      const pts = s.data
+        .map((d) => {
+          const x = getX(d.date);
+          const y = padding.top + plotH - ((d.value - minVal) / valSpan) * plotH;
+          return `${x.toFixed(1)},${y.toFixed(1)}`;
+        })
+        .join(' ');
+
+      const polyline = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+      polyline.setAttribute('points', pts);
+      polyline.setAttribute('fill', 'none');
+      polyline.setAttribute('stroke', s.color);
+      polyline.setAttribute('stroke-width', s.strokeWidth.toString());
+      polyline.setAttribute('stroke-linejoin', 'round');
+      polyline.setAttribute('stroke-linecap', 'round');
+      this.svgMacroChart.appendChild(polyline);
+    });
+
+    // Date X-Axis labels
+    const stepCount = 5;
+    for (let i = 0; i <= stepCount; i++) {
+      const idx = Math.min(uniqueDates.length - 1, Math.floor((i / stepCount) * (uniqueDates.length - 1)));
+      const dStr = uniqueDates[idx];
+      const x = padding.left + (idx / (uniqueDates.length - 1)) * plotW;
+
+      const txt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      txt.setAttribute('x', x.toString());
+      txt.setAttribute('y', (height - 12).toString());
+      txt.setAttribute('fill', '#64748B');
+      txt.setAttribute('font-size', '10.5');
+      txt.setAttribute('font-family', 'Inter, sans-serif');
+      txt.setAttribute('text-anchor', i === 0 ? 'start' : (i === stepCount ? 'end' : 'middle'));
+      txt.textContent = dStr.substring(0, 7);
+      this.svgMacroChart.appendChild(txt);
+    }
+
+    // Interactive Hover Tracking Line & Tooltip
+    this.svgMacroChart.onmousemove = (e) => {
+      const rect = this.svgMacroChart.getBoundingClientRect();
+      const mouseX = e.clientX - rect.left;
+      if (mouseX < padding.left || mouseX > width - padding.right) {
+        this.macroTooltip.classList.add('hidden');
+        return;
+      }
+      const fraction = (mouseX - padding.left) / plotW;
+      const targetIdx = Math.min(uniqueDates.length - 1, Math.max(0, Math.round(fraction * (uniqueDates.length - 1))));
+      const targetDate = uniqueDates[targetIdx];
+
+      let tooltipHtml = `<strong>Date : ${targetDate}</strong><br/>`;
+      activeSeriesList.forEach((s) => {
+        const pt = s.data.find((d) => d.date === targetDate);
+        if (pt) {
+          tooltipHtml += `<span style="color: ${s.color}; font-weight: 600;">${s.label}: ${pt.value.toFixed(2)}</span><br/>`;
+        }
+      });
+
+      this.macroTooltip.innerHTML = tooltipHtml;
+      this.macroTooltip.style.left = `${mouseX + 15}px`;
+      this.macroTooltip.style.top = `${e.clientY - rect.top - 10}px`;
+      this.macroTooltip.classList.remove('hidden');
+    };
+
+    this.svgMacroChart.onmouseleave = () => this.macroTooltip.classList.add('hidden');
   }
 }
 
