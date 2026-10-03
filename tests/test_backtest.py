@@ -33,6 +33,34 @@ def test_signal_executes_at_next_observation_without_look_ahead() -> None:
     assert result.fills[0].timestamp == prices.index[1]
 
 
+def test_market_execution_is_separate_from_total_return_adjustment() -> None:
+    market_prices = _prices([100.0, 100.0, 100.0])
+    total_return_prices = _prices([100.0, 101.0, 102.01])
+    result = run_backtest(
+        market_prices,
+        {market_prices.index[0]: Allocation({Instrument("SPY"): 1.0})},
+        initial_cash=1_000.0,
+        total_return_prices=total_return_prices,
+    )
+
+    assert result.fills[0].fill.execution_price == pytest.approx(100.0)
+    assert result.nav.tolist() == pytest.approx([1_000.0, 1_000.0, 1_010.0])
+    assert result.holdings["SPY"].tolist() == pytest.approx([0.0, 10.0, 10.1])
+
+
+def test_total_return_prices_must_match_market_price_labels() -> None:
+    market_prices = _prices([100.0, 101.0])
+    total_return_prices = market_prices.rename(columns={"SPY": "TLT"})
+
+    with pytest.raises(ValueError, match="same index and columns"):
+        run_backtest(
+            market_prices,
+            {},
+            initial_cash=1_000.0,
+            total_return_prices=total_return_prices,
+        )
+
+
 def test_transaction_cost_scales_purchase_instead_of_borrowing() -> None:
     prices = _prices([100.0, 100.0])
     result = run_backtest(
