@@ -1,22 +1,56 @@
 /**
  * PORTFOLIO ENGINE STUDIO — APPLICATION CONTROLLER
- * High-performance, vanilla ES module with complete Tearsheet analytics.
+ * High-performance, vanilla ES module with complete quantitative analytics.
  */
 
 const ASSET_COLORS = [
-  '#38BDF8', // Sky / Cyan
-  '#818CF8', // Indigo
-  '#34D399', // Emerald
-  '#FBBF24', // Amber
-  '#F43F5E', // Rose
-  '#A78BFA', // Purple
-  '#FB923C', // Orange
-  '#2DD4BF', // Teal
-  '#E879F9', // Fuchsia
+  '#2563EB', // Royal Blue
+  '#7C3AED', // Violet
+  '#059669', // Emerald
+  '#D97706', // Amber
+  '#DC2626', // Red
+  '#0891B2', // Cyan
+  '#4F46E5', // Indigo
+  '#EA580C', // Orange
+  '#0D9488', // Teal
+  '#9333EA', // Purple
+  '#BE185D', // Pink
+];
+
+const DEFAULT_ASSET_CATALOG = [
+  { ticker: 'SPY', name: 'SPDR S&P 500 ETF Trust', asset_class: 'Actions US Large Cap' },
+  { ticker: 'QQQ', name: 'Invesco QQQ Trust (Nasdaq 100)', asset_class: 'Actions US Tech' },
+  { ticker: 'IWM', name: 'iShares Russell 2000 ETF', asset_class: 'Actions US Small Cap' },
+  { ticker: 'VTI', name: 'Vanguard Total Stock Market ETF', asset_class: 'Actions US Marché Total' },
+  { ticker: 'VGK', name: 'Vanguard FTSE Europe ETF', asset_class: 'Actions Europe' },
+  { ticker: 'EEM', name: 'iShares MSCI Emerging Markets ETF', asset_class: 'Actions Marchés Émergents' },
+  { ticker: 'TLT', name: 'iShares 20+ Year Treasury Bond ETF', asset_class: 'Obligations US Long Terme' },
+  { ticker: 'IEF', name: 'iShares 7-10 Year Treasury Bond ETF', asset_class: 'Obligations US Moyen Terme' },
+  { ticker: 'SHY', name: 'iShares 1-3 Year Treasury Bond ETF', asset_class: 'Obligations US Court Terme' },
+  { ticker: 'AGG', name: 'iShares Core U.S. Aggregate Bond ETF', asset_class: 'Obligations US Globales' },
+  { ticker: 'BND', name: 'Vanguard Total Bond Market ETF', asset_class: 'Obligations Marché Total' },
+  { ticker: 'TIP', name: 'iShares TIPS Bond ETF', asset_class: 'Obligations US Inflation' },
+  { ticker: 'LQD', name: 'iShares iBoxx $ Investment Grade Corporate Bond ETF', asset_class: 'Obligations Crédit IG' },
+  { ticker: 'HYG', name: 'iShares iBoxx $ High Yield Corporate Bond ETF', asset_class: 'Obligations Haut Rendement' },
+  { ticker: 'GLD', name: 'SPDR Gold Shares', asset_class: 'Matières Premières (Or)' },
+  { ticker: 'DBC', name: 'Invesco DB Commodity Index Tracking Fund', asset_class: 'Matières Premières Diversifiées' },
+  { ticker: 'VNQ', name: 'Vanguard Real Estate ETF', asset_class: 'Immobilier US (REITs)' },
+  { ticker: 'AAPL', name: 'Apple Inc.', asset_class: 'Actions Individuelles US' },
+  { ticker: 'MSFT', name: 'Microsoft Corporation', asset_class: 'Actions Individuelles US' },
+  { ticker: 'NVDA', name: 'NVIDIA Corporation', asset_class: 'Actions Individuelles US' },
+  { ticker: 'AMZN', name: 'Amazon.com Inc.', asset_class: 'Actions Individuelles US' },
+  { ticker: 'GOOGL', name: 'Alphabet Inc.', asset_class: 'Actions Individuelles US' },
+  { ticker: 'META', name: 'Meta Platforms Inc.', asset_class: 'Actions Individuelles US' },
+  { ticker: 'BRK-B', name: 'Berkshire Hathaway Inc.', asset_class: 'Actions Individuelles US' },
+  { ticker: 'BTC-USD', name: 'Bitcoin USD', asset_class: 'Crypto-actifs' },
+  { ticker: 'ETH-USD', name: 'Ethereum USD', asset_class: 'Crypto-actifs' },
 ];
 
 class PortfolioStudioApp {
   constructor() {
+    this.assetCatalog = [...DEFAULT_ASSET_CATALOG];
+    this.assetNamesMap = new Map(this.assetCatalog.map((a) => [a.ticker, a.name]));
+
     this.state = {
       tickers: ['SPY', 'TLT', 'IEF', 'GLD', 'DBC'],
       strategy: 'equal_risk_contribution',
@@ -60,6 +94,8 @@ class PortfolioStudioApp {
     };
 
     this.initElements();
+    this.loadCatalogFromApi();
+    this.populateCatalogSelect();
     this.bindEvents();
     this.renderTickerTags();
     this.runAnalysis();
@@ -72,7 +108,10 @@ class PortfolioStudioApp {
 
     // Controls
     this.presetSelect = document.getElementById('preset-select');
+    this.catalogAssetSelect = document.getElementById('catalog-asset-select');
+    this.btnAddCatalogAsset = document.getElementById('btn-add-catalog-asset');
     this.tickersContainer = document.getElementById('tickers-container');
+    this.selectedAssetsCount = document.getElementById('selected-assets-count');
     this.addTickerInput = document.getElementById('add-ticker-input');
     this.btnAddTicker = document.getElementById('btn-add-ticker');
     this.strategySelect = document.getElementById('strategy-select');
@@ -82,8 +121,8 @@ class PortfolioStudioApp {
     this.trainEndDateInput = document.getElementById('train-end-date');
     this.trainEndDateGroup = document.getElementById('train-end-date-group');
     this.quickRangeBtns = document.querySelectorAll('.range-btn');
+    this.benchmarkSelect = document.getElementById('benchmark-select');
     this.rebalanceSelect = document.getElementById('rebalance-select');
-    this.benchmarkInput = document.getElementById('benchmark-input');
     this.costsInput = document.getElementById('costs-input');
     this.capitalInput = document.getElementById('capital-input');
     this.btnRunAnalysis = document.getElementById('btn-run-analysis');
@@ -147,6 +186,52 @@ class PortfolioStudioApp {
     this.tearsheetIframe = document.getElementById('tearsheet-iframe');
   }
 
+  async loadCatalogFromApi() {
+    try {
+      const res = await fetch('/api/assets');
+      if (res.ok) {
+        const assets = await res.json();
+        if (Array.isArray(assets) && assets.length > 0) {
+          this.assetCatalog = assets;
+          this.assetNamesMap = new Map(assets.map((a) => [a.ticker, a.name]));
+          this.populateCatalogSelect();
+          this.renderTickerTags();
+        }
+      }
+    } catch {
+      // Fallback already populated
+    }
+  }
+
+  populateCatalogSelect() {
+    if (!this.catalogAssetSelect) return;
+    this.catalogAssetSelect.innerHTML = '<option value="" disabled selected>-- Sélectionner un actif pour l\'ajouter --</option>';
+    
+    // Group by asset class
+    const groups = {};
+    this.assetCatalog.forEach((item) => {
+      const groupName = item.asset_class || 'Autres Actifs';
+      if (!groups[groupName]) groups[groupName] = [];
+      groups[groupName].push(item);
+    });
+
+    Object.keys(groups).forEach((grpName) => {
+      const optgroup = document.createElement('optgroup');
+      optgroup.label = grpName;
+      groups[grpName].forEach((asset) => {
+        const opt = document.createElement('option');
+        opt.value = asset.ticker;
+        opt.textContent = `${asset.name} (${asset.ticker})`;
+        optgroup.appendChild(opt);
+      });
+      this.catalogAssetSelect.appendChild(optgroup);
+    });
+  }
+
+  getAssetName(ticker) {
+    return this.assetNamesMap.get(ticker.toUpperCase()) || ticker.toUpperCase();
+  }
+
   bindEvents() {
     // Top Navbar switching
     this.navTabButtons.forEach((btn) => {
@@ -176,8 +261,27 @@ class PortfolioStudioApp {
       }
     });
 
-    // Add ticker
-    const handleAddTicker = () => {
+    // Add asset from database catalogue
+    const handleAddCatalogAsset = () => {
+      const ticker = this.catalogAssetSelect.value;
+      if (ticker && !this.state.tickers.includes(ticker)) {
+        this.state.tickers.push(ticker);
+        this.state.customWeights = null;
+        this.presetSelect.value = 'custom';
+        this.portfolioTitle.textContent = 'Allocation Personnalisée';
+        this.renderTickerTags();
+        this.catalogAssetSelect.value = '';
+      }
+    };
+    if (this.btnAddCatalogAsset) {
+      this.btnAddCatalogAsset.addEventListener('click', handleAddCatalogAsset);
+    }
+    if (this.catalogAssetSelect) {
+      this.catalogAssetSelect.addEventListener('change', () => handleAddCatalogAsset());
+    }
+
+    // Add custom ticker
+    const handleAddCustomTicker = () => {
       const raw = this.addTickerInput.value.trim().toUpperCase();
       if (raw && !this.state.tickers.includes(raw)) {
         this.state.tickers.push(raw);
@@ -188,23 +292,9 @@ class PortfolioStudioApp {
         this.renderTickerTags();
       }
     };
-    this.btnAddTicker.addEventListener('click', handleAddTicker);
+    this.btnAddTicker.addEventListener('click', handleAddCustomTicker);
     this.addTickerInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') handleAddTicker();
-    });
-
-    // Quick add chips
-    document.querySelectorAll('.chip-btn').forEach((chip) => {
-      chip.addEventListener('click', () => {
-        const sym = chip.dataset.add;
-        if (sym && !this.state.tickers.includes(sym)) {
-          this.state.tickers.push(sym);
-          this.state.customWeights = null;
-          this.presetSelect.value = 'custom';
-          this.portfolioTitle.textContent = 'Allocation Personnalisée';
-          this.renderTickerTags();
-        }
-      });
+      if (e.key === 'Enter') handleAddCustomTicker();
     });
 
     // Date quick ranges
@@ -225,6 +315,11 @@ class PortfolioStudioApp {
     // Strategy select
     this.strategySelect.addEventListener('change', (e) => {
       this.state.strategy = e.target.value;
+    });
+
+    // Benchmark select
+    this.benchmarkSelect.addEventListener('change', (e) => {
+      this.state.benchmark = e.target.value;
     });
 
     this.evaluationModeSelect.addEventListener('change', (e) => {
@@ -272,16 +367,49 @@ class PortfolioStudioApp {
     this.svgChart.addEventListener('mouseleave', () => this.chartTooltip.classList.add('hidden'));
   }
 
+  updateBenchmarkOptions() {
+    if (!this.benchmarkSelect) return;
+    const current = this.state.benchmark;
+    this.benchmarkSelect.innerHTML = '';
+
+    this.state.tickers.forEach((ticker) => {
+      const opt = document.createElement('option');
+      opt.value = ticker;
+      opt.textContent = `${this.getAssetName(ticker)} (${ticker})`;
+      this.benchmarkSelect.appendChild(opt);
+    });
+
+    // If current benchmark is in the list, keep it; otherwise default to SPY or first asset
+    if (this.state.tickers.includes(current)) {
+      this.benchmarkSelect.value = current;
+      this.state.benchmark = current;
+    } else if (this.state.tickers.includes('SPY')) {
+      this.benchmarkSelect.value = 'SPY';
+      this.state.benchmark = 'SPY';
+    } else if (this.state.tickers.length > 0) {
+      this.benchmarkSelect.value = this.state.tickers[0];
+      this.state.benchmark = this.state.tickers[0];
+    }
+  }
+
   renderTickerTags() {
     this.tickersContainer.innerHTML = '';
+    if (this.selectedAssetsCount) {
+      this.selectedAssetsCount.textContent = this.state.tickers.length;
+    }
+
     this.state.tickers.forEach((ticker) => {
+      const fullName = this.getAssetName(ticker);
       const tag = document.createElement('div');
       tag.className = 'ticker-tag';
+      tag.title = fullName;
       tag.innerHTML = `
-        <span>${ticker}</span>
-        <button type="button" data-remove="${ticker}" title="Supprimer ${ticker}">✕</button>
+        <span class="tag-asset-name">${fullName}</span>
+        <span class="tag-asset-code">${ticker}</span>
+        <button type="button" data-remove="${ticker}" title="Supprimer ${fullName} (${ticker})">✕</button>
       `;
-      tag.querySelector('button').addEventListener('click', () => {
+      tag.querySelector('button').addEventListener('click', (e) => {
+        e.stopPropagation();
         if (this.state.tickers.length > 2) {
           this.state.tickers = this.state.tickers.filter((t) => t !== ticker);
           this.state.customWeights = null;
@@ -294,6 +422,8 @@ class PortfolioStudioApp {
       });
       this.tickersContainer.appendChild(tag);
     });
+
+    this.updateBenchmarkOptions();
   }
 
   async runAnalysis() {
@@ -306,7 +436,7 @@ class PortfolioStudioApp {
     this.state.evaluationMode = this.evaluationModeSelect.value;
     this.state.trainEndDate = this.trainEndDateInput.value;
     this.state.strategy = this.strategySelect.value;
-    this.state.benchmark = this.benchmarkInput.value.trim().toUpperCase() || 'SPY';
+    this.state.benchmark = this.benchmarkSelect.value || (this.state.tickers.includes('SPY') ? 'SPY' : this.state.tickers[0]);
     this.state.rebalance = this.rebalanceSelect.value;
     this.state.costsBps = parseFloat(this.costsInput.value) || 5.0;
     this.state.capital = parseFloat(this.capitalInput.value) || 10000.0;
@@ -412,13 +542,12 @@ class PortfolioStudioApp {
     const pts = this.state.currentResult.timeseries;
     const mode = this.state.chartMode;
     const width = 960;
-    const height = 300;
+    const height = 280;
     const padding = { top: 20, right: 30, bottom: 30, left: 65 };
 
     const plotW = width - padding.left - padding.right;
     const plotH = height - padding.top - padding.bottom;
 
-    // Set chart title according to mode
     if (mode === 'nav') this.chartMainTitle.textContent = 'Trajectoire Historique Simulée (NAV $10,000 base)';
     else if (mode === 'drawdown') this.chartMainTitle.textContent = 'Profil des Pertes sous le Pic Historique (Drawdown Underwater)';
     else if (mode === 'rolling_vol') this.chartMainTitle.textContent = 'Volatilité Roulante 60 Jours Annualisée (%)';
@@ -505,7 +634,7 @@ class PortfolioStudioApp {
       else valStr = stepVal.toFixed(2);
 
       gridSvg += `
-        <line x1="${padding.left}" y1="${gy}" x2="${width - padding.right}" y2="${gy}" stroke="rgba(255,255,255,0.06)" stroke-dasharray="3,3" />
+        <line x1="${padding.left}" y1="${gy}" x2="${width - padding.right}" y2="${gy}" stroke="#E2E8F0" stroke-dasharray="3,3" />
         <text x="${padding.left - 8}" y="${gy + 4}" fill="#64748B" font-size="10" font-family="JetBrains Mono" text-anchor="end">${valStr}</text>
       `;
     }
@@ -525,17 +654,17 @@ class PortfolioStudioApp {
     this.svgChart.innerHTML = `
       <defs>
         <linearGradient id="chartAreaGrad" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.22"/>
-          <stop offset="100%" stop-color="#38BDF8" stop-opacity="0.0"/>
+          <stop offset="0%" stop-color="#2563EB" stop-opacity="0.15"/>
+          <stop offset="100%" stop-color="#2563EB" stop-opacity="0.0"/>
         </linearGradient>
       </defs>
       ${gridSvg}
       ${xLabelsSvg}
       <path d="${areaPathD}" fill="url(#chartAreaGrad)" />
-      ${benchPathD ? `<path d="${benchPathD}" fill="none" stroke="#F59E0B" stroke-width="1.8" stroke-dasharray="4,3" opacity="0.8" />` : ''}
-      <path d="${portPathD}" fill="none" stroke="#38BDF8" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
-      <line id="hover-crosshair" x1="0" y1="${padding.top}" x2="0" y2="${height - padding.bottom}" stroke="rgba(255,255,255,0.3)" stroke-width="1" stroke-dasharray="2,2" class="hidden" />
-      <circle id="hover-dot" r="4.5" fill="#38BDF8" stroke="#FFFFFF" stroke-width="2" class="hidden" />
+      ${benchPathD ? `<path d="${benchPathD}" fill="none" stroke="#D97706" stroke-width="1.8" stroke-dasharray="4,3" opacity="0.9" />` : ''}
+      <path d="${portPathD}" fill="none" stroke="#2563EB" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+      <line id="hover-crosshair" x1="0" y1="${padding.top}" x2="0" y2="${height - padding.bottom}" stroke="#94A3B8" stroke-width="1" stroke-dasharray="2,2" class="hidden" />
+      <circle id="hover-dot" r="4.5" fill="#2563EB" stroke="#FFFFFF" stroke-width="2" class="hidden" />
     `;
 
     this._chartMetrics = { pts, mode, getValues, xScale, yScale, padding, plotW, plotH, width, height };
@@ -581,7 +710,7 @@ class PortfolioStudioApp {
     }
 
     const screenX = (cx / width) * svgWidth;
-    const screenY = (cy / 300) * rect.height;
+    const screenY = (cy / 280) * rect.height;
 
     let pFormatted = '';
     let bFormatted = b !== null ? '' : '--';
@@ -599,9 +728,9 @@ class PortfolioStudioApp {
     }
 
     this.chartTooltip.innerHTML = `
-      <div style="font-weight: 700; color: #94A3B8; margin-bottom: 4px;">${pt.date}</div>
-      <div style="color: #38BDF8;">● Portefeuille: <strong>${pFormatted}</strong></div>
-      ${bFormatted !== '--' ? `<div style="color: #F59E0B;">● Benchmark: <strong>${bFormatted}</strong></div>` : ''}
+      <div style="font-weight: 700; color: #475569; margin-bottom: 4px;">${pt.date}</div>
+      <div style="color: #2563EB;">● Portefeuille: <strong>${pFormatted}</strong></div>
+      ${bFormatted !== '--' ? `<div style="color: #D97706;">● Benchmark (${this.state.benchmark}): <strong>${bFormatted}</strong></div>` : ''}
     `;
     this.chartTooltip.style.left = `${screenX}px`;
     this.chartTooltip.style.top = `${screenY}px`;
@@ -616,13 +745,12 @@ class PortfolioStudioApp {
     const fmtDiffPct = (pVal, bVal) => {
       if (pVal === undefined || bVal === undefined || pVal === null || bVal === null) return '--';
       const d = (pVal - bVal) * 100;
-      const cls = d >= 0 ? 'text-emerald' : 'text-rose';
-      return `<span style="color: ${d >= 0 ? '#10B981' : '#F43F5E'}; font-weight: 600;">${d >= 0 ? '+' : ''}${d.toFixed(2)}%</span>`;
+      return `<span style="color: ${d >= 0 ? '#059669' : '#DC2626'}; font-weight: 600;">${d >= 0 ? '+' : ''}${d.toFixed(2)}%</span>`;
     };
     const fmtDiffDec = (pVal, bVal) => {
       if (pVal === undefined || bVal === undefined || pVal === null || bVal === null) return '--';
       const d = pVal - bVal;
-      return `<span style="color: ${d >= 0 ? '#10B981' : '#F43F5E'}; font-weight: 600;">${d >= 0 ? '+' : ''}${d.toFixed(2)}</span>`;
+      return `<span style="color: ${d >= 0 ? '#059669' : '#DC2626'}; font-weight: 600;">${d >= 0 ? '+' : ''}${d.toFixed(2)}</span>`;
     };
 
     const rows = [
@@ -650,7 +778,7 @@ class PortfolioStudioApp {
       { cat: 'Moments', name: 'Excès d\'Aplatissement (Excess Kurtosis)', p: fmtDec(kpi.excess_kurtosis), b: bKpi ? fmtDec(bKpi.excess_kurtosis) : '--', diff: '--' },
 
       // 4. Benchmark Relative (CAPM)
-      { cat: 'Relatif', name: 'Alpha Annualisé (Jensen α)', p: bComp ? fmtPct(bComp.alpha_annualized) : '--', b: '0.00%', diff: bComp ? `<strong style="color: #38BDF8;">+${(bComp.alpha_annualized * 100).toFixed(2)}%</strong>` : '--' },
+      { cat: 'Relatif', name: 'Alpha Annualisé (Jensen α)', p: bComp ? fmtPct(bComp.alpha_annualized) : '--', b: '0.00%', diff: bComp ? `<strong style="color: #2563EB;">+${(bComp.alpha_annualized * 100).toFixed(2)}%</strong>` : '--' },
       { cat: 'Relatif', name: 'Sensibilité au Marché (Bêta β)', p: bComp ? fmtDec(bComp.beta) : '--', b: '1.00', diff: '--' },
       { cat: 'Relatif', name: 'Coefficient de Détermination R²', p: bComp ? fmtPct(bComp.r_squared) : '--', b: '100.00%', diff: '--' },
       { cat: 'Relatif', name: 'Corrélation Linéaire (ρ)', p: bComp ? fmtDec(bComp.correlation) : '--', b: '1.00', diff: '--' },
@@ -662,9 +790,9 @@ class PortfolioStudioApp {
       const tr = document.createElement('tr');
       tr.innerHTML = `
         <td><span class="category-badge">${r.cat}</span></td>
-        <td style="font-weight: 600; color: #F1F5F9;">${r.name}</td>
-        <td class="text-right" style="color: #38BDF8; font-weight: 600;">${r.p}</td>
-        <td class="text-right" style="color: #94A3B8;">${r.b}</td>
+        <td style="font-weight: 600; color: #0F172A;">${r.name}</td>
+        <td class="text-right" style="color: #2563EB; font-weight: 600;">${r.p}</td>
+        <td class="text-right" style="color: #64748B;">${r.b}</td>
         <td class="text-right">${r.diff}</td>
       `;
       this.comprehensiveTableBody.appendChild(tr);
@@ -705,7 +833,7 @@ class PortfolioStudioApp {
         Z
       `;
 
-      donutSvgContent += `<path d="${d}" fill="${color}" stroke="#0E131F" stroke-width="2" />`;
+      donutSvgContent += `<path d="${d}" fill="${color}" stroke="#FFFFFF" stroke-width="2"><title>${item.name || this.getAssetName(item.ticker)} (${item.ticker}): ${(item.weight * 100).toFixed(1)}%</title></path>`;
       currentAngle = endAngle;
     });
 
@@ -714,11 +842,12 @@ class PortfolioStudioApp {
     this.riskBarsContainer.innerHTML = '';
     breakdown.forEach((item, idx) => {
       const color = ASSET_COLORS[idx % ASSET_COLORS.length];
+      const fullName = item.name || this.getAssetName(item.ticker);
       const div = document.createElement('div');
       div.className = 'risk-bar-item';
       div.innerHTML = `
         <div class="risk-bar-meta">
-          <span style="color: ${color}; font-weight: 600;">${item.ticker}</span>
+          <span style="color: ${color}; font-weight: 600;" title="${fullName}">${item.ticker} <span style="font-weight: 400; color: #64748B;">(${fullName})</span></span>
           <span>Poids: <strong>${(item.weight * 100).toFixed(1)}%</strong> | Risque: <strong>${(item.risk_contribution * 100).toFixed(1)}%</strong></span>
         </div>
         <div class="risk-bar-track">
@@ -733,12 +862,14 @@ class PortfolioStudioApp {
     this.allocationTableBody.innerHTML = '';
     breakdown.forEach((item, idx) => {
       const color = ASSET_COLORS[idx % ASSET_COLORS.length];
+      const fullName = item.name || this.getAssetName(item.ticker);
       const tr = document.createElement('tr');
       tr.innerHTML = `
         <td style="color: ${color}; font-weight: 700;">${item.ticker}</td>
-        <td>${(item.weight * 100).toFixed(2)}%</td>
-        <td>${(item.risk_contribution * 100).toFixed(2)}%</td>
-        <td>${item.marginal_risk.toFixed(4)}</td>
+        <td style="font-weight: 500; color: #334155;">${fullName}</td>
+        <td class="text-right">${(item.weight * 100).toFixed(2)}%</td>
+        <td class="text-right">${(item.risk_contribution * 100).toFixed(2)}%</td>
+        <td class="text-right">${item.marginal_risk.toFixed(4)}</td>
       `;
       this.allocationTableBody.appendChild(tr);
     });
@@ -758,15 +889,15 @@ class PortfolioStudioApp {
       card.innerHTML = `
         <h4>${sc.name}</h4>
         <div class="scenario-dates">${sc.start_date} ➔ ${sc.end_date}</div>
-        <p style="font-size: 11px; color: #94A3B8;">${sc.description}</p>
+        <p style="font-size: 11.5px; color: #475569;">${sc.description}</p>
         <div class="scenario-stats">
           <div class="stat-box">
             <div class="lbl">Rendement</div>
-            <div class="val" style="color: ${isPos ? '#10B981' : '#F43F5E'};">${(sc.portfolio_return * 100).toFixed(2)}%</div>
+            <div class="val" style="color: ${isPos ? '#059669' : '#DC2626'};">${(sc.portfolio_return * 100).toFixed(2)}%</div>
           </div>
           <div class="stat-box">
             <div class="lbl">Max DD</div>
-            <div class="val" style="color: #F43F5E;">${(sc.max_drawdown * 100).toFixed(2)}%</div>
+            <div class="val" style="color: #DC2626;">${(sc.max_drawdown * 100).toFixed(2)}%</div>
           </div>
         </div>
       `;
@@ -817,7 +948,7 @@ class PortfolioStudioApp {
       card.className = 'tailrisk-card';
       card.innerHTML = `
         <div class="lbl">${it.lbl}</div>
-        <div class="val" style="color: #38BDF8;">${it.val}</div>
+        <div class="val" style="color: #2563EB;">${it.val}</div>
         <div class="sub">${it.sub}</div>
       `;
       this.tailriskContainer.appendChild(card);
@@ -837,10 +968,10 @@ class PortfolioStudioApp {
       row.className = `alert-row ${ok ? 'status-ok' : 'status-warning'}`;
       row.innerHTML = `
         <div>
-          <strong style="color: ${ok ? '#10B981' : '#F43F5E'};">${ok ? '✓ CONFORME' : '⚠ ALERTE'} :</strong>
+          <strong style="color: ${ok ? '#059669' : '#DC2626'};">${ok ? 'CONFORME' : 'ALERTE'} :</strong>
           <span style="margin-left: 8px;">${alt.message}</span>
         </div>
-        <div style="font-family: 'JetBrains Mono'; font-size: 11px; color: #94A3B8;">
+        <div style="font-family: 'JetBrains Mono'; font-size: 11px; color: #64748B;">
           Valeur: ${(alt.current_value * 100).toFixed(2)}% | Limite: ${(alt.threshold_value * 100).toFixed(2)}%
         </div>
       `;
@@ -866,7 +997,7 @@ class PortfolioStudioApp {
 
     const years = Object.keys(monthlyData).sort().reverse();
     years.forEach((yr) => {
-      tableHtml += `<tr><td style="font-weight: 700; color: #F8FAFC;">${yr}</td>`;
+      tableHtml += `<tr><td style="font-weight: 700; color: #0F172A;">${yr}</td>`;
       let yearCompound = 1.0;
       let hasAnyMonth = false;
 
@@ -878,7 +1009,7 @@ class PortfolioStudioApp {
           const cls = val >= 0 ? 'heat-pos' : 'heat-neg';
           tableHtml += `<td class="${cls}">${(val * 100).toFixed(1)}%</td>`;
         } else {
-          tableHtml += '<td style="color: #334155;">-</td>';
+          tableHtml += '<td style="color: #94A3B8;">-</td>';
         }
       });
 

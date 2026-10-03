@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="fr" class="dark">
+<html lang="fr">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -16,7 +16,7 @@
 <body>
   <div class="app-layout">
 
-    <!-- 1. TOP NAVBAR (Menu en haut de page) -->
+    <!-- 1. TOP NAVBAR -->
     <header class="top-navbar" aria-label="Navigation principale">
       <div class="nav-left">
         <div class="brand-logo" title="Portfolio Engine Studio">
@@ -74,7 +74,7 @@
       </nav>
 
       <div class="nav-right">
-        <div class="engine-badge" title="Moteur mathématique validé avec 220 tests unitaires et d'intégration">
+        <div class="engine-badge" title="Moteur mathématique validé avec 226 tests unitaires et d'intégration">
           <span class="status-pulse"></span>
           <span>Moteur Validé</span>
         </div>
@@ -93,102 +93,130 @@
     <!-- 2. MAIN WORKSPACE -->
     <div class="workspace-wrapper">
 
-      <!-- VIEW: PORTFOLIO STUDIO (ACTIVE) -->
+      <!-- VIEW: PORTFOLIO STUDIO -->
       <main id="view-studio" class="view-panel active">
 
-        <!-- SIDEBAR CONFIGURATION (GAUCHE) -->
-        <aside class="config-sidebar" aria-label="Paramètres du portefeuille">
-          <div class="sidebar-title-row">
-            <h2>Analyse In-Sample</h2>
-            <span class="engine-version">v0.1.1</span>
-          </div>
-
-          <!-- Presets -->
-          <div class="form-group">
-            <label class="form-label" for="preset-select">Modèle Prédéfini</label>
-            <select id="preset-select" class="form-select">
-              <option value="all_weather">Ray Dalio All-Weather</option>
-              <option value="classic_60_40">Classique 60/40 (SPY / TLT)</option>
-              <option value="permanent_portfolio">Harry Browne Permanent</option>
-              <option value="core_growth_diversified">Global Growth & Multi-Asset</option>
-              <option value="custom">Allocation Personnalisée...</option>
-            </select>
-          </div>
-
-          <!-- Tickers Tag Input -->
-          <div class="form-group">
-            <label class="form-label">Univers d'Actifs (Tickers)</label>
-            <div class="tags-container" id="tickers-container"></div>
-            <div class="add-ticker-box">
-              <input type="text" id="add-ticker-input" placeholder="Ajouter (ex: AAPL, BTC-USD)" maxlength="12" />
-              <button type="button" id="btn-add-ticker" class="btn-sm" title="Ajouter l'actif">+</button>
+        <!-- TOP CONFIGURATION SECTION -->
+        <section class="top-config-panel" aria-label="Paramètres de configuration du portefeuille">
+          <div class="config-header-row">
+            <div class="config-title-group">
+              <h2>Paramètres de Portefeuille & Simulation</h2>
+              <span class="engine-version">Studio In-Sample v0.1.1</span>
             </div>
-            <div class="ticker-presets-chips">
-              <button type="button" class="chip-btn" data-add="SPY">SPY</button>
-              <button type="button" class="chip-btn" data-add="TLT">TLT</button>
-              <button type="button" class="chip-btn" data-add="GLD">GLD</button>
-              <button type="button" class="chip-btn" data-add="QQQ">QQQ</button>
-              <button type="button" class="chip-btn" data-add="IEF">IEF</button>
-              <button type="button" class="chip-btn" data-add="DBC">DBC</button>
+            <div class="config-header-actions">
+              <button type="button" id="btn-toggle-advanced" class="btn-ghost-sm">Options avancées</button>
             </div>
           </div>
 
-          <!-- Strategy Optimization Method -->
-          <div class="form-group">
-            <label class="form-label" for="strategy-select">Algorithme d'Optimisation</label>
-            <select id="strategy-select" class="form-select">
-              <option value="equal_risk_contribution" selected>Equal Risk Contribution (Risk Parity)</option>
-              <option value="hierarchical_risk_parity">Hierarchical Risk Parity (HRP)</option>
-              <option value="maximum_sharpe">Maximum Sharpe Ratio</option>
-              <option value="minimum_variance">Minimum Variance</option>
-              <option value="minimum_cvar">Minimum CVaR (95%)</option>
-              <option value="maximum_diversification">Maximum Diversification</option>
-              <option value="mean_variance">Mean-Variance (Markowitz)</option>
-              <option value="equal_weight">Equal Weight (1/N)</option>
-            </select>
-          </div>
+          <div class="config-grid-layout">
+            <!-- Row 1: Strategy, Preset, Timeline & Mode -->
+            <div class="config-primary-row">
+              <!-- Preset Model -->
+              <div class="form-group flex-1">
+                <label class="form-label" for="preset-select">Modèle Prédéfini</label>
+                <select id="preset-select" class="form-select">
+                  <option value="all_weather">Ray Dalio All-Weather</option>
+                  <option value="classic_60_40">Classique 60/40 (SPY / TLT)</option>
+                  <option value="permanent_portfolio">Harry Browne Permanent</option>
+                  <option value="core_growth_diversified">Global Growth & Multi-Asset</option>
+                  <option value="custom">Allocation Personnalisée...</option>
+                </select>
+              </div>
 
-          <!-- Date Range -->
-          <div class="form-group">
-            <div class="label-row">
-              <label class="form-label">Période d'Estimation & d'Évaluation</label>
-              <div class="quick-ranges">
-                <button type="button" class="range-btn" data-years="3">3A</button>
-                <button type="button" class="range-btn active" data-years="5">5A</button>
-                <button type="button" class="range-btn" data-years="10">10A</button>
-                <button type="button" class="range-btn" data-years="20">Max</button>
+              <!-- Strategy Optimization -->
+              <div class="form-group flex-1">
+                <label class="form-label" for="strategy-select">Algorithme d'Optimisation</label>
+                <select id="strategy-select" class="form-select">
+                  <option value="equal_risk_contribution" selected>Equal Risk Contribution (Risk Parity)</option>
+                  <option value="hierarchical_risk_parity">Hierarchical Risk Parity (HRP)</option>
+                  <option value="maximum_sharpe">Maximum Sharpe Ratio</option>
+                  <option value="minimum_variance">Minimum Variance</option>
+                  <option value="minimum_cvar">Minimum CVaR (95%)</option>
+                  <option value="maximum_diversification">Maximum Diversification</option>
+                  <option value="mean_variance">Mean-Variance (Markowitz)</option>
+                  <option value="equal_weight">Equal Weight (1/N)</option>
+                </select>
+              </div>
+
+              <!-- Evaluation Mode -->
+              <div class="form-group flex-1">
+                <label class="form-label" for="evaluation-mode-select">Mode d'Évaluation</label>
+                <select id="evaluation-mode-select" class="form-select">
+                  <option value="in_sample" selected>Exploration In-Sample</option>
+                  <option value="out_of_sample">Évaluation Hors Échantillon (OOS)</option>
+                </select>
+              </div>
+
+              <!-- Date Range & Quick Presets -->
+              <div class="form-group flex-dates">
+                <div class="label-row">
+                  <label class="form-label">Période d'Analyse</label>
+                  <div class="quick-ranges">
+                    <button type="button" class="range-btn" data-years="3">3A</button>
+                    <button type="button" class="range-btn active" data-years="5">5A</button>
+                    <button type="button" class="range-btn" data-years="10">10A</button>
+                    <button type="button" class="range-btn" data-years="20">Max</button>
+                  </div>
+                </div>
+                <div class="date-inline-inputs">
+                  <input type="date" id="start-date" class="form-input" value="2018-01-01" />
+                  <span class="date-separator">➔</span>
+                  <input type="date" id="end-date" class="form-input" value="2025-01-01" />
+                </div>
               </div>
             </div>
-            <div class="date-grid">
-              <div>
-                <span class="sub-label">Début</span>
-                <input type="date" id="start-date" class="form-input" value="2018-01-01" />
-              </div>
-              <div>
-                <span class="sub-label">Fin</span>
-                <input type="date" id="end-date" class="form-input" value="2025-01-01" />
-              </div>
-            </div>
-          </div>
 
-          <div class="form-group">
-            <label class="form-label" for="evaluation-mode-select">Mode d'Évaluation</label>
-            <select id="evaluation-mode-select" class="form-select">
-              <option value="in_sample" selected>Exploration In-Sample</option>
-              <option value="out_of_sample">Évaluation Hors Échantillon (OOS)</option>
-            </select>
-            <div id="train-end-date-group" class="form-group hidden">
-              <label class="sub-label" for="train-end-date">Fin de l'échantillon d'estimation</label>
+            <!-- Conditional Train Date Row for OOS -->
+            <div id="train-end-date-group" class="train-date-row hidden">
+              <label class="form-label" for="train-end-date">Fin de l'échantillon d'estimation (In-Sample / OOS split) :</label>
               <input type="date" id="train-end-date" class="form-input" value="2022-12-30" />
             </div>
-          </div>
 
-          <!-- Advanced Settings & Costs -->
-          <details class="settings-accordion" open>
-            <summary>Hypothèses de Simulation</summary>
-            <div class="accordion-body">
-              <div class="form-row">
-                <div>
+            <!-- Row 2: Asset Universe Selection with Full Names -->
+            <div class="config-assets-row">
+              <div class="assets-picker-bar">
+                <div class="picker-column">
+                  <label class="form-label" for="catalog-asset-select">Actifs disponibles en base</label>
+                  <div class="picker-input-group">
+                    <select id="catalog-asset-select" class="form-select">
+                      <option value="" disabled selected>-- Sélectionner un actif pour l'ajouter --</option>
+                    </select>
+                    <button type="button" id="btn-add-catalog-asset" class="btn-secondary btn-compact">Ajouter</button>
+                  </div>
+                </div>
+
+                <div class="custom-ticker-column">
+                  <label class="form-label" for="add-ticker-input">Ajout manuel par symbole (Ticker)</label>
+                  <div class="picker-input-group">
+                    <input type="text" id="add-ticker-input" class="form-input" placeholder="Ex: MSFT, NVDA, AGG..." maxlength="12" />
+                    <button type="button" id="btn-add-ticker" class="btn-secondary btn-compact">Ajouter</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Selected Assets Chips List with Full Names -->
+              <div class="selected-assets-wrapper">
+                <div class="selected-assets-header">
+                  <span class="form-label">Actifs sélectionnés dans le portefeuille (<span id="selected-assets-count">0</span>)</span>
+                  <span class="sub-hint">Cliquez sur la croix d'un actif pour le retirer</span>
+                </div>
+                <div class="tags-container" id="tickers-container">
+                  <!-- Dynamically populated with full asset name + ticker tag -->
+                </div>
+              </div>
+            </div>
+
+            <!-- Row 3: Simulation Settings, Dynamic Benchmark Select & Run Button -->
+            <div class="config-footer-row">
+              <div class="simulation-params">
+                <div class="param-item">
+                  <label class="form-label" for="benchmark-select">Benchmark (choisi parmi vos actifs)</label>
+                  <select id="benchmark-select" class="form-select">
+                    <!-- Dynamically populated with selected assets -->
+                  </select>
+                </div>
+
+                <div class="param-item">
                   <label class="form-label" for="rebalance-select">Rebalancement simulé</label>
                   <select id="rebalance-select" class="form-select">
                     <option value="monthly" selected>Mensuel</option>
@@ -197,39 +225,35 @@
                     <option value="none">Buy & Hold</option>
                   </select>
                 </div>
-                <div>
-                  <label class="form-label" for="benchmark-input">Benchmark</label>
-                  <input type="text" id="benchmark-input" class="form-input" value="SPY" />
-                </div>
-              </div>
-              <div class="form-row">
-                <div>
+
+                <div class="param-item">
                   <label class="form-label" for="costs-input">Coût simulé (bps)</label>
                   <input type="number" id="costs-input" class="form-input" value="5" min="0" max="100" />
                 </div>
-                <div>
+
+                <div class="param-item">
                   <label class="form-label" for="capital-input">Capital Initial ($)</label>
                   <input type="number" id="capital-input" class="form-input" value="10000" min="100" step="1000" />
                 </div>
               </div>
+
+              <div class="action-submit">
+                <button type="button" id="btn-run-analysis" class="btn-primary btn-run">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+                    <polygon points="5 3 19 12 5 21 5 3"></polygon>
+                  </svg>
+                  <span>Optimiser & Analyser</span>
+                </button>
+              </div>
             </div>
-          </details>
 
-          <!-- Submit Button -->
-          <div class="action-box">
-            <button type="button" id="btn-run-analysis" class="btn-primary">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
-                <polygon points="5 3 19 12 5 21 5 3"></polygon>
-              </svg>
-              <span>Optimiser & Analyser</span>
-            </button>
           </div>
-        </aside>
+        </section>
 
-        <!-- DASHBOARD DISPLAY AREA (DROITE) -->
+        <!-- DASHBOARD DISPLAY AREA -->
         <section class="dashboard-content" aria-label="Résultats d'analyse">
 
-          <!-- Top Bar -->
+          <!-- Header Summary -->
           <header class="studio-header">
             <div class="header-left">
               <h1 id="portfolio-title">Ray Dalio All-Weather</h1>
@@ -265,12 +289,17 @@
             <p id="loading-message">Calcul matriciel, optimisation des poids et audit de risque en cours...</p>
           </div>
 
-          <!-- 1. KPI SUMMARY SCORECARDS (6 Cards) -->
+          <!-- 1. KPI SUMMARY SCORECARDS (6 Cards - No Emojis, Clean Professional SVG Icons) -->
           <div class="kpi-grid">
             <div class="kpi-card" id="kpi-cagr-card">
               <div class="kpi-header">
                 <span class="kpi-title">CAGR (Rendement Annuel)</span>
-                <span class="kpi-icon positive">📈</span>
+                <span class="kpi-icon positive">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="23 6 13.5 15.5 8.5 10.5 1 18"></polyline>
+                    <polyline points="17 6 23 6 23 12"></polyline>
+                  </svg>
+                </span>
               </div>
               <div class="kpi-value" id="kpi-cagr">--%</div>
               <div class="kpi-sub" id="kpi-total-ret">Cumulé: --%</div>
@@ -279,7 +308,11 @@
             <div class="kpi-card" id="kpi-sharpe-card">
               <div class="kpi-header">
                 <span class="kpi-title">Sharpe Ratio (Rf=0)</span>
-                <span class="kpi-icon">⚡</span>
+                <span class="kpi-icon">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+                  </svg>
+                </span>
               </div>
               <div class="kpi-value highlight" id="kpi-sharpe">--</div>
               <div class="kpi-sub" id="kpi-sortino">Sortino: --</div>
@@ -288,7 +321,12 @@
             <div class="kpi-card" id="kpi-mdd-card">
               <div class="kpi-header">
                 <span class="kpi-title">Max Drawdown</span>
-                <span class="kpi-icon negative">📉</span>
+                <span class="kpi-icon negative">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="23 18 13.5 8.5 8.5 13.5 1 6"></polyline>
+                    <polyline points="17 18 23 18 23 12"></polyline>
+                  </svg>
+                </span>
               </div>
               <div class="kpi-value negative" id="kpi-mdd">--%</div>
               <div class="kpi-sub" id="kpi-calmar">Calmar: --</div>
@@ -297,7 +335,11 @@
             <div class="kpi-card" id="kpi-vol-card">
               <div class="kpi-header">
                 <span class="kpi-title">Volatilité Annualisée</span>
-                <span class="kpi-icon">🌊</span>
+                <span class="kpi-icon">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M22 12h-4l-3 9L9 3l-3 9H2"></path>
+                  </svg>
+                </span>
               </div>
               <div class="kpi-value" id="kpi-vol">--%</div>
               <div class="kpi-sub" id="kpi-vol-bench">vs Bench: --%</div>
@@ -306,7 +348,13 @@
             <div class="kpi-card" id="kpi-winrate-card">
               <div class="kpi-header">
                 <span class="kpi-title">Win Rate / Extrêmes</span>
-                <span class="kpi-icon">🎯</span>
+                <span class="kpi-icon">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="10"></circle>
+                    <circle cx="12" cy="12" r="6"></circle>
+                    <circle cx="12" cy="12" r="2"></circle>
+                  </svg>
+                </span>
               </div>
               <div class="kpi-value text-emerald" id="kpi-winrate">--%</div>
               <div class="kpi-sub" id="kpi-extremes">Best: --% | Worst: --%</div>
@@ -315,7 +363,11 @@
             <div class="kpi-card" id="kpi-risk-card">
               <div class="kpi-header">
                 <span class="kpi-title">Tail Risk (VaR / CVaR 95%)</span>
-                <span class="kpi-icon">🛡️</span>
+                <span class="kpi-icon">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                  </svg>
+                </span>
               </div>
               <div class="kpi-value text-amber" id="kpi-var">--%</div>
               <div class="kpi-sub" id="kpi-cvar">CVaR 95%: --%</div>
@@ -405,9 +457,10 @@
                   <thead>
                     <tr>
                       <th>Actif</th>
-                      <th>Poids (%)</th>
-                      <th>Part de Risque</th>
-                      <th>Risque Marginal</th>
+                      <th>Nom de l'Instrument</th>
+                      <th class="text-right">Poids (%)</th>
+                      <th class="text-right">Part de Risque</th>
+                      <th class="text-right">Risque Marginal</th>
                     </tr>
                   </thead>
                   <tbody id="allocation-table-body"></tbody>
@@ -420,11 +473,11 @@
           <!-- 5. DEEP-DIVE TABBED DRAWER -->
           <div class="drawer-card">
             <div class="drawer-tabs">
-              <button type="button" class="drawer-tab active" data-tab="stress">⚡ Stress Tests Historiques</button>
-              <button type="button" class="drawer-tab" data-tab="factors">📐 Décomposition Factorielle (CAPM)</button>
-              <button type="button" class="drawer-tab" data-tab="tailrisk">🛡️ Risque Extrême (VaR / CVaR 99% & Moments)</button>
-              <button type="button" class="drawer-tab" data-tab="monitoring">🚨 Contrôles de Risque Simulés</button>
-              <button type="button" class="drawer-tab" data-tab="monthly">📅 Matrice des Rendements Mensuels</button>
+              <button type="button" class="drawer-tab active" data-tab="stress">Stress Tests Historiques</button>
+              <button type="button" class="drawer-tab" data-tab="factors">Décomposition Factorielle (CAPM)</button>
+              <button type="button" class="drawer-tab" data-tab="tailrisk">Risque Extrême (VaR / CVaR & Moments)</button>
+              <button type="button" class="drawer-tab" data-tab="monitoring">Contrôles de Risque Simulés</button>
+              <button type="button" class="drawer-tab" data-tab="monthly">Matrice des Rendements Mensuels</button>
             </div>
 
             <div class="drawer-body">
@@ -460,10 +513,16 @@
         </section>
       </main>
 
-      <!-- VIEW: FUTURE PAGES (EXTENSIBILITÉ) -->
+      <!-- VIEW: FUTURE PAGES -->
       <section id="view-macro" class="view-panel future-page-panel">
         <div class="future-page-card">
-          <div class="future-icon">🌐</div>
+          <div class="future-icon">
+            <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <circle cx="12" cy="12" r="10"></circle>
+              <line x1="2" y1="12" x2="22" y2="12"></line>
+              <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
+            </svg>
+          </div>
           <h2>Module Macroéconomique & Cycles</h2>
           <p>Supervision des régimes macro (Inflation FRED, Taux FED, Courbe des taux 10Y-2Y, Volatilité VIX) et signaux d'anticipation économique.</p>
           <span class="badge-status">Prévu dans la prochaine évolution</span>
@@ -472,7 +531,11 @@
 
       <section id="view-live" class="view-panel future-page-panel">
         <div class="future-page-card">
-          <div class="future-icon">⚡</div>
+          <div class="future-icon">
+            <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+            </svg>
+          </div>
           <h2>Stratégies Live & Exécution Automatisée</h2>
           <p>Génération d'ordres automatisée, surveillance des dérives en temps réel et connecteurs courtiers.</p>
           <span class="badge-status">Prévu dans la prochaine évolution</span>
@@ -481,7 +544,13 @@
 
       <section id="view-assets" class="view-panel future-page-panel">
         <div class="future-page-card">
-          <div class="future-icon">📁</div>
+          <div class="future-icon">
+            <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
+              <polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline>
+              <line x1="12" y1="22.08" x2="12" y2="12"></line>
+            </svg>
+          </div>
           <h2>Hub d'Actifs & Données d'Ingestion</h2>
           <p>Gestionnaire d'univers personnalisés, import CSV/Parquet, synchronisation Stooq / Yahoo / FRED.</p>
           <span class="badge-status">Prévu dans la prochaine évolution</span>
@@ -497,7 +566,14 @@
       <div class="modal-header">
         <h3>Rapport Quantitatif — Tearsheet Complet</h3>
         <div class="modal-actions">
-          <button type="button" id="btn-print-tearsheet" class="btn-sm">🖨️ Imprimer / PDF</button>
+          <button type="button" id="btn-print-tearsheet" class="btn-sm">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polyline points="6 9 6 2 18 2 18 9"></polyline>
+              <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
+              <rect x="6" y="14" width="12" height="8"></rect>
+            </svg>
+            <span>Imprimer / PDF</span>
+          </button>
           <button type="button" id="btn-close-modal" class="btn-icon">✕</button>
         </div>
       </div>
