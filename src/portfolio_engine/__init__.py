@@ -44,6 +44,7 @@ from portfolio_engine.data import (
     StooqProvider,
     YahooProvider,
     compute_total_return_series,
+    get_default_datastore,
     load_yahoo_adjusted_close,
     load_yahoo_close,
 )
@@ -104,6 +105,7 @@ from portfolio_engine.risk import (
     risk_contributions,
     sample_covariance,
 )
+from portfolio_engine.strategies import OptimizationStrategy, PortfolioStrategy
 from portfolio_engine.validation import (
     HISTORICAL_SCENARIOS,
     BenchmarkComparison,
@@ -179,6 +181,7 @@ __all__ = [
     "fit_factor_model",
     "FredProvider",
     "generate_tearsheet",
+    "get_default_datastore",
     "hierarchical_risk_parity",
     "historical_cvar",
     "HISTORICAL_SCENARIOS",
@@ -205,12 +208,14 @@ __all__ = [
     "monte_carlo_multivariate_returns",
     "monte_carlo_portfolio_trajectories",
     "multi_period_brinson_attribution",
+    "OptimizationStrategy",
     "Order",
     "orders_for_target",
     "parameter_sensitivity",
     "PerformanceSummary",
     "Portfolio",
     "portfolio_nav_series",
+    "PortfolioStrategy",
     "PortfolioTearsheet",
     "portfolio_volatility",
     "Position",

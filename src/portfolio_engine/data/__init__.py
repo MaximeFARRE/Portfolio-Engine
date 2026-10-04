@@ -10,7 +10,7 @@ from portfolio_engine.data.providers import (
     StooqProvider,
     YahooProvider,
 )
-from portfolio_engine.data.store import DataStore
+from portfolio_engine.data.store import DataStore, get_default_datastore
 from portfolio_engine.data.total_return import compute_total_return_series
 from portfolio_engine.data.types import (
     AssetClass,
@@ -28,6 +28,7 @@ __all__ = [
     "CorporateActionType",
     "DataStore",
     "FredProvider",
+    "get_default_datastore",
     "InstrumentRecord",
     "load_yahoo_adjusted_close",
     "load_yahoo_close",

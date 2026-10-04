@@ -152,3 +152,73 @@ def test_data_store_export_to_parquet(tmp_path: Path) -> None:
 
     assert (parquet_dir / "market_bars.parquet").exists()
     assert (parquet_dir / "instruments.parquet").exists()
+
+
+def test_data_store_ensure_market_data_and_get_aligned_prices() -> None:
+    from portfolio_engine.data.providers import BaseDataProvider
+
+    class DummyProvider(BaseDataProvider):
+        @property
+        def name(self) -> str:
+            return "dummy"
+
+        def fetch_bars(self, symbol: str, start: date, end: date) -> list[MarketBar]:
+            t1 = datetime(2024, 1, 2, 16, 0, tzinfo=UTC)
+            t2 = datetime(2024, 1, 3, 16, 0, tzinfo=UTC)
+            t3 = datetime(2024, 1, 4, 16, 0, tzinfo=UTC)
+            base_p = 100.0 if symbol == "SPY" else 50.0
+            return [
+                MarketBar(
+                    symbol, t1, base_p, base_p + 1, base_p - 1, base_p, 1000.0, "dummy"
+                ),
+                MarketBar(
+                    symbol,
+                    t2,
+                    base_p + 1,
+                    base_p + 2,
+                    base_p,
+                    base_p + 1,
+                    1000.0,
+                    "dummy",
+                ),
+                MarketBar(
+                    symbol,
+                    t3,
+                    base_p + 2,
+                    base_p + 3,
+                    base_p + 1,
+                    base_p + 2,
+                    1000.0,
+                    "dummy",
+                ),
+            ]
+
+        def fetch_corporate_actions(
+            self, symbol: str, start: date, end: date
+        ) -> list[CorporateAction]:
+            if symbol == "SPY":
+                t2 = datetime(2024, 1, 3, 16, 0, tzinfo=UTC)
+                return [CorporateAction("SPY", t2, "dividend", 1.0, "dummy")]
+            return []
+
+    store = DataStore()
+    prov = DummyProvider()
+    market_df, tr_df = store.get_aligned_prices(
+        ["SPY", "TLT"], "2024-01-02", "2024-01-05", provider=prov
+    )
+    assert isinstance(market_df, pd.DataFrame)
+    assert isinstance(tr_df, pd.DataFrame)
+    assert list(market_df.columns) == ["SPY", "TLT"]
+    assert list(tr_df.columns) == ["SPY", "TLT"]
+    assert len(market_df) == 3
+    # Check that dividend raised SPY total return higher than price return
+    assert tr_df["SPY"].iloc[-1] > market_df["SPY"].iloc[-1]
+
+
+def test_get_default_datastore_singleton(tmp_path: Path) -> None:
+    from portfolio_engine.data.store import get_default_datastore
+
+    db_file = tmp_path / "app_test.duckdb"
+    store1 = get_default_datastore(db_file)
+    store2 = get_default_datastore()
+    assert store1 is store2

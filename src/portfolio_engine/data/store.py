@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from datetime import date, datetime
 from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 import duckdb
 import pandas as pd
@@ -16,6 +16,9 @@ from portfolio_engine.data.types import (
     MacroPoint,
     MarketBar,
 )
+
+if TYPE_CHECKING:
+    from portfolio_engine.data.providers import BaseDataProvider
 
 
 class DataStore:
@@ -336,6 +339,116 @@ class DataStore:
             )
         return res_df
 
+    def ensure_market_data(
+        self,
+        symbols: str | Sequence[str],
+        start: str | date | datetime,
+        end: str | date | datetime,
+        *,
+        provider: BaseDataProvider | None = None,
+    ) -> None:
+        """Ensure market bars and corporate actions are present in the database.
+
+        If cached observations are missing or insufficient, queries the data provider
+        and inserts the resulting market bars and corporate actions into DuckDB.
+        """
+        from portfolio_engine.data.providers import YahooProvider
+
+        symbol_list: list[str] = (
+            [symbols] if isinstance(symbols, str) else [str(s) for s in symbols]
+        )
+        if not symbol_list:
+            return
+
+        start_date = pd.Timestamp(start).date()
+        end_date = pd.Timestamp(end).date()
+        start_ts = pd.to_datetime(start, utc=True)
+        end_ts = pd.to_datetime(end, utc=True)
+
+        active_provider: BaseDataProvider | None = None
+
+        for sym in symbol_list:
+            clean_sym = sym.strip().upper()
+            row = self._conn.execute(
+                """
+                SELECT COUNT(*)
+                FROM market_bars
+                WHERE symbol = ? AND timestamp >= ? AND timestamp < ?
+                """,
+                [clean_sym, start_ts, end_ts],
+            ).fetchone()
+            count = row[0] if row else 0
+            if count < 2:
+                if active_provider is None:
+                    active_provider = provider or YahooProvider()
+                bars = active_provider.fetch_bars(clean_sym, start_date, end_date)
+                if bars:
+                    self.insert_market_bars(bars)
+                actions = active_provider.fetch_corporate_actions(
+                    clean_sym, start_date, end_date
+                )
+                if actions:
+                    self.insert_corporate_actions(actions)
+
+    def get_aligned_prices(
+        self,
+        symbols: str | Sequence[str],
+        start: str | date | datetime,
+        end: str | date | datetime,
+        *,
+        ensure_cached: bool = True,
+        provider: BaseDataProvider | None = None,
+    ) -> tuple[pd.DataFrame, pd.DataFrame]:
+        """Fetch synchronized market closing prices and total-return series.
+
+        Returns:
+            Tuple of (market_prices, total_return_prices) with identical indices.
+        """
+        from portfolio_engine.data.total_return import compute_total_return_series
+
+        symbol_list: list[str] = (
+            [symbols] if isinstance(symbols, str) else [str(s) for s in symbols]
+        )
+        if not symbol_list:
+            return pd.DataFrame(), pd.DataFrame()
+
+        clean_symbols = [s.strip().upper() for s in symbol_list]
+
+        if ensure_cached:
+            self.ensure_market_data(clean_symbols, start, end, provider=provider)
+
+        raw_prices = self.get_prices(clean_symbols, start=start, end=end, field="close")
+        if isinstance(raw_prices, pd.Series):
+            raw_prices = raw_prices.to_frame()
+        if raw_prices.empty or len(raw_prices) < 2:
+            raise ValueError(
+                f"Insufficient market price data for symbols: {clean_symbols}"
+            )
+
+        tr_dict: dict[str, pd.Series[float]] = {}
+        for sym in clean_symbols:
+            if sym not in raw_prices.columns:
+                raise ValueError(f"Missing price series for symbol: {sym}")
+            s_raw = cast("pd.Series[float]", raw_prices[sym].dropna())
+            if len(s_raw) < 2:
+                raise ValueError(f"Insufficient price points for symbol: {sym}")
+            actions = self.get_corporate_actions(sym, start=start, end=end)
+            tr = compute_total_return_series(
+                s_raw, actions, initial_value=float(s_raw.iloc[0])
+            )
+            tr_dict[sym] = tr
+
+        tr_df = pd.DataFrame(tr_dict)
+        common_idx = raw_prices.index.intersection(tr_df.index)
+        aligned_market = raw_prices.loc[common_idx, clean_symbols].dropna()
+        aligned_tr = tr_df.loc[common_idx, clean_symbols].dropna()
+        final_idx = aligned_market.index.intersection(aligned_tr.index)
+        if len(final_idx) < 2:
+            raise ValueError(
+                "Insufficient common observations across assets after alignment."
+            )
+        return aligned_market.loc[final_idx], aligned_tr.loc[final_idx]
+
     def export_to_parquet(self, directory: str | Path) -> None:
         """Export all database tables to parquet files in the given directory."""
         dir_path = Path(directory)
@@ -354,3 +467,21 @@ class DataStore:
     def close(self) -> None:
         """Close connection."""
         self._conn.close()
+
+
+_DEFAULT_DATASTORE: DataStore | None = None
+
+
+def get_default_datastore(db_path: str | Path | None = None) -> DataStore:
+    """Return the shared DataStore instance for the application."""
+    global _DEFAULT_DATASTORE
+    if _DEFAULT_DATASTORE is None or db_path is not None:
+        import os
+
+        target_path = (
+            db_path
+            or os.environ.get("PORTFOLIO_ENGINE_DB")
+            or (Path("data") / "portfolio_engine.duckdb")
+        )
+        _DEFAULT_DATASTORE = DataStore(target_path)
+    return _DEFAULT_DATASTORE
