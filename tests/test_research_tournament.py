@@ -201,20 +201,25 @@ def test_tournament_keeps_running_when_one_candidate_is_infeasible() -> None:
     store = DataStore(":memory:")
     registry = ExperimentRegistry(store)
     dates = pd.date_range("2020-01-01", periods=80, freq="B")
+    rng = np.random.default_rng(7)
+    returns = np.column_stack(
+        [
+            rng.normal(0.0002, 0.001, len(dates)),
+            rng.normal(0.0002, 0.020, len(dates)),
+            rng.normal(0.0002, 0.030, len(dates)),
+        ]
+    )
     prices = pd.DataFrame(
-        {
-            "SPY": np.linspace(100.0, 110.0, len(dates)),
-            "TLT": np.linspace(100.0, 104.0, len(dates)),
-            "GLD": np.linspace(100.0, 107.0, len(dates)),
-        },
+        100.0 * np.cumprod(1.0 + returns, axis=0),
         index=dates,
+        columns=["SPY", "TLT", "GLD"],
     )
     candidates = [
         OptimizationStrategy(name="Equal Weight", method="equal_weight"),
         OptimizationStrategy(
             name="Infeasible ERC",
             method="equal_risk_contribution",
-            lower_bounds=0.40,
+            lower_bounds=0.20,
             upper_bounds=0.60,
         ),
     ]
