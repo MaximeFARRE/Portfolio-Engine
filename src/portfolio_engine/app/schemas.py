@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from math import isclose, isfinite
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -385,3 +385,68 @@ class TearsheetRequest(BaseModel):
 
     run_id: str
     format: Literal["html", "json", "markdown"] = "html"
+
+
+class CandidateDto(BaseModel):
+    """Evaluation record of a single portfolio candidate."""
+
+    candidate_id: str
+    name: str
+    method: str
+    parameters: dict[str, Any] = Field(default_factory=dict)
+    train_metrics: dict[str, float] = Field(default_factory=dict)
+    val_metrics: dict[str, float] | None = None
+    oos_metrics: dict[str, float] | None = None
+    holdout_metrics: dict[str, float] | None = None
+    is_pareto: bool = False
+    pareto_rank: int = 1
+    status: str = "QUALIFIED"
+
+
+class TournamentRequest(BaseModel):
+    """Request payload to run a research tournament across candidate strategies."""
+
+    universe: list[str] = Field(..., min_length=2)
+    benchmark: str | None = "SPY"
+    train_start: str = "2015-01-01"
+    train_end: str = "2019-12-31"
+    val_start: str | None = "2020-01-01"
+    val_end: str | None = "2021-12-31"
+    oos_start: str | None = "2022-01-01"
+    oos_end: str | None = "2023-12-31"
+    holdout_start: str | None = "2024-01-01"
+    holdout_end: str | None = "2024-12-31"
+    initial_cash: float = 100_000.0
+    rebalance_frequency: Literal["monthly", "quarterly", "annual"] = "monthly"
+    transaction_cost_bps: float = 5.0
+    slippage_bps: float = 5.0
+    risk_free_rate: float = 0.02
+    min_weight: float = 0.0
+    max_weight: float = 1.0
+    baseline_weights: dict[str, float] | None = None
+
+
+class TournamentResponse(BaseModel):
+    """Results of a research tournament with Pareto frontier and candidate rankings."""
+
+    experiment_id: str
+    name: str
+    created_at: str
+    universe: list[str]
+    benchmark: str | None
+    train_start: str
+    train_end: str
+    val_start: str | None = None
+    val_end: str | None = None
+    oos_start: str | None = None
+    oos_end: str | None = None
+    holdout_start: str | None = None
+    holdout_end: str | None = None
+    holdout_revealed: bool = False
+    candidates: list[CandidateDto] = Field(default_factory=list)
+
+
+class RevealHoldoutRequest(BaseModel):
+    """Request to reveal quarantined holdout window performance."""
+
+    experiment_id: str

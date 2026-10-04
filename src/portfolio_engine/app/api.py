@@ -19,7 +19,10 @@ from portfolio_engine.app.schemas import (
     OptimizationRequest,
     OptimizationResponse,
     PresetPortfolio,
+    RevealHoldoutRequest,
     TearsheetRequest,
+    TournamentRequest,
+    TournamentResponse,
     ValidationSimulationRequest,
     ValidationSimulationResponse,
 )
@@ -30,8 +33,12 @@ from portfolio_engine.app.services import (
     compute_optimization_lab,
     compute_validation_simulation,
     generate_app_tearsheet,
+    get_experiment_service,
+    list_experiments_service,
     optimize_portfolio,
+    reveal_holdout_service,
     run_studio_analysis,
+    run_tournament_service,
 )
 
 app = FastAPI(
@@ -135,6 +142,46 @@ def api_tearsheet(request: TearsheetRequest) -> Response:
         if request.format == "html":
             return HTMLResponse(content=result["content"], media_type="text/html")
         return Response(content=result["content"], media_type=result["media_type"])
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/research/tournament", response_model=TournamentResponse)
+def api_run_tournament(request: TournamentRequest) -> TournamentResponse:
+    """Run candidate tournament across Train, Val, and Walk-Forward OOS windows."""
+    try:
+        return run_tournament_service(request)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/research/experiments", response_model=list[TournamentResponse])
+def api_list_experiments() -> list[TournamentResponse]:
+    """List recent research experiments from DuckDB registry."""
+    try:
+        return list_experiments_service()
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/research/experiments/{experiment_id}", response_model=TournamentResponse)
+def api_get_experiment(experiment_id: str) -> TournamentResponse:
+    """Retrieve full details and candidates of an experiment."""
+    try:
+        return get_experiment_service(experiment_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/research/reveal-holdout", response_model=TournamentResponse)
+def api_reveal_holdout(request: RevealHoldoutRequest) -> TournamentResponse:
+    """Explicitly reveal and evaluate quarantined holdout performance."""
+    try:
+        return reveal_holdout_service(request)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

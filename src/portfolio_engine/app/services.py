@@ -56,6 +56,7 @@ from portfolio_engine.app.schemas import (
     BacktestResponse,
     BenchmarkComparisonResult,
     BootstrapMetricStats,
+    CandidateDto,
     CostSensitivityPoint,
     DrawdownEpisode,
     FactorRiskResult,
@@ -72,14 +73,24 @@ from portfolio_engine.app.schemas import (
     OptimizationRequest,
     OptimizationResponse,
     PresetPortfolio,
+    RevealHoldoutRequest,
     StressScenarioResult,
     TearsheetRequest,
     TimeseriesPoint,
+    TournamentRequest,
+    TournamentResponse,
     ValidationSimulationRequest,
     ValidationSimulationResponse,
 )
 from portfolio_engine.data import FredProvider, MacroPoint
 from portfolio_engine.reporting.monitoring import RiskLimits
+from portfolio_engine.research import (
+    CandidateRecord,
+    ExperimentRecord,
+    ExperimentRegistry,
+    ResearchTournament,
+    TournamentConfig,
+)
 from portfolio_engine.validation.simulation import (
     monte_carlo_portfolio_trajectories,
 )
@@ -1564,3 +1575,132 @@ def compute_macro_regimes() -> MacroRegimeAnalysis:
         vix_index=vix_val,
         indicators=indicators,
     )
+
+
+def _candidate_record_to_dto(c: CandidateRecord) -> CandidateDto:
+    return CandidateDto(
+        candidate_id=c.candidate_id,
+        name=c.name,
+        method=c.method,
+        parameters=c.parameters,
+        train_metrics=c.train_metrics,
+        val_metrics=c.val_metrics,
+        oos_metrics=c.oos_metrics,
+        holdout_metrics=c.holdout_metrics,
+        is_pareto=c.is_pareto,
+        pareto_rank=c.pareto_rank,
+        status=c.status,
+    )
+
+
+def _experiment_record_to_response(exp: ExperimentRecord) -> TournamentResponse:
+    return TournamentResponse(
+        experiment_id=exp.experiment_id,
+        name=exp.name,
+        created_at=exp.created_at.isoformat(),
+        universe=exp.universe,
+        benchmark=exp.benchmark,
+        train_start=exp.train_start,
+        train_end=exp.train_end,
+        val_start=exp.val_start,
+        val_end=exp.val_end,
+        oos_start=exp.oos_start,
+        oos_end=exp.oos_end,
+        holdout_start=exp.holdout_start,
+        holdout_end=exp.holdout_end,
+        holdout_revealed=exp.holdout_revealed,
+        candidates=[_candidate_record_to_dto(c) for c in exp.candidates],
+    )
+
+
+def run_tournament_service(request: TournamentRequest) -> TournamentResponse:
+    """Run research tournament candidate evaluation and Pareto ranking."""
+    unique_tickers = list(dict.fromkeys(request.universe))
+    if len(unique_tickers) < 2:
+        raise ValueError("Tournament universe requires at least 2 distinct tickers")
+
+    all_tickers = list(unique_tickers)
+    if request.benchmark and request.benchmark not in all_tickers:
+        all_tickers.append(request.benchmark)
+
+    end_date = (
+        request.holdout_end or request.oos_end or request.val_end or request.train_end
+    )
+    market_prices, total_return_prices = load_aligned_market_and_total_return_prices(
+        all_tickers, request.train_start, end_date
+    )
+
+    cfg = TournamentConfig(
+        universe=unique_tickers,
+        benchmark=request.benchmark,
+        train_start=request.train_start,
+        train_end=request.train_end,
+        val_start=request.val_start,
+        val_end=request.val_end,
+        oos_start=request.oos_start,
+        oos_end=request.oos_end,
+        holdout_start=request.holdout_start,
+        holdout_end=request.holdout_end,
+        initial_cash=request.initial_cash,
+        rebalance_frequency=request.rebalance_frequency,
+        transaction_cost_rate=request.transaction_cost_bps / 10_000.0,
+        slippage_rate=request.slippage_bps / 10_000.0,
+        risk_free_rate=request.risk_free_rate,
+        min_weight=request.min_weight,
+        max_weight=request.max_weight,
+        baseline_weights=request.baseline_weights,
+    )
+
+    tournament = ResearchTournament(cfg)
+    exp_record = tournament.run_tournament(
+        market_prices[unique_tickers],
+        total_return_prices=total_return_prices[unique_tickers],
+    )
+    return _experiment_record_to_response(exp_record)
+
+
+def reveal_holdout_service(request: RevealHoldoutRequest) -> TournamentResponse:
+    """Reveal and evaluate quarantined holdout performance for an experiment."""
+    registry = ExperimentRegistry()
+    exp = registry.get_experiment(request.experiment_id)
+    if exp is None:
+        raise ValueError(f"Experiment {request.experiment_id} not found")
+
+    if not exp.holdout_start or not exp.holdout_end:
+        raise ValueError("Experiment does not have a holdout period defined")
+
+    market_prices, total_return_prices = load_aligned_market_and_total_return_prices(
+        exp.universe, exp.holdout_start, exp.holdout_end
+    )
+
+    cfg = TournamentConfig(
+        universe=exp.universe,
+        benchmark=exp.benchmark,
+        train_start=exp.train_start,
+        train_end=exp.train_end,
+        holdout_start=exp.holdout_start,
+        holdout_end=exp.holdout_end,
+    )
+    tournament = ResearchTournament(cfg, registry=registry)
+    updated_exp = tournament.reveal_holdout(
+        exp.experiment_id,
+        market_prices[exp.universe],
+        total_return_prices=total_return_prices[exp.universe],
+    )
+    return _experiment_record_to_response(updated_exp)
+
+
+def list_experiments_service(limit: int = 50) -> list[TournamentResponse]:
+    """List recent research experiments."""
+    registry = ExperimentRegistry()
+    exps = registry.list_experiments(limit=limit)
+    return [_experiment_record_to_response(e) for e in exps]
+
+
+def get_experiment_service(experiment_id: str) -> TournamentResponse:
+    """Get single experiment by ID."""
+    registry = ExperimentRegistry()
+    exp = registry.get_experiment(experiment_id)
+    if exp is None:
+        raise ValueError(f"Experiment {experiment_id} not found")
+    return _experiment_record_to_response(exp)

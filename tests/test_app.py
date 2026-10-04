@@ -387,3 +387,64 @@ def test_macro_regimes_endpoint() -> None:
     assert "T10Y2Y" in sids
     assert "FEDFUNDS" in sids
     assert "VIXCLS" in sids
+
+
+def test_research_tournament_api_lifecycle(
+    mock_aligned_prices: pd.DataFrame,
+) -> None:
+    client = TestClient(app)
+    response = client.post(
+        "/api/research/tournament",
+        json={
+            "universe": ["SPY", "TLT", "GLD"],
+            "benchmark": "SPY",
+            "train_start": "2020-01-01",
+            "train_end": "2020-03-31",
+            "val_start": "2020-04-01",
+            "val_end": "2020-04-30",
+            "oos_start": "2020-05-01",
+            "oos_end": "2020-05-31",
+            "holdout_start": "2020-06-01",
+            "holdout_end": "2020-06-15",
+            "initial_cash": 100_000.0,
+            "rebalance_frequency": "monthly",
+            "transaction_cost_bps": 5.0,
+            "slippage_bps": 5.0,
+        },
+    )
+    assert response.status_code == 200
+    data = response.json()
+    exp_id = data["experiment_id"]
+    assert exp_id.startswith("exp_")
+    assert not data["holdout_revealed"]
+    assert len(data["candidates"]) >= 8
+
+    # Verify Pareto front and quarantined holdout
+    pareto_candidates = [c for c in data["candidates"] if c["is_pareto"]]
+    assert len(pareto_candidates) >= 1
+    for c in data["candidates"]:
+        assert "sharpe_ratio" in c["train_metrics"]
+        assert c["holdout_metrics"] is None
+
+    # Test list experiments
+    list_res = client.get("/api/research/experiments")
+    assert list_res.status_code == 200
+    exp_ids = [e["experiment_id"] for e in list_res.json()]
+    assert exp_id in exp_ids
+
+    # Test get single experiment
+    get_res = client.get(f"/api/research/experiments/{exp_id}")
+    assert get_res.status_code == 200
+    assert get_res.json()["experiment_id"] == exp_id
+
+    # Test reveal holdout
+    reveal_res = client.post(
+        "/api/research/reveal-holdout",
+        json={"experiment_id": exp_id},
+    )
+    assert reveal_res.status_code == 200
+    rev_data = reveal_res.json()
+    assert rev_data["holdout_revealed"] is True
+    for c in rev_data["candidates"]:
+        assert c["holdout_metrics"] is not None
+        assert "sharpe_ratio" in c["holdout_metrics"]

@@ -364,17 +364,29 @@ class ResearchTournament:
                 else None
             )
 
-            # Generate chronological folds
+            # Generate chronological folds adaptively
             n_obs = len(oos_prices)
-            train_size = max(min(126, n_obs // 2), 20)
-            test_size = max(min(63, n_obs // 4), 10)
+            train_size = max(min(126, n_obs // 2), 5)
+            test_size = max(min(63, n_obs // 4), 3)
+            while train_size + test_size > n_obs and train_size > 5:
+                train_size -= 1
+            while train_size + test_size > n_obs and test_size > 2:
+                test_size -= 1
             step_size = test_size
 
-            folds = walk_forward_splits(
-                pd.DatetimeIndex(oos_prices.index),
-                train_size=train_size,
-                test_size=test_size,
-                step_size=step_size,
+            folds = (
+                walk_forward_splits(
+                    pd.DatetimeIndex(oos_prices.index),
+                    train_size=train_size,
+                    test_size=test_size,
+                    step_size=step_size,
+                )
+                if (
+                    train_size + test_size <= n_obs
+                    and train_size >= 5
+                    and test_size >= 2
+                )
+                else ()
             )
 
             if folds:
