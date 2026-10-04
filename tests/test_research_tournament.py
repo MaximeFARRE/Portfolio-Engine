@@ -195,3 +195,49 @@ def test_research_tournament_full_run() -> None:
     for cand in revealed_exp.candidates:
         assert cand.holdout_metrics is not None
         assert "sharpe_ratio" in cand.holdout_metrics
+
+
+def test_tournament_keeps_running_when_one_candidate_is_infeasible() -> None:
+    store = DataStore(":memory:")
+    registry = ExperimentRegistry(store)
+    dates = pd.date_range("2020-01-01", periods=80, freq="B")
+    prices = pd.DataFrame(
+        {
+            "SPY": np.linspace(100.0, 110.0, len(dates)),
+            "TLT": np.linspace(100.0, 104.0, len(dates)),
+            "GLD": np.linspace(100.0, 107.0, len(dates)),
+        },
+        index=dates,
+    )
+    candidates = [
+        OptimizationStrategy(name="Equal Weight", method="equal_weight"),
+        OptimizationStrategy(
+            name="Infeasible ERC",
+            method="equal_risk_contribution",
+            lower_bounds=0.40,
+            upper_bounds=0.60,
+        ),
+    ]
+    config = TournamentConfig(
+        universe=list(prices.columns),
+        train_start=dates[0].strftime("%Y-%m-%d"),
+        train_end=dates[-1].strftime("%Y-%m-%d"),
+        val_start=None,
+        val_end=None,
+        oos_start=None,
+        oos_end=None,
+        holdout_start=None,
+        holdout_end=None,
+        custom_candidates=candidates,
+    )
+
+    experiment = ResearchTournament(config, store, registry).run_tournament(prices)
+
+    records = {candidate.name: candidate for candidate in experiment.candidates}
+    assert records["Equal Weight"].is_pareto
+    assert records["Equal Weight"].train_metrics
+    failed = records["Infeasible ERC"]
+    assert failed.status == "FAILED"
+    assert not failed.is_pareto
+    assert failed.train_metrics == {}
+    assert "evaluation_error" in failed.parameters
