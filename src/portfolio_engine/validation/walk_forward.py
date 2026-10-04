@@ -150,7 +150,6 @@ def walk_forward_backtest(
     )
 
 
-
 def _validate_data(data: pd.DataFrame) -> None:
     if not isinstance(data, pd.DataFrame):
         raise TypeError("data must be a pandas DataFrame")
