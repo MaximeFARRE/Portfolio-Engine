@@ -249,6 +249,33 @@ class PortfolioStudioApp {
       VIXCLS: document.getElementById('toggle-macro-vix'),
     };
     this.macroData = null;
+
+    // Research Studio Elements
+    this.btnRunTournament = document.getElementById('btn-run-tournament');
+    this.tournamentSpinner = document.getElementById('tournament-spinner');
+    this.tournamentResults = document.getElementById('tournament-results-container');
+    this.btnRevealHoldout = document.getElementById('btn-reveal-holdout');
+    this.candidatesTbody = document.getElementById('candidates-tbody');
+    this.svgParetoChart = document.getElementById('svg-pareto-chart');
+    this.paretoTooltip = document.getElementById('pareto-tooltip');
+    this.chipTotalCandidates = document.getElementById('chip-total-candidates');
+    this.chipHoldoutStatus = document.getElementById('chip-holdout-status');
+    this.holdoutMetricsGrid = document.getElementById('holdout-metrics-grid');
+    this.researchUniverseInput = document.getElementById('research-universe-input');
+    this.researchBenchmarkSelect = document.getElementById('research-benchmark-select');
+    this.researchRebalanceSelect = document.getElementById('research-rebalance-select');
+    this.researchCostsInput = document.getElementById('research-costs-input');
+    this.researchSlippageInput = document.getElementById('research-slippage-input');
+    this.researchRfInput = document.getElementById('research-rf-input');
+    this.researchTrainStart = document.getElementById('research-train-start');
+    this.researchTrainEnd = document.getElementById('research-train-end');
+    this.researchValStart = document.getElementById('research-val-start');
+    this.researchValEnd = document.getElementById('research-val-end');
+    this.researchOosStart = document.getElementById('research-oos-start');
+    this.researchOosEnd = document.getElementById('research-oos-end');
+    this.researchHoldoutStart = document.getElementById('research-holdout-start');
+    this.researchHoldoutEnd = document.getElementById('research-holdout-end');
+    this.currentTournamentExperiment = null;
   }
 
   async loadCatalogFromApi() {
@@ -460,6 +487,14 @@ class PortfolioStudioApp {
         this.fetchValidationSimulation();
       });
     });
+
+    // Research Studio Tournament events
+    if (this.btnRunTournament) {
+      this.btnRunTournament.addEventListener('click', () => this.runResearchTournament());
+    }
+    if (this.btnRevealHoldout) {
+      this.btnRevealHoldout.addEventListener('click', () => this.revealQuarantinedHoldout());
+    }
 
     // Chart hover
     this.svgChart.addEventListener('mousemove', (e) => this.handleChartHover(e));
@@ -2076,6 +2111,443 @@ class PortfolioStudioApp {
     };
 
     this.svgMacroChart.onmouseleave = () => this.macroTooltip.classList.add('hidden');
+  }
+
+  // ==========================================================================
+  // RESEARCH STUDIO & TOURNAMENT METHODS
+  // ==========================================================================
+
+  async runResearchTournament() {
+    if (!this.btnRunTournament) return;
+    const rawUniverse = (this.researchUniverseInput ? this.researchUniverseInput.value : 'SPY, TLT, GLD, VNQ, DBC')
+      .split(',')
+      .map((t) => t.trim().toUpperCase())
+      .filter((t) => t.length > 0);
+
+    const universe = Array.from(new Set(rawUniverse));
+    if (universe.length < 2) {
+      alert('Veuillez spécifier au moins 2 actifs distincts dans l\'univers.');
+      return;
+    }
+
+    const payload = {
+      universe,
+      benchmark: this.researchBenchmarkSelect ? this.researchBenchmarkSelect.value : 'SPY',
+      rebalance_frequency: this.researchRebalanceSelect ? this.researchRebalanceSelect.value : 'monthly',
+      transaction_cost_bps: parseFloat(this.researchCostsInput ? this.researchCostsInput.value : '5.0') || 5.0,
+      slippage_bps: parseFloat(this.researchSlippageInput ? this.researchSlippageInput.value : '5.0') || 5.0,
+      risk_free_rate: (parseFloat(this.researchRfInput ? this.researchRfInput.value : '2.0') || 2.0) / 100.0,
+      train_start: this.researchTrainStart ? this.researchTrainStart.value : '2016-01-01',
+      train_end: this.researchTrainEnd ? this.researchTrainEnd.value : '2019-12-31',
+      val_start: this.researchValStart ? this.researchValStart.value : '2020-01-01',
+      val_end: this.researchValEnd ? this.researchValEnd.value : '2021-12-31',
+      oos_start: this.researchOosStart ? this.researchOosStart.value : '2022-01-01',
+      oos_end: this.researchOosEnd ? this.researchOosEnd.value : '2023-12-31',
+      holdout_start: this.researchHoldoutStart ? this.researchHoldoutStart.value : '2024-01-01',
+      holdout_end: this.researchHoldoutEnd ? this.researchHoldoutEnd.value : '2024-12-31',
+      initial_cash: 100000.0,
+    };
+
+    if (this.tournamentSpinner) this.tournamentSpinner.classList.remove('hidden');
+    this.btnRunTournament.disabled = true;
+
+    try {
+      const res = await fetch('/api/research/tournament', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ detail: res.statusText }));
+        throw new Error(err.detail || 'Erreur lors du tournoi de recherche');
+      }
+
+      const data = await res.json();
+      this.currentTournamentExperiment = data;
+      if (this.tournamentResults) this.tournamentResults.classList.remove('hidden');
+      this.renderTournamentResults(data);
+    } catch (e) {
+      console.error('Erreur tournoi recherche:', e);
+      alert(`Erreur : ${e.message}`);
+    } finally {
+      if (this.tournamentSpinner) this.tournamentSpinner.classList.add('hidden');
+      this.btnRunTournament.disabled = false;
+    }
+  }
+
+  renderTournamentResults(data) {
+    if (!data || !Array.isArray(data.candidates)) return;
+
+    // Update Chips
+    if (this.chipTotalCandidates) {
+      const paretoCount = data.candidates.filter((c) => c.is_pareto).length;
+      this.chipTotalCandidates.textContent = `${data.candidates.length} Modèles (${paretoCount} Pareto)`;
+    }
+    if (this.chipHoldoutStatus) {
+      if (data.holdout_revealed) {
+        this.chipHoldoutStatus.textContent = '✅ Dévoilé (Évalué)';
+        this.chipHoldoutStatus.className = 'chip-value text-emerald';
+      } else {
+        this.chipHoldoutStatus.textContent = '🔒 Quarantané (Non Dévoilé)';
+        this.chipHoldoutStatus.className = 'chip-value text-amber';
+      }
+    }
+
+    this.renderParetoChart(data.candidates);
+    this.renderCandidatesTable(data.candidates);
+    this.renderHoldoutSection(data);
+  }
+
+  renderParetoChart(candidates) {
+    if (!this.svgParetoChart) return;
+    this.svgParetoChart.innerHTML = '';
+
+    const width = 960;
+    const height = 360;
+    const pad = { top: 30, right: 40, bottom: 50, left: 70 };
+    const plotW = width - pad.left - pad.right;
+    const plotH = height - pad.top - pad.bottom;
+
+    // Extract metrics: X = Max Drawdown (e.g. -0.40 to 0.0), Y = CAGR (e.g. -0.05 to +0.25)
+    const points = candidates.map((c) => {
+      const m = c.oos_metrics || c.val_metrics || c.train_metrics || {};
+      return {
+        candidate: c,
+        x: m.max_drawdown !== undefined ? m.max_drawdown : -0.3, // MaxDD
+        y: m.cagr !== undefined ? m.cagr : 0.05,                  // CAGR
+        sharpe: m.sharpe_ratio !== undefined ? m.sharpe_ratio : 0.5,
+        turnover: m.turnover !== undefined ? m.turnover : 0.0,
+      };
+    });
+
+    let minX = Math.min(-0.35, ...points.map((p) => p.x));
+    let maxX = 0.0;
+    let minY = Math.min(0.0, ...points.map((p) => p.y));
+    let maxY = Math.max(0.20, ...points.map((p) => p.y) * 1.15);
+
+    const scaleX = (val) => pad.left + ((val - minX) / (maxX - minX)) * plotW;
+    const scaleY = (val) => height - pad.bottom - ((val - minY) / (maxY - minY)) * plotH;
+
+    // Grid lines & Y Axis (CAGR)
+    const ySteps = 5;
+    for (let i = 0; i <= ySteps; i++) {
+      const val = minY + (i / ySteps) * (maxY - minY);
+      const y = scaleY(val);
+
+      const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+      line.setAttribute('x1', pad.left.toString());
+      line.setAttribute('x2', (width - pad.right).toString());
+      line.setAttribute('y1', y.toString());
+      line.setAttribute('y2', y.toString());
+      line.setAttribute('stroke', '#E2E8F0');
+      line.setAttribute('stroke-dasharray', '3,3');
+      this.svgParetoChart.appendChild(line);
+
+      const txt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      txt.setAttribute('x', (pad.left - 10).toString());
+      txt.setAttribute('y', (y + 4).toString());
+      txt.setAttribute('fill', '#64748B');
+      txt.setAttribute('font-size', '10.5');
+      txt.setAttribute('font-family', 'JetBrains Mono, monospace');
+      txt.setAttribute('text-anchor', 'end');
+      txt.textContent = `${(val * 100).toFixed(1)}%`;
+      this.svgParetoChart.appendChild(txt);
+    }
+
+    // Grid lines & X Axis (Max Drawdown)
+    const xSteps = 5;
+    for (let i = 0; i <= xSteps; i++) {
+      const val = minX + (i / xSteps) * (maxX - minX);
+      const x = scaleX(val);
+
+      const txt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      txt.setAttribute('x', x.toString());
+      txt.setAttribute('y', (height - pad.bottom + 20).toString());
+      txt.setAttribute('fill', '#64748B');
+      txt.setAttribute('font-size', '10.5');
+      txt.setAttribute('font-family', 'JetBrains Mono, monospace');
+      txt.setAttribute('text-anchor', 'middle');
+      txt.textContent = `${(val * 100).toFixed(0)}%`;
+      this.svgParetoChart.appendChild(txt);
+    }
+
+    // Axis Titles
+    const xLabel = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+    xLabel.setAttribute('x', (width / 2).toString());
+    xLabel.setAttribute('y', (height - 10).toString());
+    xLabel.setAttribute('fill', '#475569');
+    xLabel.setAttribute('font-size', '11.5');
+    xLabel.setAttribute('font-weight', '600');
+    xLabel.setAttribute('text-anchor', 'middle');
+    xLabel.textContent = 'Maximum Drawdown OOS (Risque & Perte Maximale) \u2192 (Vers la droite = Moins de perte)';
+    this.svgParetoChart.appendChild(xLabel);
+
+    const yLabel = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+    yLabel.setAttribute('x', (-height / 2).toString());
+    yLabel.setAttribute('y', '18');
+    yLabel.setAttribute('transform', 'rotate(-90)');
+    yLabel.setAttribute('fill', '#475569');
+    yLabel.setAttribute('font-size', '11.5');
+    yLabel.setAttribute('font-weight', '600');
+    yLabel.setAttribute('text-anchor', 'middle');
+    yLabel.textContent = 'CAGR OOS (Rendement Composé Annuel)';
+    this.svgParetoChart.appendChild(yLabel);
+
+    // Draw Pareto Frontier Curve (connecting Pareto-optimal points ordered by X)
+    const paretoPoints = points
+      .filter((p) => p.candidate.is_pareto)
+      .sort((a, b) => a.x - b.x);
+
+    if (paretoPoints.length >= 2) {
+      let dStr = '';
+      paretoPoints.forEach((p, idx) => {
+        const px = scaleX(p.x);
+        const py = scaleY(p.y);
+        dStr += `${idx === 0 ? 'M' : 'L'} ${px.toFixed(1)} ${py.toFixed(1)} `;
+      });
+
+      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      path.setAttribute('d', dStr);
+      path.setAttribute('fill', 'none');
+      path.setAttribute('stroke', '#059669');
+      path.setAttribute('stroke-width', '2.5');
+      path.setAttribute('stroke-dasharray', '5,4');
+      this.svgParetoChart.appendChild(path);
+    }
+
+    // Draw Scatter Circles
+    points.forEach((p) => {
+      const cx = scaleX(p.x);
+      const cy = scaleY(p.y);
+      const isPareto = p.candidate.is_pareto;
+      const isQualified = p.candidate.status === 'QUALIFIED';
+
+      const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      circle.setAttribute('cx', cx.toString());
+      circle.setAttribute('cy', cy.toString());
+      circle.setAttribute('r', isPareto ? '7.5' : (isQualified ? '6' : '4.5'));
+      circle.setAttribute('fill', isPareto ? '#059669' : (isQualified ? '#2563EB' : '#94A3B8'));
+      circle.setAttribute('stroke', '#FFFFFF');
+      circle.setAttribute('stroke-width', isPareto ? '2.5' : '1.5');
+      circle.style.cursor = 'pointer';
+      circle.style.transition = 'transform 0.15s ease';
+
+      // Tooltip events
+      circle.onmouseenter = (e) => {
+        circle.setAttribute('r', (parseFloat(circle.getAttribute('r')) + 3).toString());
+        if (this.paretoTooltip) {
+          const rect = this.svgParetoChart.getBoundingClientRect();
+          this.paretoTooltip.innerHTML = `
+            <strong>${p.candidate.name}</strong><br/>
+            <span style="color: ${isPareto ? '#059669' : '#2563EB'}; font-weight: 700;">
+              ${isPareto ? '\u2728 Front de Pareto (Optimal)' : (isQualified ? 'Qualifié' : 'Dominé')}
+            </span><br/>
+            <span>CAGR OOS : <strong>${(p.y * 100).toFixed(1)}%</strong></span><br/>
+            <span>Max Drawdown : <strong>${(p.x * 100).toFixed(1)}%</strong></span><br/>
+            <span>Sharpe OOS : <strong>${p.sharpe.toFixed(2)}</strong></span><br/>
+            <span>Turnover : <strong>${(p.turnover * 100).toFixed(0)}% / an</strong></span>
+          `;
+          this.paretoTooltip.style.left = `${e.clientX - rect.left + 15}px`;
+          this.paretoTooltip.style.top = `${e.clientY - rect.top - 10}px`;
+          this.paretoTooltip.classList.remove('hidden');
+        }
+      };
+
+      circle.onmouseleave = () => {
+        circle.setAttribute('r', isPareto ? '7.5' : (isQualified ? '6' : '4.5'));
+        if (this.paretoTooltip) this.paretoTooltip.classList.add('hidden');
+      };
+
+      circle.onclick = () => {
+        this.loadCandidateIntoBacktestMode(p.candidate);
+      };
+
+      this.svgParetoChart.appendChild(circle);
+
+      // Label text next to candidate
+      const label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      label.setAttribute('x', (cx + 10).toString());
+      label.setAttribute('y', (cy + 3.5).toString());
+      label.setAttribute('fill', isPareto ? '#047857' : '#475569');
+      label.setAttribute('font-size', isPareto ? '11' : '10');
+      label.setAttribute('font-weight', isPareto ? '700' : '500');
+      label.textContent = p.candidate.name;
+      this.svgParetoChart.appendChild(label);
+    });
+  }
+
+  renderCandidatesTable(candidates) {
+    if (!this.candidatesTbody) return;
+    this.candidatesTbody.innerHTML = '';
+
+    candidates.forEach((c) => {
+      const tr = document.createElement('tr');
+      const oos = c.oos_metrics || {};
+      const is = c.train_metrics || {};
+      const h = c.holdout_metrics;
+
+      let statusBadge = `<span class="status-badge-rejected">REJETÉ</span>`;
+      if (c.is_pareto) {
+        statusBadge = `<span class="status-badge-pareto"><svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg> PARETO OPTIMAL</span>`;
+      } else if (c.status === 'QUALIFIED') {
+        statusBadge = `<span class="status-badge-qualified">QUALIFIÉ</span>`;
+      }
+
+      const oosSharpe = oos.sharpe_ratio !== undefined ? oos.sharpe_ratio.toFixed(2) : '--';
+      const isSharpe = is.sharpe_ratio !== undefined ? is.sharpe_ratio.toFixed(2) : '--';
+      const oosCagr = oos.cagr !== undefined ? `${(oos.cagr * 100).toFixed(1)}%` : '--';
+      const oosMaxDD = oos.max_drawdown !== undefined ? `${(oos.max_drawdown * 100).toFixed(1)}%` : '--';
+      const turnover = oos.turnover !== undefined ? `${(oos.turnover * 100).toFixed(0)}%` : '--';
+
+      let holdoutCell = '<span class="text-muted">🔒 Quarantané</span>';
+      if (h && h.sharpe_ratio !== undefined) {
+        const hSharpe = h.sharpe_ratio.toFixed(2);
+        const diff = (h.sharpe_ratio - (oos.sharpe_ratio || 0)).toFixed(2);
+        const diffColor = parseFloat(diff) >= 0 ? 'text-emerald' : 'text-rose';
+        holdoutCell = `<strong>${hSharpe}</strong> <small class="${diffColor}">(${diff >= 0 ? '+' : ''}${diff})</small>`;
+      }
+
+      tr.innerHTML = `
+        <td class="text-center font-mono"><strong>#${c.pareto_rank}</strong></td>
+        <td><strong>${c.name}</strong></td>
+        <td><span class="font-mono text-muted" style="font-size: 11px;">${c.method}</span></td>
+        <td>${statusBadge}</td>
+        <td class="text-right font-mono highlight"><strong>${oosSharpe}</strong></td>
+        <td class="text-right font-mono">${isSharpe}</td>
+        <td class="text-right font-mono">${oosCagr}</td>
+        <td class="text-right font-mono text-rose">${oosMaxDD}</td>
+        <td class="text-right font-mono">${turnover}</td>
+        <td class="text-center font-mono">${holdoutCell}</td>
+        <td class="text-center">
+          <button type="button" class="btn-deepdive" title="Examiner en Mode Backtest / Analyse">
+            <span>Analyser</span> &rarr;
+          </button>
+        </td>
+      `;
+
+      const deepdiveBtn = tr.querySelector('.btn-deepdive');
+      if (deepdiveBtn) {
+        deepdiveBtn.addEventListener('click', () => {
+          this.loadCandidateIntoBacktestMode(c);
+        });
+      }
+
+      this.candidatesTbody.appendChild(tr);
+    });
+  }
+
+  renderHoldoutSection(data) {
+    if (!this.holdoutMetricsGrid) return;
+
+    if (!data.holdout_revealed) {
+      this.holdoutMetricsGrid.classList.add('hidden');
+      if (this.btnRevealHoldout) {
+        this.btnRevealHoldout.disabled = false;
+        this.btnRevealHoldout.textContent = 'Dévoiler le Holdout Quarantané';
+      }
+      return;
+    }
+
+    // Holdout revealed: show summary cards
+    this.holdoutMetricsGrid.classList.remove('hidden');
+    if (this.btnRevealHoldout) {
+      this.btnRevealHoldout.disabled = true;
+      this.btnRevealHoldout.textContent = 'Holdout Dévoilé (Scellé)';
+    }
+
+    const paretoCandidates = data.candidates.filter((c) => c.is_pareto && c.holdout_metrics);
+    const topCand = paretoCandidates.length > 0 ? paretoCandidates[0] : (data.candidates[0] || null);
+
+    if (!topCand || !topCand.holdout_metrics) return;
+
+    const hm = topCand.holdout_metrics;
+    const om = topCand.oos_metrics || {};
+
+    const diffSharpe = ((hm.sharpe_ratio || 0) - (om.sharpe_ratio || 0)).toFixed(2);
+    const degradationColor = parseFloat(diffSharpe) >= -0.2 ? 'text-emerald' : 'text-rose';
+
+    this.holdoutMetricsGrid.innerHTML = `
+      <div class="kpi-card">
+        <div class="kpi-header"><span class="kpi-title">Modèle Pareto #1</span></div>
+        <div class="kpi-value">${topCand.name}</div>
+        <div class="kpi-sub">Validation Holdout Quarantané</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-header"><span class="kpi-title">CAGR Holdout</span></div>
+        <div class="kpi-value font-mono text-emerald">${(hm.cagr * 100).toFixed(1)}%</div>
+        <div class="kpi-sub">OOS : ${(om.cagr ? (om.cagr * 100).toFixed(1) : '--')}%</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-header"><span class="kpi-title">Sharpe Holdout</span></div>
+        <div class="kpi-value font-mono highlight">${hm.sharpe_ratio.toFixed(2)}</div>
+        <div class="kpi-sub">OOS : ${(om.sharpe_ratio ? om.sharpe_ratio.toFixed(2) : '--')}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-header"><span class="kpi-title">Dégradation OOS &rarr; Holdout</span></div>
+        <div class="kpi-value font-mono ${degradationColor}">${parseFloat(diffSharpe) >= 0 ? '+' : ''}${diffSharpe}</div>
+        <div class="kpi-sub">${parseFloat(diffSharpe) >= -0.2 ? '\u2705 Stabilité Confirmée' : '\u26a0\ufe0f Surapprentissage Possible'}</div>
+      </div>
+    `;
+  }
+
+  loadCandidateIntoBacktestMode(candidate) {
+    if (!candidate) return;
+
+    // Switch to studio tab
+    const studioTabBtn = document.querySelector('.nav-tab-btn[data-view="studio"]');
+    if (studioTabBtn) studioTabBtn.click();
+
+    // Map candidate method to strategy-select
+    if (this.strategySelect && candidate.method) {
+      this.strategySelect.value = candidate.method;
+    }
+
+    // Set universe tickers if inputs available
+    if (this.currentTournamentExperiment && Array.isArray(this.currentTournamentExperiment.universe)) {
+      this.state.selectedTickers = [...this.currentTournamentExperiment.universe];
+      this.renderTickerTags();
+    }
+
+    // Set dates from experiment
+    if (this.currentTournamentExperiment) {
+      if (this.startDateInput) this.startDateInput.value = this.currentTournamentExperiment.train_start;
+      if (this.endDateInput) {
+        this.endDateInput.value = this.currentTournamentExperiment.oos_end || this.currentTournamentExperiment.train_end;
+      }
+    }
+
+    // Run deep-dive analysis
+    this.runAnalysis();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  async revealQuarantinedHoldout() {
+    if (!this.currentTournamentExperiment || !this.btnRevealHoldout) return;
+    this.btnRevealHoldout.disabled = true;
+    this.btnRevealHoldout.textContent = 'Révélation en cours...';
+
+    try {
+      const res = await fetch('/api/research/reveal-holdout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ experiment_id: this.currentTournamentExperiment.experiment_id }),
+      });
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ detail: res.statusText }));
+        throw new Error(err.detail || 'Erreur lors du dévoilement du holdout');
+      }
+
+      const updatedExp = await res.json();
+      this.currentTournamentExperiment = updatedExp;
+      this.renderTournamentResults(updatedExp);
+    } catch (e) {
+      console.error('Erreur révélation holdout:', e);
+      alert(`Erreur : ${e.message}`);
+      this.btnRevealHoldout.disabled = false;
+      this.btnRevealHoldout.textContent = 'Dévoiler le Holdout Quarantané';
+    }
   }
 }
 

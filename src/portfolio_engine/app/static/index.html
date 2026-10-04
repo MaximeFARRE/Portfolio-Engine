@@ -34,14 +34,23 @@
       </div>
 
       <nav class="nav-center">
-        <button class="nav-tab-btn active" data-view="studio" title="Exploration In-Sample & Optimisation">
+        <button class="nav-tab-btn active" data-view="studio" title="Mode Backtest & Analyse Détaillée d'une Stratégie">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <rect x="3" y="3" width="7" height="9"></rect>
             <rect x="14" y="3" width="7" height="5"></rect>
             <rect x="14" y="12" width="7" height="9"></rect>
             <rect x="3" y="16" width="7" height="5"></rect>
           </svg>
-          <span>Exploration & Optimisation</span>
+          <span>Backtest / Analyse</span>
+        </button>
+
+        <button class="nav-tab-btn" data-view="research" title="Research Studio — Tournoi Multi-Stratégies & Front de Pareto">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="10"></circle>
+            <polyline points="12 6 12 12 16 14"></polyline>
+          </svg>
+          <span>Research Studio</span>
+          <span class="badge-pill new">Tournoi</span>
         </button>
 
         <button class="nav-tab-btn" data-view="macro" title="Indicateurs Macroéconomiques & Cycles">
@@ -750,6 +759,244 @@
           </div>
 
         </section>
+      </main>
+
+      <!-- VIEW: RESEARCH STUDIO & STRATEGY TOURNAMENT -->
+      <main id="view-research" class="view-panel">
+        <div class="content-scrollable">
+
+          <!-- Research Header & Protocol Banner -->
+          <div class="dashboard-header-card research-header">
+            <div class="header-main-info">
+              <div class="portfolio-meta-title">
+                <span class="meta-label">Laboratoire de Recherche Quantitative</span>
+                <h2 class="meta-portfolio-name">Tournoi de Stratégies & Protocole de Validation Temporelle</h2>
+              </div>
+              <p class="research-protocol-desc">
+                Comparaison multi-modèles systématique sans biais de sélection. Validation en cascade :
+                <strong>In-Sample (Train)</strong> &rarr; <strong>Validation</strong> &rarr; <strong>Walk-Forward OOS</strong> &rarr; <strong>Holdout Quarantané</strong>.
+                Sélection rigoureuse sur le front de Pareto multi-critères (Sharpe, Drawdown, CAGR, Turnover).
+              </p>
+              <div class="meta-summary-chips" id="research-summary-chips">
+                <div class="summary-chip">
+                  <span class="chip-label">Protocole</span>
+                  <strong class="chip-value">4 Fenêtres Temporelles</strong>
+                </div>
+                <div class="summary-chip">
+                  <span class="chip-label">Candidats Évalués</span>
+                  <strong class="chip-value" id="chip-total-candidates">9 Modèles Quant</strong>
+                </div>
+                <div class="summary-chip">
+                  <span class="chip-label">Statut Holdout</span>
+                  <strong class="chip-value text-amber" id="chip-holdout-status">🔒 Quarantané (Non Dévoilé)</strong>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Configuration Card for Tournament -->
+          <div class="split-card research-config-card">
+            <div class="card-header">
+              <div class="header-left">
+                <h3>Paramètres du Tournoi de Recherche</h3>
+                <span class="card-hint">Définissez l'univers d'investissement, le benchmark et les bornes temporelles strictes du protocole</span>
+              </div>
+            </div>
+            
+            <div class="research-config-grid">
+              <!-- Universe & Benchmark -->
+              <div class="config-field-group">
+                <label for="research-universe-input">Univers d'actifs (séparés par virgules)</label>
+                <input type="text" id="research-universe-input" class="form-control" value="SPY, TLT, GLD, VNQ, DBC" />
+              </div>
+              <div class="config-field-group">
+                <label for="research-benchmark-select">Benchmark de référence</label>
+                <select id="research-benchmark-select" class="form-control">
+                  <option value="SPY" selected>S&P 500 (SPY)</option>
+                  <option value="ACWI">MSCI All Country World (ACWI)</option>
+                  <option value="AGG">Barclays US Aggregate Bond (AGG)</option>
+                </select>
+              </div>
+              <div class="config-field-group">
+                <label for="research-rebalance-select">Fréquence de Rebalancement</label>
+                <select id="research-rebalance-select" class="form-control">
+                  <option value="monthly" selected>Mensuelle (Fin de mois)</option>
+                  <option value="quarterly">Trimestrielle</option>
+                  <option value="annual">Annuelle</option>
+                </select>
+              </div>
+
+              <!-- Costs -->
+              <div class="config-field-group">
+                <label for="research-costs-input">Coûts de Transaction (bps)</label>
+                <input type="number" id="research-costs-input" class="form-control" value="5.0" min="0" step="0.5" />
+              </div>
+              <div class="config-field-group">
+                <label for="research-slippage-input">Slippage estimé (bps)</label>
+                <input type="number" id="research-slippage-input" class="form-control" value="5.0" min="0" step="0.5" />
+              </div>
+              <div class="config-field-group">
+                <label for="research-rf-input">Taux Sans Risque (%)</label>
+                <input type="number" id="research-rf-input" class="form-control" value="2.0" min="0" step="0.1" />
+              </div>
+            </div>
+
+            <!-- Temporal Splits Protocol Grid -->
+            <div class="temporal-splits-box">
+              <div class="splits-box-header">
+                <h4>Découpage Temporel & Protocole Scientifique</h4>
+                <span class="splits-hint">Chaque observation est point-in-time avec exécution à t+1</span>
+              </div>
+              <div class="splits-grid">
+                <div class="split-column split-train">
+                  <div class="split-col-header">
+                    <span class="split-tag tag-train">1. ENTRAÎNEMENT (IN-SAMPLE)</span>
+                  </div>
+                  <div class="split-inputs">
+                    <input type="date" id="research-train-start" class="form-control input-sm" value="2016-01-01" />
+                    <span>&rarr;</span>
+                    <input type="date" id="research-train-end" class="form-control input-sm" value="2019-12-31" />
+                  </div>
+                  <span class="split-desc">Calibrage des covariances et poids initiaux</span>
+                </div>
+
+                <div class="split-column split-val">
+                  <div class="split-col-header">
+                    <span class="split-tag tag-val">2. VALIDATION CROISÉE</span>
+                  </div>
+                  <div class="split-inputs">
+                    <input type="date" id="research-val-start" class="form-control input-sm" value="2020-01-01" />
+                    <span>&rarr;</span>
+                    <input type="date" id="research-val-end" class="form-control input-sm" value="2021-12-31" />
+                  </div>
+                  <span class="split-desc">Test intermédiaire de stabilité des paramètres</span>
+                </div>
+
+                <div class="split-column split-oos">
+                  <div class="split-col-header">
+                    <span class="split-tag tag-oos">3. WALK-FORWARD OOS</span>
+                  </div>
+                  <div class="split-inputs">
+                    <input type="date" id="research-oos-start" class="form-control input-sm" value="2022-01-01" />
+                    <span>&rarr;</span>
+                    <input type="date" id="research-oos-end" class="form-control input-sm" value="2023-12-31" />
+                  </div>
+                  <span class="split-desc">Exécution continue sans remise à zéro du cash</span>
+                </div>
+
+                <div class="split-column split-holdout">
+                  <div class="split-col-header">
+                    <span class="split-tag tag-holdout">4. HOLDOUT QUARANTANÉ</span>
+                  </div>
+                  <div class="split-inputs">
+                    <input type="date" id="research-holdout-start" class="form-control input-sm" value="2024-01-01" />
+                    <span>&rarr;</span>
+                    <input type="date" id="research-holdout-end" class="form-control input-sm" value="2024-12-31" />
+                  </div>
+                  <span class="split-desc">Strictement verrouillé lors de la sélection</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="research-actions-bar">
+              <button type="button" id="btn-run-tournament" class="btn-primary">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                  <polygon points="5 3 19 12 5 21 5 3"></polygon>
+                </svg>
+                <span>Lancer le Tournoi de Recherche</span>
+              </button>
+              <div id="tournament-spinner" class="spinner-inline hidden">
+                <span class="spinner-circle"></span>
+                <span>Simulation multi-stratégies & walk-forward en cours...</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tournament Results Container -->
+          <div id="tournament-results-container" class="tournament-results hidden">
+            
+            <!-- Section 1: Pareto Frontier Interactive Scatter Chart -->
+            <div class="split-card">
+              <div class="card-header">
+                <div class="header-left">
+                  <h3>Front de Pareto Multi-Objectifs : Rendement vs Risque (Max Drawdown)</h3>
+                  <span class="card-hint">Les candidats non dominés sur le front de Pareto offrent le profil risque/rendement optimal</span>
+                </div>
+                <div class="chart-legend">
+                  <div class="legend-item"><span class="legend-dot pareto-dot"></span><span>Front de Pareto (Optimal)</span></div>
+                  <div class="legend-item"><span class="legend-dot qualified-dot"></span><span>Stratégie Qualifiée</span></div>
+                  <div class="legend-item"><span class="legend-dot rejected-dot"></span><span>Dominée / Rejetée</span></div>
+                </div>
+              </div>
+              <div class="chart-wrapper pareto-chart-wrapper">
+                <svg id="svg-pareto-chart" class="main-svg-chart" viewBox="0 0 960 360" preserveAspectRatio="xMidYMid meet"></svg>
+                <div id="pareto-tooltip" class="chart-tooltip hidden"></div>
+              </div>
+            </div>
+
+            <!-- Section 2: Candidate Leaderboard Table -->
+            <div class="split-card">
+              <div class="card-header">
+                <div class="header-left">
+                  <h3>Classement Scientifique des Stratégies Candidates</h3>
+                  <span class="card-hint">Classement par rang de Pareto et métriques out-of-sample avec frais d'exécution réels</span>
+                </div>
+              </div>
+              <div class="table-container">
+                <table class="data-table" id="table-candidates-leaderboard">
+                  <thead>
+                    <tr>
+                      <th>Rang</th>
+                      <th>Stratégie Candidate</th>
+                      <th>Méthode Mathématique</th>
+                      <th>Statut Pareto</th>
+                      <th class="text-right">Sharpe OOS</th>
+                      <th class="text-right">Sharpe In-Sample</th>
+                      <th class="text-right">CAGR OOS</th>
+                      <th class="text-right">Max Drawdown OOS</th>
+                      <th class="text-right">Turnover Annuel</th>
+                      <th class="text-center">Holdout</th>
+                      <th class="text-center">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody id="candidates-tbody">
+                    <!-- Populated dynamically -->
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- Section 3: Quarantined Holdout Security Card -->
+            <div class="split-card holdout-card" id="holdout-card-container">
+              <div class="holdout-header">
+                <div class="holdout-shield-icon">
+                  <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                  </svg>
+                </div>
+                <div class="holdout-header-text">
+                  <h4>Vérification Finale Hors-Échantillon (Holdout Quarantané)</h4>
+                  <p id="holdout-card-description">
+                    Pour garantir l'absence totale de biais de sélection (look-ahead / data-snooping),
+                    cette période finale (ex: 2024) est restée strictement hermétique lors du choix des modèles.
+                  </p>
+                </div>
+                <div class="holdout-header-action" id="holdout-action-container">
+                  <button type="button" id="btn-reveal-holdout" class="btn-holdout">
+                    <span>Dévoiler le Holdout Quarantané</span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Holdout Revealed Metrics Grid (Hidden until revealed) -->
+              <div id="holdout-metrics-grid" class="holdout-metrics-grid hidden">
+                <!-- Dynamically populated cards with holdout KPIs and OOS vs Holdout degradation -->
+              </div>
+            </div>
+
+          </div>
+
+        </div>
       </main>
 
       <!-- VIEW: MACRO & CYCLES TERMINAL -->
