@@ -25,7 +25,7 @@ class CandidateRecord:
     holdout_metrics: dict[str, float] | None = None
     is_pareto: bool = False
     pareto_rank: int = 1
-    status: str = "QUALIFIED"  # PARETO_OPTIMAL, QUALIFIED, REJECTED
+    status: str = "QUALIFIED"  # PARETO_OPTIMAL, QUALIFIED, REJECTED, FAILED
 
 
 @dataclass(frozen=True, slots=True)

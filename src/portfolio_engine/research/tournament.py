@@ -310,18 +310,22 @@ class ResearchTournament:
         )
 
         train_metrics_map: dict[str, dict[str, float]] = {}
+        candidate_errors: dict[str, str] = {}
         for cand in candidates:
-            signals = cand.generate_signals(tr_prices, tr_rebal_dates)
-            res = run_backtest(
-                prices=tr_prices,
-                signals=signals,
-                initial_cash=self.config.initial_cash,
-                execution_config=exec_cfg,
-                total_return_prices=tr_tr_prices,
-            )
-            train_metrics_map[cand.name] = compute_evaluation_metrics(
-                res, self.config.risk_free_rate
-            )
+            try:
+                signals = cand.generate_signals(tr_prices, tr_rebal_dates)
+                res = run_backtest(
+                    prices=tr_prices,
+                    signals=signals,
+                    initial_cash=self.config.initial_cash,
+                    execution_config=exec_cfg,
+                    total_return_prices=tr_tr_prices,
+                )
+                train_metrics_map[cand.name] = compute_evaluation_metrics(
+                    res, self.config.risk_free_rate
+                )
+            except (ArithmeticError, RuntimeError, ValueError) as exc:
+                candidate_errors[cand.name] = f"train: {exc}"
 
         # 2. Validation Window Evaluation (if specified)
         val_metrics_map: dict[str, dict[str, float]] = {}
@@ -339,17 +343,22 @@ class ResearchTournament:
                 val_prices.index, self.config.rebalance_frequency
             )
             for cand in candidates:
-                signals = cand.generate_signals(val_prices, val_rebal_dates)
-                res = run_backtest(
-                    prices=val_prices,
-                    signals=signals,
-                    initial_cash=self.config.initial_cash,
-                    execution_config=exec_cfg,
-                    total_return_prices=val_tr_prices,
-                )
-                val_metrics_map[cand.name] = compute_evaluation_metrics(
-                    res, self.config.risk_free_rate
-                )
+                if cand.name in candidate_errors:
+                    continue
+                try:
+                    signals = cand.generate_signals(val_prices, val_rebal_dates)
+                    res = run_backtest(
+                        prices=val_prices,
+                        signals=signals,
+                        initial_cash=self.config.initial_cash,
+                        execution_config=exec_cfg,
+                        total_return_prices=val_tr_prices,
+                    )
+                    val_metrics_map[cand.name] = compute_evaluation_metrics(
+                        res, self.config.risk_free_rate
+                    )
+                except (ArithmeticError, RuntimeError, ValueError) as exc:
+                    candidate_errors[cand.name] = f"validation: {exc}"
 
         # 3. Walk-Forward OOS Window Evaluation (if specified)
         oos_metrics_map: dict[str, dict[str, float]] = {}
@@ -391,41 +400,58 @@ class ResearchTournament:
 
             if folds:
                 for cand in candidates:
-                    res_oos = walk_forward_backtest(
-                        prices=oos_prices,
-                        strategy=cand,
-                        folds=folds,
-                        initial_cash=self.config.initial_cash,
-                        execution_config=exec_cfg,
-                        total_return_prices=oos_tr_prices,
-                        rebalance_frequency=self.config.rebalance_frequency,
-                    )
-                    oos_metrics_map[cand.name] = compute_evaluation_metrics(
-                        res_oos, self.config.risk_free_rate
-                    )
+                    if cand.name in candidate_errors:
+                        continue
+                    try:
+                        res_oos = walk_forward_backtest(
+                            prices=oos_prices,
+                            strategy=cand,
+                            folds=folds,
+                            initial_cash=self.config.initial_cash,
+                            execution_config=exec_cfg,
+                            total_return_prices=oos_tr_prices,
+                            rebalance_frequency=self.config.rebalance_frequency,
+                        )
+                        oos_metrics_map[cand.name] = compute_evaluation_metrics(
+                            res_oos, self.config.risk_free_rate
+                        )
+                    except (ArithmeticError, RuntimeError, ValueError) as exc:
+                        candidate_errors[cand.name] = f"walk-forward OOS: {exc}"
 
         # 4. Multi-Objective Pareto Sorting
         # Determine ranking metrics source (prioritize OOS, then Val, then Train)
         ranking_source = oos_metrics_map or val_metrics_map or train_metrics_map
+        eligible_indices = [
+            i
+            for i, cand in enumerate(candidates)
+            if cand.name in ranking_source and cand.name not in candidate_errors
+        ]
+        if not eligible_indices:
+            reasons = "; ".join(candidate_errors.values())
+            raise ValueError(f"all tournament candidates failed: {reasons}")
+
         scores_list: list[list[float]] = []
-        for cand in candidates:
-            m = ranking_source.get(cand.name, {})
-            # Objectives: [Sharpe (max), MaxDD (min), CAGR (max), Turnover (min)]
+        for candidate_index in eligible_indices:
+            m = ranking_source[candidates[candidate_index].name]
+            # Objectives: Sharpe, MaxDD closest to zero, CAGR, and low turnover.
             scores_list.append(
                 [
-                    m.get("sharpe_ratio", -99.0),
-                    m.get("max_drawdown", -1.0),
-                    m.get("cagr", -1.0),
-                    m.get("turnover", 99.0),
+                    m["sharpe_ratio"],
+                    m["max_drawdown"],
+                    m["cagr"],
+                    m["turnover"],
                 ]
             )
 
         scores_arr = np.array(scores_list, dtype=float)
-        # Maximize: Sharpe (True), MaxDD (False -> min loss),
-        # CAGR (True), Turnover (False -> lower is better)
-        is_pareto, pareto_ranks = non_dominated_sort(
-            scores_arr, maximize=[True, False, True, False]
+        eligible_pareto, eligible_ranks = non_dominated_sort(
+            scores_arr, maximize=[True, True, True, False]
         )
+        is_pareto = np.zeros(len(candidates), dtype=bool)
+        pareto_ranks = np.full(len(candidates), len(eligible_indices) + 1, dtype=int)
+        for result_index, candidate_index in enumerate(eligible_indices):
+            is_pareto[candidate_index] = eligible_pareto[result_index]
+            pareto_ranks[candidate_index] = eligible_ranks[result_index]
 
         candidate_records: list[CandidateRecord] = []
         for i, cand in enumerate(candidates):
@@ -436,7 +462,9 @@ class ResearchTournament:
             sh = eval_metrics.get("sharpe_ratio", 0.0)
             dd = eval_metrics.get("max_drawdown", -1.0)
 
-            if is_p:
+            if cand.name in candidate_errors:
+                status = "FAILED"
+            elif is_p:
                 status = "PARETO_OPTIMAL"
             elif sh > 0.0 and dd > -0.60:
                 status = "QUALIFIED"
@@ -450,6 +478,8 @@ class ResearchTournament:
                 "lower_bounds": cand.lower_bounds,
                 "upper_bounds": cand.upper_bounds,
             }
+            if cand.name in candidate_errors:
+                params["evaluation_error"] = candidate_errors[cand.name]
 
             candidate_records.append(
                 CandidateRecord(
@@ -548,6 +578,9 @@ class ResearchTournament:
 
         holdout_results: dict[str, dict[str, float]] = {}
         for cand_record in experiment.candidates:
+            if cand_record.status == "FAILED":
+                holdout_results[cand_record.candidate_id] = {}
+                continue
             strategy = candidate_map.get(cand_record.name)
             if strategy is not None:
                 signals = strategy.generate_signals(h_prices, h_rebal_dates)
