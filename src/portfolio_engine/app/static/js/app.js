@@ -2224,7 +2224,7 @@ class PortfolioStudioApp {
     let minX = Math.min(-0.35, ...points.map((p) => p.x));
     let maxX = 0.0;
     let minY = Math.min(0.0, ...points.map((p) => p.y));
-    let maxY = Math.max(0.20, ...points.map((p) => p.y) * 1.15);
+    let maxY = Math.max(0.20, Math.max(...points.map((p) => p.y)) * 1.15);
 
     const scaleX = (val) => pad.left + ((val - minX) / (maxX - minX)) * plotW;
     const scaleY = (val) => height - pad.bottom - ((val - minY) / (maxY - minY)) * plotH;
@@ -2505,7 +2505,8 @@ class PortfolioStudioApp {
 
     // Set universe tickers if inputs available
     if (this.currentTournamentExperiment && Array.isArray(this.currentTournamentExperiment.universe)) {
-      this.state.selectedTickers = [...this.currentTournamentExperiment.universe];
+      this.state.tickers = [...this.currentTournamentExperiment.universe];
+      this.state.customWeights = null;
       this.renderTickerTags();
     }
 
