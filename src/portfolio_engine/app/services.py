@@ -542,15 +542,12 @@ def optimize_portfolio(request: OptimizationRequest) -> OptimizationResponse:
 def compute_optimization_lab(
     request: OptimizationLabRequest,
 ) -> OptimizationLabResponse:
-    """Compute Markowitz Efficient Frontier curve and benchmark strategic portfolios.
-    """
+    """Compute Markowitz Efficient Frontier curve and benchmark strategic portfolios."""
     unique_tickers = list(dict.fromkeys(request.tickers))
     if len(unique_tickers) < 2:
         raise ValueError("Optimization lab requires at least 2 distinct tickers")
 
-    prices = load_aligned_prices(
-        unique_tickers, request.start_date, request.end_date
-    )
+    prices = load_aligned_prices(unique_tickers, request.start_date, request.end_date)
     returns = pd.DataFrame(
         {symbol: simple_returns(prices[symbol]) for symbol in prices.columns},
         index=prices.index,
@@ -572,7 +569,7 @@ def compute_optimization_lab(
     # 1. Individual Assets
     individual_assets: list[FrontierAssetPoint] = []
     for ticker in unique_tickers:
-        asset_vol = float(np.sqrt(covariance.loc[ticker, ticker]))
+        asset_vol = float(np.sqrt(float(str(covariance.loc[ticker, ticker]))))
         asset_ret = float(expected_returns[ticker])
         asset_sharpe = (
             float((asset_ret - request.risk_free_rate) / asset_vol)
@@ -659,9 +656,7 @@ def compute_optimization_lab(
     # Hierarchical Risk Parity
     try:
         w_hrp = hierarchical_risk_parity(covariance)
-        portfolios.append(
-            _build_portfolio_response("hierarchical_risk_parity", w_hrp)
-        )
+        portfolios.append(_build_portfolio_response("hierarchical_risk_parity", w_hrp))
     except Exception:
         pass
 
@@ -716,16 +711,13 @@ def compute_optimization_lab(
 def compute_validation_simulation(
     request: ValidationSimulationRequest,
 ) -> ValidationSimulationResponse:
-    """Run forward Monte Carlo trajectories and transaction cost sensitivity analysis.
-    """
+    """Run forward Monte Carlo trajectories and cost sensitivity analysis."""
     unique_tickers = list(dict.fromkeys(request.tickers))
     if len(unique_tickers) < 2:
         raise ValueError("Validation simulation requires at least 2 distinct tickers")
 
-    market_prices, total_return_prices = (
-        load_aligned_market_and_total_return_prices(
-            unique_tickers, request.start_date, request.end_date
-        )
+    market_prices, total_return_prices = load_aligned_market_and_total_return_prices(
+        unique_tickers, request.start_date, request.end_date
     )
     returns = pd.DataFrame(
         {
@@ -738,7 +730,6 @@ def compute_validation_simulation(
         raise ValueError(
             "Insufficient history for validation simulation (need >= 20 days)"
         )
-
 
     # 1. Resolve weights
     if request.weights is not None and len(request.weights) > 0:
@@ -785,11 +776,11 @@ def compute_validation_simulation(
     trajectories = [
         MonteCarloTrajectoryPoint(
             period=int(idx) + 1,
-            p5=float(traj_df.loc[idx, "p5"]),
-            p25=float(traj_df.loc[idx, "p25"]),
-            p50=float(traj_df.loc[idx, "p50"]),
-            p75=float(traj_df.loc[idx, "p75"]),
-            p95=float(traj_df.loc[idx, "p95"]),
+            p5=float(str(traj_df.loc[idx, "p5"])),
+            p25=float(str(traj_df.loc[idx, "p25"])),
+            p50=float(str(traj_df.loc[idx, "p50"])),
+            p75=float(str(traj_df.loc[idx, "p75"])),
+            p95=float(str(traj_df.loc[idx, "p95"])),
         )
         for idx in traj_indices
     ]
@@ -835,7 +826,7 @@ def compute_validation_simulation(
 
     cost_sensitivities = [
         CostSensitivityPoint(
-            cost_bps=float(cost_bps),
+            cost_bps=float(str(cost_bps)),
             cagr=float(row["cagr"]),
             sharpe_ratio=float(row["sharpe_ratio"]),
             max_drawdown=float(row["max_drawdown"]),
@@ -843,7 +834,6 @@ def compute_validation_simulation(
         )
         for cost_bps, row in cost_df.iterrows()
     ]
-
 
     return ValidationSimulationResponse(
         trajectories=trajectories,
@@ -854,12 +844,10 @@ def compute_validation_simulation(
     )
 
 
-
 def compute_drawdown_episodes(
     nav: pd.Series[float], top_n: int = 5
 ) -> list[DrawdownEpisode]:
-    """Calculate top historical drawdown episodes with durations and recovery dates.
-    """
+    """Calculate top historical drawdown episodes with durations and recovery dates."""
     if len(nav) < 2:
         return []
 
@@ -1344,8 +1332,7 @@ def generate_app_tearsheet(request: TearsheetRequest) -> dict[str, Any]:
 
 
 def compute_macro_regimes() -> MacroRegimeAnalysis:
-    """Analyze macroeconomic indicators, yield curves and Dalio 4-regime quadrant.
-    """
+    """Analyze macroeconomic indicators, yield curves and Dalio 4-regime quadrant."""
     end_dt = date.today()
     start_dt = date(end_dt.year - 10, 1, 1)
     provider = FredProvider()
@@ -1395,7 +1382,7 @@ def compute_macro_regimes() -> MacroRegimeAnalysis:
             dates_rng = pd.date_range("2016-01-01", "2025-01-01", freq="ME")
             pts = []
             for d in dates_rng:
-                val = float(meta["fallback_val"])
+                val = float(str(meta["fallback_val"]))
                 if sid == "T10Y2Y":
                     val = 0.5 + 0.8 * float(np.sin(d.year * 0.5 + d.month * 0.1))
                 elif sid == "FEDFUNDS":
@@ -1425,14 +1412,10 @@ def compute_macro_regimes() -> MacroRegimeAnalysis:
         ]
 
         latest_val = (
-            float(dto_list[-1].value)
-            if dto_list
-            else float(meta["fallback_val"])
+            float(dto_list[-1].value) if dto_list else float(str(meta["fallback_val"]))
         )
         latest_date = dto_list[-1].date if dto_list else str(end_dt)
-        val_1y_ago = (
-            float(dto_list[-13].value) if len(dto_list) >= 13 else latest_val
-        )
+        val_1y_ago = float(dto_list[-13].value) if len(dto_list) >= 13 else latest_val
         change_1y = latest_val - val_1y_ago
 
         if sid == "T10Y2Y":
@@ -1453,11 +1436,7 @@ def compute_macro_regimes() -> MacroRegimeAnalysis:
             status_label = (
                 "Marché Complaisant (<16)"
                 if latest_val < 16.0
-                else (
-                    "Stress Modéré"
-                    if latest_val < 25.0
-                    else "Zone de Panique (>25)"
-                )
+                else ("Stress Modéré" if latest_val < 25.0 else "Zone de Panique (>25)")
             )
             status_color = (
                 "#059669"
@@ -1493,27 +1472,19 @@ def compute_macro_regimes() -> MacroRegimeAnalysis:
         (i.latest_value for i in indicators if i.series_id == "VIXCLS"), 15.2
     )
 
-    cpi_indicator = next(
-        (i for i in indicators if i.series_id == "CPIAUCSL"), None
-    )
+    cpi_indicator = next((i for i in indicators if i.series_id == "CPIAUCSL"), None)
     if cpi_indicator and len(cpi_indicator.timeseries) >= 13:
         cpi_now = cpi_indicator.timeseries[-1].value
         cpi_prev = cpi_indicator.timeseries[-13].value
-        cpi_yoy = (
-            float((cpi_now / cpi_prev) - 1.0) * 100.0 if cpi_prev > 0 else 2.8
-        )
+        cpi_yoy = float((cpi_now / cpi_prev) - 1.0) * 100.0 if cpi_prev > 0 else 2.8
     else:
         cpi_yoy = 2.8
 
     is_inverted = t10y2y_val < 0.0
     growth_status = (
-        "Ralentissement"
-        if is_inverted or vix_val > 22.0
-        else "Expansion Modérée"
+        "Ralentissement" if is_inverted or vix_val > 22.0 else "Expansion Modérée"
     )
-    inflation_status = (
-        "Inflation Élevée" if cpi_yoy > 3.2 else "Désinflation / Modérée"
-    )
+    inflation_status = "Inflation Élevée" if cpi_yoy > 3.2 else "Désinflation / Modérée"
 
     if (
         growth_status == "Expansion Modérée"
@@ -1532,8 +1503,7 @@ def compute_macro_regimes() -> MacroRegimeAnalysis:
         ]
         unfav = ["Cash / T-Bills (SHY)", "Obligations Long Terme (TLT)"]
     elif (
-        growth_status == "Expansion Modérée"
-        and inflation_status == "Inflation Élevée"
+        growth_status == "Expansion Modérée" and inflation_status == "Inflation Élevée"
     ):
         active_quad = "overheating"
         quad_lbl = "Régime 2 : Surchauffe & Inflation"
@@ -1549,10 +1519,7 @@ def compute_macro_regimes() -> MacroRegimeAnalysis:
             "Obligations Souveraines Nominales Longues",
             "Actions de Croissance à Haute Valorisation",
         ]
-    elif (
-        growth_status == "Ralentissement"
-        and inflation_status == "Inflation Élevée"
-    ):
+    elif growth_status == "Ralentissement" and inflation_status == "Inflation Élevée":
         active_quad = "stagflation"
         quad_lbl = "Régime 3 : Stagflation"
         quad_desc = (
@@ -1597,4 +1564,3 @@ def compute_macro_regimes() -> MacroRegimeAnalysis:
         vix_index=vix_val,
         indicators=indicators,
     )
-

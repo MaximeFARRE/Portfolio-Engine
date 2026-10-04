@@ -98,14 +98,11 @@ def api_optimization_lab(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@app.post(
-    "/api/validation-simulation", response_model=ValidationSimulationResponse
-)
+@app.post("/api/validation-simulation", response_model=ValidationSimulationResponse)
 def api_validation_simulation(
     request: ValidationSimulationRequest,
 ) -> ValidationSimulationResponse:
-    """Run forward Monte Carlo fan chart and transaction cost sensitivity analysis.
-    """
+    """Run forward Monte Carlo fan chart and transaction cost sensitivity analysis."""
     try:
         return compute_validation_simulation(request)
     except Exception as exc:

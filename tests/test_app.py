@@ -387,5 +387,3 @@ def test_macro_regimes_endpoint() -> None:
     assert "T10Y2Y" in sids
     assert "FEDFUNDS" in sids
     assert "VIXCLS" in sids
-
-

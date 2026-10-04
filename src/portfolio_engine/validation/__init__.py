@@ -31,6 +31,7 @@ from portfolio_engine.validation.stress import (
 from portfolio_engine.validation.types import BenchmarkComparison, RobustnessReport
 from portfolio_engine.validation.walk_forward import (
     WalkForwardResult,
+    walk_forward_backtest,
     walk_forward_evaluate,
 )
 
@@ -55,6 +56,7 @@ __all__ = [
     "robustness_report",
     "rolling_oos_splits",
     "train_test_split",
+    "walk_forward_backtest",
     "walk_forward_evaluate",
     "walk_forward_splits",
 ]

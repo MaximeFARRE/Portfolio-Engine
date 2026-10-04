@@ -127,6 +127,7 @@ from portfolio_engine.validation import (
     robustness_report,
     rolling_oos_splits,
     train_test_split,
+    walk_forward_backtest,
     walk_forward_evaluate,
     walk_forward_splits,
 )
@@ -238,6 +239,7 @@ __all__ = [
     "TimeSplit",
     "train_test_split",
     "view_uncertainty_from_confidences",
+    "walk_forward_backtest",
     "walk_forward_evaluate",
     "WalkForwardResult",
     "walk_forward_splits",

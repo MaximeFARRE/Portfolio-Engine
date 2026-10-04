@@ -86,3 +86,71 @@ def test_walk_forward_rejects_incomplete_or_misaligned_evaluation_returns() -> N
             lambda train: train,
             lambda _model, test: test["returns"].iloc[1:],
         )
+
+
+def test_walk_forward_backtest_continuous_execution() -> None:
+    from portfolio_engine.backtest.execution import ExecutionConfig
+    from portfolio_engine.strategies import OptimizationStrategy
+    from portfolio_engine.validation import walk_forward_backtest
+
+    dates = pd.date_range("2024-01-01", periods=60, freq="B")
+    prices = pd.DataFrame(
+        {
+            "SPY": [100.0 + i * 0.5 for i in range(60)],
+            "TLT": [100.0 - i * 0.2 for i in range(60)],
+        },
+        index=dates,
+    )
+
+    strategy = OptimizationStrategy(name="Equal Weight", method="equal_weight")
+    folds = walk_forward_splits(dates, train_size=20, test_size=10, step_size=10)
+    assert len(folds) >= 3
+
+    exec_config = ExecutionConfig(
+        transaction_cost_rate=0.001,
+        slippage_rate=0.0005,
+    )
+
+    result = walk_forward_backtest(
+        prices=prices,
+        strategy=strategy,
+        folds=folds,
+        initial_cash=10_000.0,
+        execution_config=exec_config,
+        rebalance_frequency="monthly",
+    )
+
+    # Starts on the first evaluation bar (the train end of fold 0)
+    assert result.nav.index[0] == folds[0].train_index[-1]
+    assert result.nav.index[-1] == folds[-1].test_index[-1]
+    # Check that fills happened and fees were accounted for
+    assert len(result.fills) > 0
+    total_costs = sum(f.fill.transaction_cost for f in result.fills)
+    assert total_costs > 0
+    # Portfolio NAV is positive and continuously tracked
+    assert (result.nav > 0).all()
+
+
+def test_walk_forward_backtest_validates_folds() -> None:
+    from portfolio_engine.strategies import OptimizationStrategy
+    from portfolio_engine.validation import TimeSplit, walk_forward_backtest
+
+    dates = pd.date_range("2024-01-01", periods=30, freq="B")
+    prices = pd.DataFrame({"A": range(30)}, index=dates)
+    strategy = OptimizationStrategy(name="Equal Weight", method="equal_weight")
+
+    # Empty folds
+    with pytest.raises(ValueError, match="empty"):
+        walk_forward_backtest(prices, strategy, [], 10_000.0)
+
+    # Overlapping folds: fold1 test is dates[10:16], fold2 test is dates[14:20]
+    fold1 = TimeSplit(dates[:10], dates[10:16])
+    fold2 = TimeSplit(dates[5:14], dates[14:20])
+    with pytest.raises(ValueError, match="overlap"):
+        walk_forward_backtest(prices, strategy, [fold1, fold2], 10_000.0)
+
+    # Reversed fold order
+    fold_a = TimeSplit(dates[:10], dates[10:15])
+    fold_b = TimeSplit(dates[10:20], dates[20:25])
+    with pytest.raises(ValueError, match="chronological"):
+        walk_forward_backtest(prices, strategy, [fold_b, fold_a], 10_000.0)

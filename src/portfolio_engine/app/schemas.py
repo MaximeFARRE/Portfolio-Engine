@@ -99,8 +99,7 @@ class FrontierAssetPoint(BaseModel):
 
 
 class OptimizationLabRequest(BaseModel):
-    """Request payload for Markowitz Frontier and multi-strategy comparison.
-    """
+    """Request payload for Markowitz Frontier and multi-strategy comparison."""
 
     tickers: list[str] = Field(..., min_length=2)
     start_date: str = "2015-01-01"
@@ -213,7 +212,6 @@ class MacroRegimeAnalysis(BaseModel):
     cpi_inflation_yoy: float
     vix_index: float
     indicators: list[MacroIndicatorSeries]
-
 
 
 class BacktestRequest(BaseModel):
