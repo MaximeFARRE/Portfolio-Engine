@@ -29,9 +29,7 @@ class MockDataProvider(BaseDataProvider):
     def name(self) -> str:
         return "mock"
 
-    def fetch_bars(
-        self, symbol: str, start: Any, end: Any
-    ) -> list[MarketBar]:
+    def fetch_bars(self, symbol: str, start: Any, end: Any) -> list[MarketBar]:
         dt1 = datetime(2023, 1, 3, 21, 0, tzinfo=UTC)
         dt2 = datetime(2023, 1, 4, 21, 0, tzinfo=UTC)
         return [
@@ -106,9 +104,7 @@ def test_instrument_resolver_disambiguation() -> None:
     def mock_currency(sym: str) -> str:
         return "EUR" if "AS" in sym else "GBP"
 
-    resolver = InstrumentResolver(
-        search_fn=mock_search, currency_fn=mock_currency
-    )
+    resolver = InstrumentResolver(search_fn=mock_search, currency_fn=mock_currency)
 
     # 1. Ambiguous resolution raises AmbiguousListingError in data layer
     with pytest.raises(AmbiguousListingError) as exc_info:
@@ -130,6 +126,7 @@ def test_instrument_resolver_disambiguation() -> None:
 @pytest.mark.anyio
 async def test_mcp_add_instrument_ambiguity_handling() -> None:
     store = DataStore(":memory:")
+
     # Mock with 2 listings
     def mock_search(isin: str) -> list[dict[str, Any]]:
         return [
@@ -150,21 +147,14 @@ async def test_mcp_add_instrument_ambiguity_handling() -> None:
     resolver = InstrumentResolver(
         search_fn=mock_search, currency_fn=lambda s: "EUR" if "AS" in s else "GBP"
     )
-    server = create_mcp_server(
-        role=McpRole.WRITE, store=store, resolver=resolver
-    )
+    server = create_mcp_server(role=McpRole.WRITE, store=store, resolver=resolver)
 
-    res = await server.call_tool(
-        "add_instrument_by_isin", {"isin": "IE00B4L5Y983"}
-    )
+    res = await server.call_tool("add_instrument_by_isin", {"isin": "IE00B4L5Y983"})
     assert isinstance(res, CallToolResult)
     data = res.structured_content
     assert data is not None
     assert data["status"] == "error"
-    assert (
-        data["error_code"]
-        == McpErrorCode.INSTRUMENT_RESOLUTION_AMBIGUOUS.value
-    )
+    assert data["error_code"] == McpErrorCode.INSTRUMENT_RESOLUTION_AMBIGUOUS.value
     assert len(data["details"]["candidates"]) == 2
     assert "suggestion" in data
 
@@ -185,9 +175,7 @@ async def test_mcp_add_instrument_by_isin_lifecycle() -> None:
             }
         ]
 
-    resolver = InstrumentResolver(
-        search_fn=mock_search, currency_fn=lambda _: "USD"
-    )
+    resolver = InstrumentResolver(search_fn=mock_search, currency_fn=lambda _: "USD")
     server = create_mcp_server(
         role=McpRole.WRITE,
         store=store,
@@ -197,9 +185,7 @@ async def test_mcp_add_instrument_by_isin_lifecycle() -> None:
 
     original_ensure = store.ensure_market_data
 
-    def patched_ensure(
-        symbols: Any, start: Any, end: Any, **kwargs: Any
-    ) -> None:
+    def patched_ensure(symbols: Any, start: Any, end: Any, **kwargs: Any) -> None:
         kwargs["provider"] = provider
         original_ensure(symbols, start, end, **kwargs)
 
@@ -221,9 +207,7 @@ async def test_mcp_add_instrument_by_isin_lifecycle() -> None:
     assert data["history"]["observations"] == 2
 
     # 2. Get instrument by symbol
-    inst_sym_res = await server.call_tool(
-        "get_instrument", {"identifier": "AAPL"}
-    )
+    inst_sym_res = await server.call_tool("get_instrument", {"identifier": "AAPL"})
     assert isinstance(inst_sym_res, CallToolResult)
     inst_data = inst_sym_res.structured_content
     assert inst_data is not None
@@ -241,9 +225,7 @@ async def test_mcp_add_instrument_by_isin_lifecycle() -> None:
     assert inst_isin_data["symbol"] == "AAPL"
 
     # 4. Search instruments
-    search_res = await server.call_tool(
-        "search_instruments", {"query": "Apple"}
-    )
+    search_res = await server.call_tool("search_instruments", {"query": "Apple"})
     assert isinstance(search_res, CallToolResult)
     search_data = search_res.structured_content
     assert search_data is not None
@@ -263,9 +245,7 @@ async def test_mcp_add_instrument_by_isin_lifecycle() -> None:
     admin_server = create_mcp_server(
         role=McpRole.ADMIN, store=store, audit_trail=audit, resolver=resolver
     )
-    del_res = await admin_server.call_tool(
-        "remove_instrument", {"symbol": "AAPL"}
-    )
+    del_res = await admin_server.call_tool("remove_instrument", {"symbol": "AAPL"})
     assert isinstance(del_res, CallToolResult)
     del_data = del_res.structured_content
     assert del_data is not None

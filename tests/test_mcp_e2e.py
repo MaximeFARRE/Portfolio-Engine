@@ -60,6 +60,7 @@ async def test_full_ai_research_and_backtest_pipeline_e2e(
     e2e_store: DataStore,
 ) -> None:
     """Simulate a complete AI workflow from introspection to tournament promotion."""
+
     def mock_search(isin: str) -> list[dict[str, Any]]:
         return [
             {
@@ -70,9 +71,7 @@ async def test_full_ai_research_and_backtest_pipeline_e2e(
             }
         ]
 
-    resolver = InstrumentResolver(
-        search_fn=mock_search, currency_fn=lambda _: "USD"
-    )
+    resolver = InstrumentResolver(search_fn=mock_search, currency_fn=lambda _: "USD")
     strat_reg = StrategyRegistry(e2e_store)
     e2e_store.ensure_market_data = lambda *args, **kwargs: None  # type: ignore[method-assign]
     server = create_mcp_server(
@@ -187,9 +186,7 @@ async def test_full_ai_research_and_backtest_pipeline_e2e(
     assert tourn_data["pareto_candidates_count"] >= 1
 
     # Step 7: Explore Pareto frontier
-    pareto_res = await server.call_tool(
-        "get_pareto_front", {"experiment_id": t_exp_id}
-    )
+    pareto_res = await server.call_tool("get_pareto_front", {"experiment_id": t_exp_id})
     assert isinstance(pareto_res, CallToolResult)
     p_data = pareto_res.structured_content
     assert p_data is not None

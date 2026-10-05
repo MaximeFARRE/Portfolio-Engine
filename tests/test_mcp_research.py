@@ -94,9 +94,7 @@ async def test_mcp_strategy_tournament_and_pareto_lifecycle(
     assert data["splits"]["holdout_quarantined"] is True
 
     # 2. Get Pareto Front
-    pareto_res = await server.call_tool(
-        "get_pareto_front", {"experiment_id": exp_id}
-    )
+    pareto_res = await server.call_tool("get_pareto_front", {"experiment_id": exp_id})
     assert isinstance(pareto_res, CallToolResult)
     p_data = pareto_res.structured_content
     assert p_data is not None

@@ -22,9 +22,7 @@ class McpRole(IntEnum):
         if isinstance(name, McpRole):
             return name
         if not name:
-            env_role = os.environ.get(
-                "PORTFOLIO_MCP_ROLE", "ADMIN"
-            ).strip().upper()
+            env_role = os.environ.get("PORTFOLIO_MCP_ROLE", "ADMIN").strip().upper()
             return cls[env_role] if env_role in cls.__members__ else cls.ADMIN
         clean = name.strip().upper()
         if clean in cls.__members__:
@@ -50,7 +48,5 @@ def check_permission(required: McpRole, active: McpRole) -> None:
                 "required_role": required.name,
                 "active_role": active.name,
             },
-            suggestion=(
-                f"Set PORTFOLIO_MCP_ROLE to at least '{required.name}'."
-            ),
+            suggestion=(f"Set PORTFOLIO_MCP_ROLE to at least '{required.name}'."),
         )

@@ -163,9 +163,7 @@ async def test_mcp_strategy_builder_tools_lifecycle() -> None:
         ]
     )
     registry = StrategyRegistry(store)
-    server = create_mcp_server(
-        role=McpRole.WRITE, store=store, strategy_reg=registry
-    )
+    server = create_mcp_server(role=McpRole.WRITE, store=store, strategy_reg=registry)
 
     definition_payload = {
         "name": "Global 60/40 ERC",
@@ -231,9 +229,7 @@ async def test_mcp_strategy_builder_tools_lifecycle() -> None:
     assert clone_data["definition"]["rebalance"] == "quarterly"
 
     # 6. Delete strategy
-    del_res = await server.call_tool(
-        "delete_strategy", {"strategy_id": strat_id}
-    )
+    del_res = await server.call_tool("delete_strategy", {"strategy_id": strat_id})
     assert isinstance(del_res, CallToolResult)
     del_data = del_res.structured_content
     assert del_data is not None

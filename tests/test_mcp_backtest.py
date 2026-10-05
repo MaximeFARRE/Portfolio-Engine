@@ -160,9 +160,7 @@ async def test_mcp_backtest_execution_and_granular_queries(
     assert len(alloc_data["allocations"]) >= 1
 
     # 8. Get experiment risk
-    risk_res = await server.call_tool(
-        "get_experiment_risk", {"experiment_id": exp_id}
-    )
+    risk_res = await server.call_tool("get_experiment_risk", {"experiment_id": exp_id})
     assert isinstance(risk_res, CallToolResult)
     risk_data = risk_res.structured_content
     assert risk_data is not None

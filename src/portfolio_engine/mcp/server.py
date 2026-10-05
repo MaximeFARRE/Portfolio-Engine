@@ -67,18 +67,10 @@ def create_mcp_server(
             check_permission(McpRole.READ, active_role)
 
             conn = data_store._conn
-            inst_count = conn.execute(
-                "SELECT COUNT(*) FROM instruments"
-            ).fetchone()[0]  # type: ignore[index]
-            bars_count = conn.execute(
-                "SELECT COUNT(*) FROM market_bars"
-            ).fetchone()[0]  # type: ignore[index]
+            inst_count = conn.execute("SELECT COUNT(*) FROM instruments").fetchone()[0]  # type: ignore[index]
+            bars_count = conn.execute("SELECT COUNT(*) FROM market_bars").fetchone()[0]  # type: ignore[index]
 
-            db_desc = (
-                str(data_store._db_path)
-                if data_store._db_path
-                else ":memory:"
-            )
+            db_desc = str(data_store._db_path) if data_store._db_path else ":memory:"
             result: dict[str, Any] = {
                 "status": "READY",
                 "version": "0.1.1",
@@ -308,12 +300,8 @@ def create_mcp_server(
             instruments: list[dict[str, Any]] = []
             for r in rows:
                 sym, name, a_class, curr, exch, isin_val, count, min_ts, max_ts = r
-                first_d = (
-                    str(pd.to_datetime(min_ts).date()) if min_ts else None
-                )
-                last_d = (
-                    str(pd.to_datetime(max_ts).date()) if max_ts else None
-                )
+                first_d = str(pd.to_datetime(min_ts).date()) if min_ts else None
+                last_d = str(pd.to_datetime(max_ts).date()) if max_ts else None
                 instruments.append(
                     {
                         "symbol": sym,
@@ -374,9 +362,7 @@ def create_mcp_server(
             if bars_df.empty:
                 raise McpError(
                     code=McpErrorCode.INSTRUMENT_NOT_FOUND,
-                    message=(
-                        f"No market data cached for symbol '{clean_symbol}'."
-                    ),
+                    message=(f"No market data cached for symbol '{clean_symbol}'."),
                     suggestion="Add it first via add_instrument_by_isin.",
                 )
 
@@ -400,9 +386,7 @@ def create_mcp_server(
             zero_closes = int((sorted_bars["close"] <= 0).sum())
             nan_closes = int(sorted_bars["close"].isna().sum())
 
-            is_healthy = (
-                zero_closes == 0 and nan_closes == 0 and len(sorted_bars) >= 20
-            )
+            is_healthy = zero_closes == 0 and nan_closes == 0 and len(sorted_bars) >= 20
             quality_report: dict[str, Any] = {
                 "symbol": clean_symbol,
                 "total_observations": len(sorted_bars),
@@ -487,9 +471,7 @@ def create_mcp_server(
             # 3. Ingest market history
             end_d = datetime.now(UTC).date()
             start_d = end_d - timedelta(days=int(max(history_years, 1) * 365.25))
-            data_store.ensure_market_data(
-                [listing.symbol], start=start_d, end=end_d
-            )
+            data_store.ensure_market_data([listing.symbol], start=start_d, end=end_d)
 
             # 4. Verify quality
             quality = get_data_quality(listing.symbol)
@@ -620,14 +602,10 @@ def create_mcp_server(
             sym = inst["symbol"]
             bars_df = data_store.get_market_bars(sym)
             first_d = (
-                str(bars_df["timestamp"].min().date())
-                if not bars_df.empty
-                else None
+                str(bars_df["timestamp"].min().date()) if not bars_df.empty else None
             )
             last_d = (
-                str(bars_df["timestamp"].max().date())
-                if not bars_df.empty
-                else None
+                str(bars_df["timestamp"].max().date()) if not bars_df.empty else None
             )
 
             res = dict(inst)
@@ -847,9 +825,7 @@ def create_mcp_server(
             if not valid:
                 raise McpError(
                     code=McpErrorCode.STRATEGY_INVALID,
-                    message=(
-                        f"Strategy constraints invalid: {'; '.join(errors)}"
-                    ),
+                    message=(f"Strategy constraints invalid: {'; '.join(errors)}"),
                     details={"errors": errors},
                     suggestion=(
                         "Adjust lower_bounds, upper_bounds, or fixed_weights "
@@ -1277,9 +1253,7 @@ def create_mcp_server(
                         "strategy_id": str(sid),
                         "strategy_name": str(sname),
                         "created_at": (
-                            dt.isoformat()
-                            if isinstance(dt, datetime)
-                            else str(dt)
+                            dt.isoformat() if isinstance(dt, datetime) else str(dt)
                         ),
                         "period": {"start": str(s_dt), "end": str(e_dt)},
                         "sharpe_ratio": m.get("sharpe_ratio"),

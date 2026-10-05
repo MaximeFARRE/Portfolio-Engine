@@ -80,9 +80,7 @@ def _generate_rebalance_dates(
     return [pd.Timestamp(ts) for ts in period_ends if ts < index[-1]]
 
 
-def _compute_drawdowns(
-    nav: pd.Series[float], top_n: int = 5
-) -> list[dict[str, Any]]:
+def _compute_drawdowns(nav: pd.Series[float], top_n: int = 5) -> list[dict[str, Any]]:
     """Compute top drawdown episodes with peak, trough, and recovery dates."""
     if len(nav) < 2:
         return []
@@ -267,9 +265,7 @@ def run_strategy_backtest(
 
     alloc_records: list[dict[str, Any]] = []
     for dt_ts, alloc in signals.items():
-        w_dict = {
-            inst.symbol: round(float(w), 4) for inst, w in alloc.weights.items()
-        }
+        w_dict = {inst.symbol: round(float(w), 4) for inst, w in alloc.weights.items()}
         alloc_records.append({"date": str(dt_ts.date()), "weights": w_dict})
 
     nav_series_data = [
@@ -420,6 +416,5 @@ def downsample_nav_points(
     }.get(frequency.lower(), "M")
     sampled = df.groupby(df["dt"].dt.to_period(freq_code)).last()
     return [
-        {"date": str(r["date"]), "nav": float(r["nav"])}
-        for _, r in sampled.iterrows()
+        {"date": str(r["date"]), "nav": float(r["nav"])} for _, r in sampled.iterrows()
     ]

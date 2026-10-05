@@ -14,9 +14,7 @@ from portfolio_engine.data.types import AssetClass
 class InstrumentResolutionError(Exception):
     """Raised when an instrument or ISIN cannot be resolved."""
 
-    def __init__(
-        self, message: str, details: dict[str, Any] | None = None
-    ) -> None:
+    def __init__(self, message: str, details: dict[str, Any] | None = None) -> None:
         super().__init__(message)
         self.message = message
         self.details = details or {}
@@ -25,9 +23,7 @@ class InstrumentResolutionError(Exception):
 class AmbiguousListingError(InstrumentResolutionError):
     """Raised when an ISIN maps to multiple listings across exchanges or currencies."""
 
-    def __init__(
-        self, message: str, candidates: list[dict[str, Any]]
-    ) -> None:
+    def __init__(self, message: str, candidates: list[dict[str, Any]]) -> None:
         super().__init__(message, details={"candidates": candidates})
         self.candidates = candidates
 
@@ -170,11 +166,7 @@ class InstrumentResolver:
             symbol = q.get("symbol")
             if not symbol or not isinstance(symbol, str):
                 continue
-            name = (
-                q.get("longname")
-                or q.get("shortname")
-                or symbol
-            )
+            name = q.get("longname") or q.get("shortname") or symbol
             exchange = q.get("exchDisp") or q.get("exchange") or "UNKNOWN"
             asset_class = self._map_asset_class(q.get("quoteType"))
             curr = currency_lookup(symbol)

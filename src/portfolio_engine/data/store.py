@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from datetime import date, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import duckdb
 import pandas as pd
@@ -98,14 +98,20 @@ class DataStore:
             self._conn.execute(
                 """
                 INSERT OR REPLACE INTO instruments
-                SELECT symbol, name, asset_class, currency, exchange, isin FROM temp_instruments;
+                SELECT
+                    symbol, name, asset_class, currency, exchange, isin
+                FROM temp_instruments;
                 """
             )
         else:
             self._conn.execute(
                 """
-                INSERT OR REPLACE INTO instruments (symbol, name, asset_class, currency, exchange)
-                SELECT symbol, name, asset_class, currency, exchange FROM temp_instruments;
+                INSERT OR REPLACE INTO instruments (
+                    symbol, name, asset_class, currency, exchange
+                )
+                SELECT
+                    symbol, name, asset_class, currency, exchange
+                FROM temp_instruments;
                 """
             )
         self._conn.unregister("temp_instruments")
@@ -485,10 +491,10 @@ class DataStore:
     def remove_instrument(self, symbol: str) -> bool:
         """Remove instrument and its associated market bars and corporate actions."""
         clean_sym = symbol.strip().upper()
-        exists = self._conn.execute(
+        row = self._conn.execute(
             "SELECT COUNT(*) FROM instruments WHERE UPPER(symbol) = ?", [clean_sym]
-        ).fetchone()[0] > 0  # type: ignore[index]
-        if not exists:
+        ).fetchone()
+        if not row or row[0] == 0:
             return False
         self._conn.execute(
             "DELETE FROM instruments WHERE UPPER(symbol) = ?", [clean_sym]

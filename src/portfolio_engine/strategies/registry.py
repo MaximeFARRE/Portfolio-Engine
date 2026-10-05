@@ -37,9 +37,7 @@ class StrategyRegistry:
         )
 
     def _next_strategy_id(self) -> str:
-        row = self._conn.execute(
-            "SELECT COUNT(*) FROM strategies"
-        ).fetchone()
+        row = self._conn.execute("SELECT COUNT(*) FROM strategies").fetchone()
         count = int(row[0]) if row else 0
         return f"STRAT-{count + 1:05d}"
 
@@ -54,9 +52,7 @@ class StrategyRegistry:
             raise ValueError(f"Cannot save invalid strategy: {'; '.join(errors)}")
 
         strat_id = (
-            strategy_id.strip().upper()
-            if strategy_id
-            else self._next_strategy_id()
+            strategy_id.strip().upper() if strategy_id else self._next_strategy_id()
         )
         now_ts = datetime.now(UTC)
 
@@ -111,9 +107,7 @@ class StrategyRegistry:
                     "strategy_id": str(sid),
                     "name": str(name),
                     "created_at": (
-                        dt.isoformat()
-                        if isinstance(dt, datetime)
-                        else str(dt)
+                        dt.isoformat() if isinstance(dt, datetime) else str(dt)
                     ),
                     "universe": json.loads(u_json) if u_json else [],
                     "method": str(method),
@@ -132,9 +126,7 @@ class StrategyRegistry:
         exists = int(row[0]) > 0 if row else False
         if not exists:
             return False
-        self._conn.execute(
-            "DELETE FROM strategies WHERE strategy_id = ?", [clean_id]
-        )
+        self._conn.execute("DELETE FROM strategies WHERE strategy_id = ?", [clean_id])
         return True
 
     def clone_strategy(

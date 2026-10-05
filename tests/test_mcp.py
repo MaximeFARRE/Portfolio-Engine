@@ -77,9 +77,7 @@ def mem_store() -> DataStore:
 @pytest.mark.anyio
 async def test_mcp_tool_listing_and_discovery(mem_store: DataStore) -> None:
     audit = AuditTrail()
-    server = create_mcp_server(
-        role=McpRole.ADMIN, store=mem_store, audit_trail=audit
-    )
+    server = create_mcp_server(role=McpRole.ADMIN, store=mem_store, audit_trail=audit)
     tools = await server.list_tools()
     tool_names = {t.name for t in tools}
 
@@ -93,9 +91,7 @@ async def test_mcp_tool_listing_and_discovery(mem_store: DataStore) -> None:
 @pytest.mark.anyio
 async def test_mcp_engine_status(mem_store: DataStore) -> None:
     audit = AuditTrail()
-    server = create_mcp_server(
-        role=McpRole.WRITE, store=mem_store, audit_trail=audit
-    )
+    server = create_mcp_server(role=McpRole.WRITE, store=mem_store, audit_trail=audit)
 
     res = await server.call_tool("get_engine_status", {})
     assert isinstance(res, CallToolResult)
@@ -127,9 +123,7 @@ async def test_mcp_strategy_capabilities(mem_store: DataStore) -> None:
     assert "maximum_sharpe" in allocator_methods
     assert "minimum_cvar" in allocator_methods
 
-    assert "ledoit_wolf" in [
-        c["method"] for c in data["covariance_estimators"]
-    ]
+    assert "ledoit_wolf" in [c["method"] for c in data["covariance_estimators"]]
     assert "monthly" in data["rebalancing_frequencies"]
 
 
@@ -174,9 +168,7 @@ async def test_mcp_list_instruments_and_data_quality(
 @pytest.mark.anyio
 async def test_mcp_audit_trail_and_permissions(mem_store: DataStore) -> None:
     audit = AuditTrail()
-    server = create_mcp_server(
-        role=McpRole.READ, store=mem_store, audit_trail=audit
-    )
+    server = create_mcp_server(role=McpRole.READ, store=mem_store, audit_trail=audit)
 
     await server.call_tool("get_engine_status", {})
     await server.call_tool("get_strategy_capabilities", {})

@@ -97,9 +97,7 @@ def run_tournament_research(
     )
 
     registry = ExperimentRegistry(store)
-    tournament = ResearchTournament(
-        config=config, datastore=store, registry=registry
-    )
+    tournament = ResearchTournament(config=config, datastore=store, registry=registry)
 
     strat_market = market_prices[clean_universe].copy()
     strat_tr = tr_prices[clean_universe].copy()
@@ -129,12 +127,8 @@ def run_tournament_research(
                 "pareto_rank": c.pareto_rank,
                 "status": c.status,
                 "train_sharpe": tr_m.get("sharpe_ratio"),
-                "val_sharpe": (
-                    val_m.get("sharpe_ratio") if c.val_metrics else None
-                ),
-                "oos_sharpe": (
-                    oos_m.get("sharpe_ratio") if c.oos_metrics else None
-                ),
+                "val_sharpe": (val_m.get("sharpe_ratio") if c.val_metrics else None),
+                "oos_sharpe": (oos_m.get("sharpe_ratio") if c.oos_metrics else None),
                 "oos_max_drawdown": (
                     oos_m.get("max_drawdown") if c.oos_metrics else None
                 ),

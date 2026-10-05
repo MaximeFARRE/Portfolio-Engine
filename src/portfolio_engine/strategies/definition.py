@@ -37,9 +37,7 @@ METHOD_ALIASES: dict[str, StrategyMethod] = {
     "static": "fixed_allocation",
 }
 
-RebalanceFrequency = Literal[
-    "daily", "weekly", "monthly", "quarterly", "annual"
-]
+RebalanceFrequency = Literal["daily", "weekly", "monthly", "quarterly", "annual"]
 
 
 class AllocationSpec(BaseModel):
@@ -203,9 +201,7 @@ def validate_strategy_definition(
                     )
             tot_w = sum(clean_fw.values())
             if abs(tot_w - 1.0) > 0.01:
-                errors.append(
-                    f"fixed_weights must sum to 1.0, got sum {tot_w:.4f}."
-                )
+                errors.append(f"fixed_weights must sum to 1.0, got sum {tot_w:.4f}.")
 
     return len(errors) == 0, errors
 
@@ -214,9 +210,7 @@ def compile_strategy(definition: StrategyDefinition) -> OptimizationStrategy:
     """Compile declarative StrategyDefinition into executable OptimizationStrategy."""
     valid, errors = validate_strategy_definition(definition)
     if not valid:
-        raise ValueError(
-            f"Cannot compile invalid strategy: {'; '.join(errors)}"
-        )
+        raise ValueError(f"Cannot compile invalid strategy: {'; '.join(errors)}")
 
     canon_method = normalize_method(definition.allocation.type)
     params = definition.allocation.parameters
@@ -224,9 +218,7 @@ def compile_strategy(definition: StrategyDefinition) -> OptimizationStrategy:
     fixed_weights = None
     if canon_method == "fixed_allocation":
         raw_fw = params.get("fixed_weights", {})
-        fixed_weights = {
-            k.strip().upper(): float(v) for k, v in raw_fw.items()
-        }
+        fixed_weights = {k.strip().upper(): float(v) for k, v in raw_fw.items()}
 
     return OptimizationStrategy(
         name=definition.name,
