@@ -49,8 +49,10 @@ class DataStore:
                 name VARCHAR,
                 asset_class VARCHAR,
                 currency VARCHAR,
-                exchange VARCHAR
+                exchange VARCHAR,
+                isin VARCHAR
             );
+            ALTER TABLE instruments ADD COLUMN IF NOT EXISTS isin VARCHAR;
             CREATE TABLE IF NOT EXISTS market_bars (
                 symbol VARCHAR,
                 timestamp TIMESTAMPTZ,
@@ -92,12 +94,20 @@ class DataStore:
         if df.empty:
             return
         self._conn.register("temp_instruments", df)
-        self._conn.execute(
-            """
-            INSERT OR REPLACE INTO instruments
-            SELECT symbol, name, asset_class, currency, exchange FROM temp_instruments;
-            """
-        )
+        if "isin" in df.columns:
+            self._conn.execute(
+                """
+                INSERT OR REPLACE INTO instruments
+                SELECT symbol, name, asset_class, currency, exchange, isin FROM temp_instruments;
+                """
+            )
+        else:
+            self._conn.execute(
+                """
+                INSERT OR REPLACE INTO instruments (symbol, name, asset_class, currency, exchange)
+                SELECT symbol, name, asset_class, currency, exchange FROM temp_instruments;
+                """
+            )
         self._conn.unregister("temp_instruments")
 
     def insert_market_bars(self, bars: Sequence[MarketBar] | pd.DataFrame) -> None:
@@ -448,6 +458,48 @@ class DataStore:
                 "Insufficient common observations across assets after alignment."
             )
         return aligned_market.loc[final_idx], aligned_tr.loc[final_idx]
+
+    def get_instrument(self, identifier: str) -> dict[str, Any] | None:
+        """Fetch instrument metadata by symbol or ISIN."""
+        clean_id = identifier.strip().upper()
+        row = self._conn.execute(
+            """
+            SELECT symbol, name, asset_class, currency, exchange, isin
+            FROM instruments
+            WHERE UPPER(symbol) = ? OR UPPER(COALESCE(isin, '')) = ?
+            LIMIT 1
+            """,
+            [clean_id, clean_id],
+        ).fetchone()
+        if not row:
+            return None
+        return {
+            "symbol": row[0],
+            "name": row[1],
+            "asset_class": row[2],
+            "currency": row[3],
+            "exchange": row[4],
+            "isin": row[5],
+        }
+
+    def remove_instrument(self, symbol: str) -> bool:
+        """Remove instrument and its associated market bars and corporate actions."""
+        clean_sym = symbol.strip().upper()
+        exists = self._conn.execute(
+            "SELECT COUNT(*) FROM instruments WHERE UPPER(symbol) = ?", [clean_sym]
+        ).fetchone()[0] > 0  # type: ignore[index]
+        if not exists:
+            return False
+        self._conn.execute(
+            "DELETE FROM instruments WHERE UPPER(symbol) = ?", [clean_sym]
+        )
+        self._conn.execute(
+            "DELETE FROM market_bars WHERE UPPER(symbol) = ?", [clean_sym]
+        )
+        self._conn.execute(
+            "DELETE FROM corporate_actions WHERE UPPER(symbol) = ?", [clean_sym]
+        )
+        return True
 
     def export_to_parquet(self, directory: str | Path) -> None:
         """Export all database tables to parquet files in the given directory."""

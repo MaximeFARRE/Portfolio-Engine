@@ -10,6 +10,11 @@ from portfolio_engine.data.providers import (
     StooqProvider,
     YahooProvider,
 )
+from portfolio_engine.data.resolver import (
+    InstrumentResolver,
+    ResolvedListing,
+    validate_isin,
+)
 from portfolio_engine.data.store import DataStore, get_default_datastore
 from portfolio_engine.data.total_return import compute_total_return_series
 from portfolio_engine.data.types import (
@@ -30,11 +35,14 @@ __all__ = [
     "FredProvider",
     "get_default_datastore",
     "InstrumentRecord",
+    "InstrumentResolver",
     "load_yahoo_adjusted_close",
     "load_yahoo_close",
     "MacroPoint",
     "MarketBar",
+    "ResolvedListing",
     "StooqProvider",
     "compute_total_return_series",
+    "validate_isin",
     "YahooProvider",
 ]

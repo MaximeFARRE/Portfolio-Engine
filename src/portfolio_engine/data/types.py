@@ -19,6 +19,7 @@ class InstrumentRecord:
     asset_class: AssetClass
     currency: str = "USD"
     exchange: str = "UNKNOWN"
+    isin: str | None = None
 
 
 @dataclass(frozen=True)

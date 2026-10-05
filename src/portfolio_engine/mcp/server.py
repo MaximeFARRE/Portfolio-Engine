@@ -3,12 +3,19 @@
 from __future__ import annotations
 
 import time
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pandas as pd
 from mcp.server.mcpserver import MCPServer
 
+from portfolio_engine.data.resolver import (
+    AmbiguousListingError,
+    InstrumentResolutionError,
+    InstrumentResolver,
+)
 from portfolio_engine.data.store import DataStore, get_default_datastore
+from portfolio_engine.data.types import InstrumentRecord
 from portfolio_engine.mcp.audit import AuditTrail, get_default_audit_trail
 from portfolio_engine.mcp.errors import McpError, McpErrorCode
 from portfolio_engine.mcp.permissions import McpRole, check_permission
@@ -18,11 +25,13 @@ def create_mcp_server(
     role: McpRole | str | None = None,
     store: DataStore | None = None,
     audit_trail: AuditTrail | None = None,
+    resolver: InstrumentResolver | None = None,
 ) -> MCPServer:
     """Build and configure the Portfolio Engine MCP Server."""
     active_role = McpRole.from_string(role)
     data_store = store or get_default_datastore()
     audit = audit_trail or get_default_audit_trail()
+    inst_resolver = resolver or InstrumentResolver()
 
     mcp = MCPServer(
         name="portfolio-engine",
@@ -267,18 +276,19 @@ def create_mcp_server(
                     i.asset_class,
                     i.currency,
                     i.exchange,
+                    i.isin,
                     COUNT(b.timestamp) AS bar_count,
                     MIN(b.timestamp) AS min_timestamp,
                     MAX(b.timestamp) AS max_timestamp
                 FROM instruments i
                 LEFT JOIN market_bars b ON i.symbol = b.symbol
-                GROUP BY i.symbol, i.name, i.asset_class, i.currency, i.exchange
+                GROUP BY i.symbol, i.name, i.asset_class, i.currency, i.exchange, i.isin
                 ORDER BY i.symbol ASC
             """
             rows = data_store._conn.execute(query).fetchall()
             instruments: list[dict[str, Any]] = []
             for r in rows:
-                sym, name, a_class, curr, exch, count, min_ts, max_ts = r
+                sym, name, a_class, curr, exch, isin_val, count, min_ts, max_ts = r
                 first_d = (
                     str(pd.to_datetime(min_ts).date()) if min_ts else None
                 )
@@ -292,6 +302,7 @@ def create_mcp_server(
                         "asset_class": a_class,
                         "currency": curr,
                         "exchange": exch,
+                        "isin": isin_val,
                         "observations": int(count) if count else 0,
                         "first_date": first_d,
                         "last_date": last_d,
@@ -344,8 +355,10 @@ def create_mcp_server(
             if bars_df.empty:
                 raise McpError(
                     code=McpErrorCode.INSTRUMENT_NOT_FOUND,
-                    message=f"No market data cached for symbol '{clean_symbol}'.",
-                    suggestion="Fetch this instrument first via data loader.",
+                    message=(
+                        f"No market data cached for symbol '{clean_symbol}'."
+                    ),
+                    suggestion="Add it first via add_instrument_by_isin.",
                 )
 
             actions_df = data_store.get_corporate_actions(clean_symbol)
@@ -409,6 +422,355 @@ def create_mcp_server(
             return McpError(
                 code=McpErrorCode.INTERNAL_ERROR,
                 message=f"Failed to check data quality for '{symbol}': {exc}",
+            ).to_dict()
+
+    @mcp.tool()
+    def add_instrument_by_isin(
+        isin: str,
+        preferred_currency: str | None = None,
+        preferred_exchange: str | None = None,
+        history_years: int = 10,
+    ) -> dict[str, Any]:
+        """Validate ISIN, resolve listing, fetch history, and cache in DuckDB."""
+        t0 = time.perf_counter()
+        tool_name = "add_instrument_by_isin"
+        args = {
+            "isin": isin,
+            "preferred_currency": preferred_currency,
+            "preferred_exchange": preferred_exchange,
+            "history_years": history_years,
+        }
+        try:
+            check_permission(McpRole.WRITE, active_role)
+
+            clean_isin = isin.strip().upper()
+            # 1. Resolve ISIN
+            listing = inst_resolver.resolve_isin(
+                clean_isin,
+                preferred_currency=preferred_currency,
+                preferred_exchange=preferred_exchange,
+            )
+
+            # 2. Ingest metadata into DuckDB
+            data_store.insert_instruments(
+                [
+                    InstrumentRecord(
+                        symbol=listing.symbol,
+                        name=listing.name,
+                        asset_class=listing.asset_class,
+                        currency=listing.currency,
+                        exchange=listing.exchange,
+                        isin=clean_isin,
+                    )
+                ]
+            )
+
+            # 3. Ingest market history
+            end_d = datetime.now(UTC).date()
+            start_d = end_d - timedelta(days=int(max(history_years, 1) * 365.25))
+            data_store.ensure_market_data(
+                [listing.symbol], start=start_d, end=end_d
+            )
+
+            # 4. Verify quality
+            quality = get_data_quality(listing.symbol)
+
+            response: dict[str, Any] = {
+                "status": "READY",
+                "isin": clean_isin,
+                "symbol": listing.symbol,
+                "name": listing.name,
+                "asset_class": listing.asset_class,
+                "currency": listing.currency,
+                "exchange": listing.exchange,
+                "provider": listing.provider,
+                "history": {
+                    "first_date": quality.get("first_date"),
+                    "last_date": quality.get("last_date"),
+                    "observations": quality.get("total_observations", 0),
+                },
+                "data_quality": quality.get("status", "READY"),
+            }
+
+            audit.record(
+                tool_name=tool_name,
+                role=active_role.name,
+                arguments=args,
+                status="SUCCESS",
+                duration_ms=(time.perf_counter() - t0) * 1000.0,
+            )
+            return response
+        except AmbiguousListingError as exc:
+            err = McpError(
+                code=McpErrorCode.INSTRUMENT_RESOLUTION_AMBIGUOUS,
+                message=exc.message,
+                details=exc.details,
+                suggestion=(
+                    "Specify 'preferred_currency' (e.g. 'EUR') or "
+                    "'preferred_exchange' (e.g. 'LSE') to select a listing."
+                ),
+            )
+            audit.record(
+                tool_name=tool_name,
+                role=active_role.name,
+                arguments=args,
+                status="ERROR",
+                duration_ms=(time.perf_counter() - t0) * 1000.0,
+                error_code=err.code,
+                error_message=err.message,
+            )
+            return err.to_dict()
+        except InstrumentResolutionError as exc:
+            err = McpError(
+                code=McpErrorCode.INSTRUMENT_NOT_FOUND,
+                message=exc.message,
+                details=exc.details,
+                suggestion="Verify the ISIN or check provider listings.",
+            )
+            audit.record(
+                tool_name=tool_name,
+                role=active_role.name,
+                arguments=args,
+                status="ERROR",
+                duration_ms=(time.perf_counter() - t0) * 1000.0,
+                error_code=err.code,
+                error_message=err.message,
+            )
+            return err.to_dict()
+        except ValueError as exc:
+            err = McpError(
+                code=McpErrorCode.INVALID_ARGUMENTS,
+                message=str(exc),
+                suggestion="Check the 12-character format and check digit.",
+            )
+            audit.record(
+                tool_name=tool_name,
+                role=active_role.name,
+                arguments=args,
+                status="ERROR",
+                duration_ms=(time.perf_counter() - t0) * 1000.0,
+                error_code=err.code,
+                error_message=err.message,
+            )
+            return err.to_dict()
+        except McpError as exc:
+            audit.record(
+                tool_name=tool_name,
+                role=active_role.name,
+                arguments=args,
+                status="ERROR",
+                duration_ms=(time.perf_counter() - t0) * 1000.0,
+                error_code=exc.code,
+                error_message=exc.message,
+            )
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            audit.record(
+                tool_name=tool_name,
+                role=active_role.name,
+                arguments=args,
+                status="ERROR",
+                duration_ms=(time.perf_counter() - t0) * 1000.0,
+                error_code=McpErrorCode.INTERNAL_ERROR.value,
+                error_message=str(exc),
+            )
+            return McpError(
+                code=McpErrorCode.INTERNAL_ERROR,
+                message=f"Failed to add instrument for ISIN '{isin}': {exc}",
+            ).to_dict()
+
+    @mcp.tool()
+    def get_instrument(identifier: str) -> dict[str, Any]:
+        """Fetch instrument metadata and cache summary by symbol or ISIN."""
+        t0 = time.perf_counter()
+        tool_name = "get_instrument"
+        args = {"identifier": identifier}
+        try:
+            check_permission(McpRole.READ, active_role)
+
+            clean_id = identifier.strip().upper()
+            inst = data_store.get_instrument(clean_id)
+            if not inst:
+                raise McpError(
+                    code=McpErrorCode.INSTRUMENT_NOT_FOUND,
+                    message=f"Instrument '{clean_id}' not found in database.",
+                    suggestion="Add it first via add_instrument_by_isin.",
+                )
+
+            # Check cached observations
+            sym = inst["symbol"]
+            bars_df = data_store.get_market_bars(sym)
+            first_d = (
+                str(bars_df["timestamp"].min().date())
+                if not bars_df.empty
+                else None
+            )
+            last_d = (
+                str(bars_df["timestamp"].max().date())
+                if not bars_df.empty
+                else None
+            )
+
+            res = dict(inst)
+            res["observations"] = len(bars_df)
+            res["first_date"] = first_d
+            res["last_date"] = last_d
+
+            audit.record(
+                tool_name=tool_name,
+                role=active_role.name,
+                arguments=args,
+                status="SUCCESS",
+                duration_ms=(time.perf_counter() - t0) * 1000.0,
+            )
+            return res
+        except McpError as exc:
+            audit.record(
+                tool_name=tool_name,
+                role=active_role.name,
+                arguments=args,
+                status="ERROR",
+                duration_ms=(time.perf_counter() - t0) * 1000.0,
+                error_code=exc.code,
+                error_message=exc.message,
+            )
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(
+                code=McpErrorCode.INTERNAL_ERROR,
+                message=f"Failed to get instrument '{identifier}': {exc}",
+            ).to_dict()
+
+    @mcp.tool()
+    def search_instruments(query: str, limit: int = 10) -> dict[str, Any]:
+        """Search reference market data provider for instruments."""
+        t0 = time.perf_counter()
+        tool_name = "search_instruments"
+        args = {"query": query, "limit": limit}
+        try:
+            check_permission(McpRole.READ, active_role)
+
+            results = inst_resolver.search(query, limit=limit)
+            response = {"count": len(results), "results": results}
+
+            audit.record(
+                tool_name=tool_name,
+                role=active_role.name,
+                arguments=args,
+                status="SUCCESS",
+                duration_ms=(time.perf_counter() - t0) * 1000.0,
+            )
+            return response
+        except McpError as exc:
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(
+                code=McpErrorCode.INTERNAL_ERROR,
+                message=f"Search failed for '{query}': {exc}",
+            ).to_dict()
+
+    @mcp.tool()
+    def refresh_instrument(symbol: str, history_years: int = 10) -> dict[str, Any]:
+        """Refresh market bars and corporate actions up to the current date."""
+        t0 = time.perf_counter()
+        tool_name = "refresh_instrument"
+        args = {"symbol": symbol, "history_years": history_years}
+        try:
+            check_permission(McpRole.WRITE, active_role)
+
+            clean_sym = symbol.strip().upper()
+            inst = data_store.get_instrument(clean_sym)
+            if not inst:
+                raise McpError(
+                    code=McpErrorCode.INSTRUMENT_NOT_FOUND,
+                    message=f"Instrument '{clean_sym}' not found in database.",
+                    suggestion="Add the instrument first via add_instrument_by_isin.",
+                )
+
+            end_d = datetime.now(UTC).date()
+            start_d = end_d - timedelta(days=int(max(history_years, 1) * 365.25))
+            data_store.ensure_market_data([clean_sym], start=start_d, end=end_d)
+
+            quality = get_data_quality(clean_sym)
+            res = {
+                "status": "REFRESHED",
+                "symbol": clean_sym,
+                "observations": quality.get("total_observations", 0),
+                "first_date": quality.get("first_date"),
+                "last_date": quality.get("last_date"),
+                "data_quality": quality.get("status"),
+            }
+
+            audit.record(
+                tool_name=tool_name,
+                role=active_role.name,
+                arguments=args,
+                status="SUCCESS",
+                duration_ms=(time.perf_counter() - t0) * 1000.0,
+            )
+            return res
+        except McpError as exc:
+            audit.record(
+                tool_name=tool_name,
+                role=active_role.name,
+                arguments=args,
+                status="ERROR",
+                duration_ms=(time.perf_counter() - t0) * 1000.0,
+                error_code=exc.code,
+                error_message=exc.message,
+            )
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(
+                code=McpErrorCode.INTERNAL_ERROR,
+                message=f"Failed to refresh '{symbol}': {exc}",
+            ).to_dict()
+
+    @mcp.tool()
+    def remove_instrument(symbol: str) -> dict[str, Any]:
+        """Delete an instrument and its historical bars from DuckDB."""
+        t0 = time.perf_counter()
+        tool_name = "remove_instrument"
+        args = {"symbol": symbol}
+        try:
+            check_permission(McpRole.ADMIN, active_role)
+
+            clean_sym = symbol.strip().upper()
+            removed = data_store.remove_instrument(clean_sym)
+            if not removed:
+                raise McpError(
+                    code=McpErrorCode.INSTRUMENT_NOT_FOUND,
+                    message=f"Instrument '{clean_sym}' does not exist in database.",
+                )
+
+            res = {
+                "status": "REMOVED",
+                "symbol": clean_sym,
+                "message": f"Instrument '{clean_sym}' and its bars were deleted.",
+            }
+            audit.record(
+                tool_name=tool_name,
+                role=active_role.name,
+                arguments=args,
+                status="SUCCESS",
+                duration_ms=(time.perf_counter() - t0) * 1000.0,
+            )
+            return res
+        except McpError as exc:
+            audit.record(
+                tool_name=tool_name,
+                role=active_role.name,
+                arguments=args,
+                status="ERROR",
+                duration_ms=(time.perf_counter() - t0) * 1000.0,
+                error_code=exc.code,
+                error_message=exc.message,
+            )
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(
+                code=McpErrorCode.INTERNAL_ERROR,
+                message=f"Failed to remove '{symbol}': {exc}",
             ).to_dict()
 
     @mcp.tool()
