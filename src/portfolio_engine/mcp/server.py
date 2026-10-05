@@ -19,6 +19,11 @@ from portfolio_engine.data.types import InstrumentRecord
 from portfolio_engine.mcp.audit import AuditTrail, get_default_audit_trail
 from portfolio_engine.mcp.errors import McpError, McpErrorCode
 from portfolio_engine.mcp.permissions import McpRole, check_permission
+from portfolio_engine.strategies.definition import (
+    StrategyDefinition,
+    validate_strategy_definition,
+)
+from portfolio_engine.strategies.registry import StrategyRegistry
 
 
 def create_mcp_server(
@@ -26,12 +31,14 @@ def create_mcp_server(
     store: DataStore | None = None,
     audit_trail: AuditTrail | None = None,
     resolver: InstrumentResolver | None = None,
+    strategy_reg: StrategyRegistry | None = None,
 ) -> MCPServer:
     """Build and configure the Portfolio Engine MCP Server."""
     active_role = McpRole.from_string(role)
     data_store = store or get_default_datastore()
     audit = audit_trail or get_default_audit_trail()
     inst_resolver = resolver or InstrumentResolver()
+    strat_registry = strategy_reg or StrategyRegistry(data_store)
 
     mcp = MCPServer(
         name="portfolio-engine",
@@ -771,6 +778,264 @@ def create_mcp_server(
             return McpError(
                 code=McpErrorCode.INTERNAL_ERROR,
                 message=f"Failed to remove '{symbol}': {exc}",
+            ).to_dict()
+
+    @mcp.tool()
+    def validate_strategy(definition: dict[str, Any]) -> dict[str, Any]:
+        """Check quantitative feasibility, weight bounds, and syntax of a strategy."""
+        t0 = time.perf_counter()
+        tool_name = "validate_strategy"
+        args = {"strategy_name": definition.get("name")}
+        try:
+            check_permission(McpRole.READ, active_role)
+            valid, errors = validate_strategy_definition(definition)
+            result = {
+                "valid": valid,
+                "errors": errors,
+                "strategy_name": definition.get("name"),
+            }
+            audit.record(
+                tool_name=tool_name,
+                role=active_role.name,
+                arguments=args,
+                status="SUCCESS",
+                duration_ms=(time.perf_counter() - t0) * 1000.0,
+            )
+            return result
+        except McpError as exc:
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(
+                code=McpErrorCode.STRATEGY_INVALID,
+                message=f"Validation failed: {exc}",
+            ).to_dict()
+
+    @mcp.tool()
+    def create_strategy(definition: dict[str, Any]) -> dict[str, Any]:
+        """Validate and persist a new declarative strategy configuration."""
+        t0 = time.perf_counter()
+        tool_name = "create_strategy"
+        args = {"strategy_name": definition.get("name")}
+        try:
+            check_permission(McpRole.WRITE, active_role)
+
+            try:
+                strat_def = StrategyDefinition.model_validate(definition)
+            except Exception as exc:  # noqa: BLE001
+                raise McpError(
+                    code=McpErrorCode.STRATEGY_INVALID,
+                    message=f"Strategy schema validation error: {exc}",
+                    suggestion=(
+                        "Verify required fields: name, universe, allocation, "
+                        "rebalance, constraints."
+                    ),
+                ) from exc
+
+            valid, errors = validate_strategy_definition(strat_def)
+            if not valid:
+                raise McpError(
+                    code=McpErrorCode.STRATEGY_INVALID,
+                    message=(
+                        f"Strategy constraints invalid: {'; '.join(errors)}"
+                    ),
+                    details={"errors": errors},
+                    suggestion=(
+                        "Adjust lower_bounds, upper_bounds, or fixed_weights "
+                        "to be feasible."
+                    ),
+                )
+
+            # Check universe symbols in cache
+            warnings: list[str] = []
+            for sym in strat_def.universe:
+                if not data_store.get_instrument(sym):
+                    warnings.append(
+                        f"Symbol '{sym}' is not yet cached in database. "
+                        "Call add_instrument_by_isin before running backtest."
+                    )
+
+            strat_id = strat_registry.save_strategy(strat_def)
+            res = {
+                "status": "CREATED",
+                "strategy_id": strat_id,
+                "name": strat_def.name,
+                "universe": strat_def.universe,
+                "method": strat_def.allocation.type,
+                "rebalance": strat_def.rebalance,
+                "warnings": warnings,
+            }
+
+            audit.record(
+                tool_name=tool_name,
+                role=active_role.name,
+                arguments=args,
+                status="SUCCESS",
+                duration_ms=(time.perf_counter() - t0) * 1000.0,
+            )
+            return res
+        except McpError as exc:
+            audit.record(
+                tool_name=tool_name,
+                role=active_role.name,
+                arguments=args,
+                status="ERROR",
+                duration_ms=(time.perf_counter() - t0) * 1000.0,
+                error_code=exc.code,
+                error_message=exc.message,
+            )
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(
+                code=McpErrorCode.INTERNAL_ERROR,
+                message=f"Failed to create strategy: {exc}",
+            ).to_dict()
+
+    @mcp.tool()
+    def get_strategy(strategy_id: str) -> dict[str, Any]:
+        """Fetch full declarative definition of a registered strategy by ID."""
+        t0 = time.perf_counter()
+        tool_name = "get_strategy"
+        args = {"strategy_id": strategy_id}
+        try:
+            check_permission(McpRole.READ, active_role)
+
+            clean_id = strategy_id.strip().upper()
+            strat = strat_registry.get_strategy(clean_id)
+            if not strat:
+                raise McpError(
+                    code=McpErrorCode.INSTRUMENT_NOT_FOUND,
+                    message=f"Strategy '{clean_id}' not found.",
+                    suggestion="Call list_strategies to view existing strategy IDs.",
+                )
+
+            res = {
+                "strategy_id": clean_id,
+                "definition": strat.model_dump(),
+            }
+
+            audit.record(
+                tool_name=tool_name,
+                role=active_role.name,
+                arguments=args,
+                status="SUCCESS",
+                duration_ms=(time.perf_counter() - t0) * 1000.0,
+            )
+            return res
+        except McpError as exc:
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(
+                code=McpErrorCode.INTERNAL_ERROR,
+                message=f"Failed to get strategy '{strategy_id}': {exc}",
+            ).to_dict()
+
+    @mcp.tool()
+    def list_strategies(limit: int = 100) -> dict[str, Any]:
+        """List all strategies saved in the strategy registry."""
+        t0 = time.perf_counter()
+        tool_name = "list_strategies"
+        try:
+            check_permission(McpRole.READ, active_role)
+            items = strat_registry.list_strategies(limit=min(limit, 200))
+            res = {"count": len(items), "strategies": items}
+
+            audit.record(
+                tool_name=tool_name,
+                role=active_role.name,
+                arguments={},
+                status="SUCCESS",
+                duration_ms=(time.perf_counter() - t0) * 1000.0,
+            )
+            return res
+        except McpError as exc:
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(
+                code=McpErrorCode.INTERNAL_ERROR,
+                message=f"Failed to list strategies: {exc}",
+            ).to_dict()
+
+    @mcp.tool()
+    def clone_strategy(
+        strategy_id: str,
+        new_name: str | None = None,
+        overrides: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Clone an existing strategy with optional parameter overrides."""
+        t0 = time.perf_counter()
+        tool_name = "clone_strategy"
+        args = {"strategy_id": strategy_id, "new_name": new_name}
+        try:
+            check_permission(McpRole.WRITE, active_role)
+
+            clean_id = strategy_id.strip().upper()
+            try:
+                new_id, cloned_def = strat_registry.clone_strategy(
+                    clean_id, new_name=new_name, overrides=overrides
+                )
+            except KeyError as exc:
+                raise McpError(
+                    code=McpErrorCode.INSTRUMENT_NOT_FOUND,
+                    message=f"Strategy '{clean_id}' not found.",
+                ) from exc
+
+            res = {
+                "status": "CLONED",
+                "original_strategy_id": clean_id,
+                "new_strategy_id": new_id,
+                "name": cloned_def.name,
+                "definition": cloned_def.model_dump(),
+            }
+
+            audit.record(
+                tool_name=tool_name,
+                role=active_role.name,
+                arguments=args,
+                status="SUCCESS",
+                duration_ms=(time.perf_counter() - t0) * 1000.0,
+            )
+            return res
+        except McpError as exc:
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(
+                code=McpErrorCode.INTERNAL_ERROR,
+                message=f"Failed to clone strategy '{strategy_id}': {exc}",
+            ).to_dict()
+
+    @mcp.tool()
+    def delete_strategy(strategy_id: str) -> dict[str, Any]:
+        """Delete a strategy from the registry."""
+        t0 = time.perf_counter()
+        tool_name = "delete_strategy"
+        args = {"strategy_id": strategy_id}
+        try:
+            check_permission(McpRole.WRITE, active_role)
+
+            clean_id = strategy_id.strip().upper()
+            deleted = strat_registry.delete_strategy(clean_id)
+            if not deleted:
+                raise McpError(
+                    code=McpErrorCode.INSTRUMENT_NOT_FOUND,
+                    message=f"Strategy '{clean_id}' not found to delete.",
+                )
+
+            res = {"status": "DELETED", "strategy_id": clean_id}
+
+            audit.record(
+                tool_name=tool_name,
+                role=active_role.name,
+                arguments=args,
+                status="SUCCESS",
+                duration_ms=(time.perf_counter() - t0) * 1000.0,
+            )
+            return res
+        except McpError as exc:
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(
+                code=McpErrorCode.INTERNAL_ERROR,
+                message=f"Failed to delete strategy '{strategy_id}': {exc}",
             ).to_dict()
 
     @mcp.tool()
