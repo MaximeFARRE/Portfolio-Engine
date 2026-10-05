@@ -266,5 +266,47 @@ The `PortfolioTearsheet` aggregates:
 - **Allocation Drift**: Monitors absolute drift $|w_{i,\text{curr}} - w_{i,\text{target}}|$ and relative drift $\frac{|w_{i,\text{curr}} - w_{i,\text{target}}|}{w_{i,\text{target}}}$. Flags rebalancing requirement when configured tolerance bands are breached.
 - **Risk Limit Alerts**: Evaluates running portfolio state against hard constraints: maximum single-asset concentration, gross leverage, peak-to-date drawdown breaches, and trailing rolling volatility limits. Emits categorized `MonitoringAlert` objects (`INFO`, `WARNING`, `CRITICAL`).
 
+## Research Tournament & Multi-Objective Pareto Frontier
+
+### Temporal Split Isolation & Holdout Quarantine
+To safeguard out-of-sample integrity during systematic strategy sweeps:
+- **In-Sample Train**: Parameter estimation and initial covariance fitting.
+- **Validation**: Hyperparameter tuning and model selection.
+- **Walk-Forward Out-of-Sample (OOS)**: Evaluated only over non-overlapping sequential forward test folds.
+- **Quarantined Holdout**: Final chronologically untouched period (`holdout_start` to `holdout_end`). It is strictly isolated and never accessed during candidate generation, parameter fitting, or Pareto ranking. Holdout metrics can only be revealed post-selection via explicit audit confirmation.
+
+### Multi-Objective Pareto Ranking
+Candidates are ranked using non-dominated sorting (`non_dominated_sort`) across four simultaneous financial dimensions:
+1. **Sharpe Ratio** (Maximize)
+2. **Maximum Drawdown** (Minimize / Closest to 0.0)
+3. **Compound Annual Growth Rate (CAGR)** (Maximize)
+4. **Annualized Portfolio Turnover** (Minimize)
+
+A candidate is strictly Pareto-optimal (Rank 1) if no other model simultaneously achieves equal-or-better performance on all four objectives with strict superiority in at least one.
+
+## Instrument Identification & Resolution
+
+### ISO 6166 ISIN Validation
+All International Securities Identification Numbers (ISINs) undergo algorithmic validation prior to query:
+- Format: 2-character alpha country code, 9-character alphanumeric NSIN, 1-character numeric check digit.
+- Checksum: Modulo-10 double-add-double (Luhn algorithm applied to letter-to-digit expansions).
+- Invalid checksums are rejected immediately without performing network requests.
+
+### Listing Ambiguity Resolution
+Cross-listed dual-currency instruments (e.g. UCITS ETFs on Euronext vs LSE vs Xetra) must not be silently or arbitrarily resolved. If an ISIN maps to multiple active listings, the engine raises an explicit ambiguity exception (`INSTRUMENT_RESOLUTION_AMBIGUOUS`) requiring the caller to supply an explicit `preferred_currency` or `preferred_exchange`.
+
+## Declarative Strategy Feasibility Bounds
+
+Before compilation or backtesting, strategy boundary constraints are checked for algebraic feasibility:
+$$\sum_{i=1}^N \text{lower\_bounds}_i \le 1.0 \le \sum_{i=1}^N \text{upper\_bounds}_i$$
+If $\sum lb > 1.0$ or $\sum ub < 1.0$, the bounded simplex $\mathcal{W} = \{w \in \mathbb{R}^N : \sum w_i = 1, lb_i \le w_i \le ub_i\}$ is empty, and the engine rejects the definition with `CONSTRAINTS_INFEASIBLE` rather than failing inside a numerical solver.
+
+## Autonomous AI Orchestration (Model Context Protocol)
+
+The Model Context Protocol (MCP) server acts as a control layer for AI models:
+- **Quantitative Truth**: The AI never performs financial arithmetic or calculates returns, risk metrics, or weights. It formulates research hypotheses and orchestrates engine tools.
+- **Deterministic Actionable Errors**: Exceptions return structured machine-actionable dictionaries with `error_code`, `message`, and `suggestion` to enable autonomous self-correction without hallucinating.
+- **Audit Logging**: Every invocation is logged with execution duration, role credentials, and parameters in an in-memory audit ring buffer.
+
 
 

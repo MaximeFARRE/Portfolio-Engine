@@ -2,20 +2,20 @@
 
 A reproducible, testable foundation for quantitative portfolio research.
 
-The project is in Phase 10 (Completed). It provides canonical simple, logarithmic,
-cumulative, CAGR, arithmetic annualized return, volatility, drawdown, and
-risk-adjusted return calculations, plus a long-only single-currency portfolio
-core with positions, target weights, cash, valuation, rebalancing, and NAV.
-It provides a deterministic backtesting engine with next-observation
-execution, proportional costs, slippage, financing and explicit leverage.
-It provides train/test, walk-forward and rolling out-of-sample validation,
-parameter sensitivity, robustness summaries, and benchmark comparison.
-It provides covariance estimation, historical VaR/CVaR, covariance risk
-decomposition, Black-Litterman estimation, eight portfolio optimizers
-(Equal Weight, Minimum Variance, Mean-Variance, Maximum Sharpe,
-Equal Risk Contribution, Maximum Diversification, HRP, Minimum CVaR),
-factor models & attribution, automated tearsheet reporting, and a modern
-Single-Screen Portfolio Research Studio with FastAPI backend.
+The project has completed all 12 development roadmap phases. It provides canonical
+simple, logarithmic, cumulative, CAGR, arithmetic annualized return, volatility,
+drawdown, and risk-adjusted return calculations, plus a long-only single-currency
+portfolio core with positions, target weights, cash, valuation, rebalancing, and NAV.
+It provides a deterministic backtesting engine with next-observation execution,
+proportional costs, slippage, financing, and explicit leverage. It provides train/test,
+walk-forward, and rolling out-of-sample validation, parameter sensitivity, robustness
+summaries, and benchmark comparison. It provides covariance estimation, historical
+VaR/CVaR, covariance risk decomposition, Black-Litterman estimation, eight portfolio
+optimizers (Equal Weight, Minimum Variance, Mean-Variance, Maximum Sharpe, Equal Risk
+Contribution, Maximum Diversification, HRP, Minimum CVaR), factor models & attribution,
+automated tearsheet reporting, a modern Single-Screen Portfolio Research Studio with
+FastAPI backend, an automated Research Tournament engine with multi-objective Pareto
+frontier exploration, and a Model Context Protocol (MCP) server for autonomous AI agents.
 
 ## Requirements
 

@@ -5,21 +5,24 @@
 Use Python 3.12+ and [uv](https://docs.astral.sh/uv/):
 
 ```bash
+# Install dependencies
 uv sync --all-groups
+
+# Code formatting & linting
 uv run ruff format --check .
 uv run ruff check .
-uv run mypy
-uv run pytest
+
+# Static type checking
+uv run mypy src
+
+# Run test suite
+PORTFOLIO_ENGINE_DB=":memory:" uv run pytest
 ```
 
-## Pull requests
+## Pull requests & Commit Policy
 
-Keep pull requests focused, document financial assumptions, and include tests
-for meaningful financial logic and relevant edge cases. Do not introduce
-look-ahead bias, hidden forward fills, or implicit total-return assumptions.
+1. **Granular Commits**: Follow the Conventional Commits specification (e.g. `feat(mcp): ...`, `fix(backtest): ...`, `test(risk): ...`). Keep commits atomic and focused on single coherent units of work.
+2. **Quantitative Correctness**: Document all financial assumptions (lookback windows, annualization factors, execution lag). Strictly prevent look-ahead bias, retroactive price mutations, or implicit forward fills.
+3. **Automated Testing**: Any new financial logic, optimizer, or MCP tool requires dedicated unit, integration, and edge-case tests.
+4. **CI Standards**: `ruff`, `mypy src`, and the full `pytest` suite must pass cleanly without warnings or type errors before submitting.
 
-Use Conventional Commit titles, for example `feat(risk): add expected shortfall`
-or `fix(backtest): reject same-bar execution`. CI must pass before merge.
-
-Every pull request merged into `main` creates a patch release automatically.
-Use the manual release workflow only for an intentional minor or major release.

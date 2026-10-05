@@ -1,162 +1,93 @@
 # Development Roadmap
 
-## Phase 0 — Foundation
+All roadmap phases through Phase 12 are **Completed** with comprehensive test coverage and documentation.
 
-Goal:
-Create a clean, tested Python project.
+---
 
-Deliverables:
-- package structure
-- pyproject.toml
-- pytest
-- linting / formatting
-- type checking
-- CI
-- logging foundation
-- configuration conventions
+## Phase 0 — Foundation (Completed)
+- Package structure & tooling (`uv`, `ruff`, `mypy`, `pytest`)
+- Structured logging & configuration conventions
+- Zero look-ahead bias engineering standards
 
-No finance models yet.
+## Phase 1 — Returns & Basic Analytics (Completed)
+- Simple, log, and cumulative returns
+- Annualized return and CAGR (calendar-day explicit)
+- Annualized sample volatility and rolling window analytics
+- Drawdown series, max drawdown, and recovery tracking
+- Risk-adjusted metrics: Sharpe, Sortino, Calmar ratios
 
+## Phase 2 — Portfolio Core (Completed)
+- Canonical `Instrument`, `Position`, and `Portfolio` data structures
+- Valuation engine (cash + positions = NAV)
+- Rebalancing logic and target weight accounting
+- Golden test: 100% SPY matches underlying total-return series
 
-## Phase 1 — Returns & Basic Analytics
+## Phase 3 — Backtesting Engine (Completed)
+- Deterministic signal → target weight → order generation pipeline
+- Next-observation raw execution (no same-bar peeking)
+- Explicit transaction costs and proportional slippage
+- Calendar-gap compounding financing rates for leverage & borrowing
 
-Goal:
-Build a trustworthy mathematical foundation.
+## Phase 4 — Validation Engine (Completed)
+- Strict chronological train/test and walk-forward splits
+- Rolling out-of-sample (OOS) validation
+- Parameter sensitivity surfaces and robustness heatmaps
+- Benchmark comparative analytics
 
-Implement:
-- simple returns
-- log returns
-- cumulative returns
-- annualized return
-- CAGR
-- annualized volatility
-- drawdown series
-- maximum drawdown
-- Sharpe
-- Sortino
-- Calmar
+## Phase 5 — Risk Engine (Completed)
+- Sample covariance, EWMA covariance, and Ledoit-Wolf shrinkage
+- Parametric and historical VaR & CVaR (Expected Shortfall)
+- Euler decomposition of portfolio volatility
+- Marginal, component, and percentage risk contributions
 
-All calculations require reference tests.
+## Phase 6 — Portfolio Optimization (Completed)
+- 8 mathematical optimizers + Fixed allocation:
+  1. Equal Weight (1/N)
+  2. Minimum Variance (Global min with Ledoit-Wolf or sample covariance)
+  3. Mean-Variance Optimization (Markowitz)
+  4. Maximum Sharpe Ratio
+  5. Equal Risk Contribution (Risk Parity / ERC)
+  6. Maximum Diversification (Choueifaty ratio)
+  7. Hierarchical Risk Parity (HRP correlation clustering)
+  8. Minimum CVaR (Expected Shortfall tail optimization)
+- Black-Litterman prior-view reverse optimization
 
+## Phase 7 — Advanced Validation & Stress Testing (Completed)
+- Historical crisis replay (2008 GFC, 2020 Covid Crash, 2022 Rate Shock)
+- Hypothetical factor shock scenarios
+- Transaction cost sensitivity analysis
+- Monte Carlo / parametric bootstrap simulation
 
-## Phase 2 — Portfolio Core
+## Phase 8 — Factor Models & Performance Attribution (Completed)
+- CAPM and multi-factor regression models
+- Systematic vs specific risk decomposition
+- Brinson-Fachler and Brinson-Hood-Beebower allocation & selection attribution
+- Multi-period Carino smoothing and compounding
 
-Implement:
-- instrument representation
-- positions
-- weights
-- cash
-- portfolio valuation
-- rebalancing
-- NAV
+## Phase 9 — Reporting & Surveillance (Completed)
+- Automated tearsheet generation (HTML, Markdown, JSON)
+- Portfolio drift monitoring and rebalance trigger alerts
+- Risk limit breach surveillance (volatility, drawdown, concentration)
 
-Golden test:
-A 100% SPY portfolio must reproduce the underlying total-return series within defined tolerance.
+## Phase 10 — Application & Portfolio Studio (Completed)
+- Decoupled FastAPI backend (`/api/optimize`, `/api/backtest`, `/api/tearsheet`, `/api/presets`)
+- Single-Screen Studio workspace with premium Fintech dark-mode design system
+- Multi-series interactive NAV & Drawdown visualizer with hover crosshair
+- Donut asset allocation & Euler marginal risk breakdown table
+- Deep-dive tabs: Stress Testing, Factor Attribution, Drift Alerts, Monthly Returns
 
+## Phase 11 — Research Tournament & Multi-Objective Pareto Frontier (Completed)
+- Automated candidate tournament sweep across all 8 optimization models
+- Chronological train, validation, and walk-forward OOS splits
+- Multi-objective Pareto non-dominated sorting (`non_dominated_sort`)
+- Strict quarantine of holdout period preventing out-of-sample snooping
+- DuckDB-backed experiment and candidate registry (`ExperimentRegistry`)
 
-## Phase 3 — Backtesting Engine
-
-Implement:
-
-signal
-→ target allocation
-→ order generation
-→ execution
-→ costs
-→ holdings
-→ NAV
-
-Must explicitly prevent look-ahead bias.
-
-Add:
-- transaction costs
-- slippage
-- cash
-- financing
-- leverage
-
-
-## Phase 4 — Validation Engine
-
-Implement:
-- train/test
-- walk-forward
-- rolling OOS
-- parameter sensitivity
-- robustness reporting
-- benchmark comparison
-
-
-## Phase 5 — Risk Engine
-
-Implement:
-- covariance
-- EWMA
-- Ledoit-Wolf
-- VaR
-- CVaR
-- marginal risk
-- component risk
-- risk contribution
-
-
-## Phase 6 — Portfolio Optimization
-
-Implement sequentially:
-
-1. Equal Weight
-2. Minimum Variance
-3. Mean-Variance
-4. Maximum Sharpe
-5. Risk Parity
-6. Maximum Diversification
-7. Black-Litterman
-8. HRP
-9. CVaR optimization
-
-
-## Phase 7 — Advanced Validation
-
-Implement:
-- bootstrap
-- Monte Carlo
-- stress testing
-- parameter perturbation
-- transaction-cost sensitivity
-- model comparison
-
-
-## Phase 8 — Factor Models & Attribution
-
-Implement:
-- factor exposure
-- factor risk decomposition
-- performance attribution
-- FX attribution
-
-
-## Phase 9 — Reporting & Monitoring
-
-Only after the analytical engine is stable:
-
-- dashboards
-- automated reports
-- portfolio monitoring
-- alerts
-
-
-## Phase 10 — Application (Completed)
-
-Build the final user interface around the validated engine.
-
-Deliverables:
-- FastAPI backend exposing decoupled quantitative API (`/api/optimize`, `/api/backtest`, `/api/tearsheet`, `/api/presets`)
-- Single-Screen Studio workspace with modern Fintech UI/UX design system
-- Extensible Navigation Shell (Studio, Macro, Live Strategies, Assets Hub)
-- Interactive multi-series NAV & Drawdown visualizer with inspection crosshair
-- Donut & risk contribution breakdown with Euler marginal risk table
-- Deep-dive tabs (Historical Stress testing, CAPM Factor Decomposition, Surveillance/Drift Alerts, Monthly Returns Matrix)
-- 1-Click Tearsheet export modal (HTML/PDF/JSON)
-
-The UI consumes the engine.
-The engine never depends on the UI.
+## Phase 12 — Model Context Protocol (MCP) Server for Autonomous AI (Completed)
+- Fast standard I/O (`stdio`) protocol transport via `portfolio-mcp` CLI
+- 21 specialized domain tools for quantitative research orchestration
+- Granular 4-tier security role model (`READ`, `RUN`, `WRITE`, `ADMIN`)
+- ISO 6166 ISIN validation (Luhn mod-10) & automated listing resolution
+- Declarative strategy builder and persistent registry (`StrategyRegistry`, `STRAT-XXXXX`)
+- Token-conscious granular experiment query engine (`EXP-XXXXX`)
+- Direct tournament winner promotion into production strategies
