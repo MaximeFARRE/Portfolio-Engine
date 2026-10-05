@@ -35,6 +35,23 @@ uv run python -m portfolio_engine.app.cli
 ```
 Then open `http://127.0.0.1:8000` in your browser.
 
+## Launch Model Context Protocol (MCP) Server
+
+Connect Claude Desktop, Cursor, ChatGPT, or autonomous AI agents via stdio:
+
+```bash
+# Run with default RUN permissions
+uv run portfolio-mcp
+
+# Run with full administration privileges
+PORTFOLIO_MCP_ROLE=ADMIN uv run portfolio-mcp
+```
+
+For complete MCP setup and reference manuals:
+- **[MCP Architecture & Setup Guide](MCP.md)**
+- **[MCP Tool Catalog (21 Tools)](MCP_TOOLS.md)**
+- **[Declarative Strategy Schema & Examples](STRATEGY_SCHEMA.md)**
+
 ## Development checks
 
 ```bash
@@ -57,11 +74,14 @@ src/portfolio_engine/
 ├── risk/            Sample/EWMA/Ledoit-Wolf covariance, VaR, CVaR, Euler risk contributions
 ├── estimation/      Black-Litterman prior-view reverse optimization
 ├── optimization/    Equal Weight, MinVar, MVO, Max Sharpe, ERC, MaxDiv, HRP, Min CVaR
+├── strategies/      Declarative definitions, constraints feasibility, and StrategyRegistry
 ├── validation/      Chronological splits, sensitivity, walk-forward, benchmark comparison
+├── research/        Tournament engine, multi-objective Pareto ranking, and holdout quarantine
 ├── factors/         CAPM, multi-factor regression, systematic and specific risk decomposition
 ├── attribution/     Brinson-Fachler, Brinson-Hood-Beebower, and multi-period Carino linking
-└── reporting/       Tearsheets (HTML/MD/JSON) and allocation drift/risk surveillance alerts
-tests/               Automated test suite
+├── reporting/       Tearsheets (HTML/MD/JSON) and allocation drift/risk surveillance alerts
+└── mcp/             Model Context Protocol server, stdio transport, role permissions & audit
+tests/               Automated test suite (264 passing unit and integration tests)
 examples/            Executable research examples and smoke tests
 ```
 
