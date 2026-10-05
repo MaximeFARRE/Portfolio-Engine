@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -17,6 +18,12 @@ from portfolio_engine.data.resolver import (
 from portfolio_engine.data.store import DataStore, get_default_datastore
 from portfolio_engine.data.types import InstrumentRecord
 from portfolio_engine.mcp.audit import AuditTrail, get_default_audit_trail
+from portfolio_engine.mcp.backtest_runner import (
+    downsample_nav_points,
+    get_backtest_record,
+    init_backtest_schema,
+    run_strategy_backtest,
+)
 from portfolio_engine.mcp.errors import McpError, McpErrorCode
 from portfolio_engine.mcp.permissions import McpRole, check_permission
 from portfolio_engine.strategies.definition import (
@@ -1036,6 +1043,305 @@ def create_mcp_server(
             return McpError(
                 code=McpErrorCode.INTERNAL_ERROR,
                 message=f"Failed to delete strategy '{strategy_id}': {exc}",
+            ).to_dict()
+
+    @mcp.tool()
+    def run_backtest(
+        strategy_id: str,
+        start: str,
+        end: str,
+        benchmark: str | None = None,
+        initial_cash: float = 100_000.0,
+        transaction_cost_bps: float = 5.0,
+        slippage_bps: float = 5.0,
+    ) -> dict[str, Any]:
+        """Execute next-observation strategy backtest and persist experiment results."""
+        t0 = time.perf_counter()
+        tool_name = "run_backtest"
+        args = {
+            "strategy_id": strategy_id,
+            "start": start,
+            "end": end,
+            "benchmark": benchmark,
+        }
+        try:
+            check_permission(McpRole.RUN, active_role)
+
+            res = run_strategy_backtest(
+                strategy_id=strategy_id,
+                start=start,
+                end=end,
+                benchmark=benchmark,
+                initial_cash=initial_cash,
+                transaction_cost_bps=transaction_cost_bps,
+                slippage_bps=slippage_bps,
+                data_store=data_store,
+                strategy_registry=strat_registry,
+            )
+
+            audit.record(
+                tool_name=tool_name,
+                role=active_role.name,
+                arguments=args,
+                status="SUCCESS",
+                duration_ms=(time.perf_counter() - t0) * 1000.0,
+            )
+            return res
+        except McpError as exc:
+            audit.record(
+                tool_name=tool_name,
+                role=active_role.name,
+                arguments=args,
+                status="ERROR",
+                duration_ms=(time.perf_counter() - t0) * 1000.0,
+                error_code=exc.code,
+                error_message=exc.message,
+            )
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(
+                code=McpErrorCode.INTERNAL_ERROR,
+                message=f"Backtest execution failed: {exc}",
+            ).to_dict()
+
+    @mcp.tool()
+    def get_experiment_summary(experiment_id: str) -> dict[str, Any]:
+        """Fetch high-level KPI summary and dates for an experiment."""
+        t0 = time.perf_counter()
+        tool_name = "get_experiment_summary"
+        args = {"experiment_id": experiment_id}
+        try:
+            check_permission(McpRole.READ, active_role)
+            rec = get_backtest_record(experiment_id, data_store._conn)
+            m = rec["metrics"]
+            res = {
+                "experiment_id": rec["experiment_id"],
+                "strategy_id": rec["strategy_id"],
+                "strategy_name": rec["strategy_name"],
+                "universe": rec["universe"],
+                "benchmark": rec["benchmark"],
+                "period": {"start": rec["start_date"], "end": rec["end_date"]},
+                "summary": {
+                    "cagr": m.get("cagr"),
+                    "annual_volatility": m.get("annual_volatility"),
+                    "sharpe_ratio": m.get("sharpe_ratio"),
+                    "max_drawdown": m.get("max_drawdown"),
+                    "calmar_ratio": m.get("calmar_ratio"),
+                    "total_return": m.get("total_return"),
+                    "total_costs": m.get("total_costs"),
+                },
+            }
+            audit.record(
+                tool_name=tool_name,
+                role=active_role.name,
+                arguments=args,
+                status="SUCCESS",
+                duration_ms=(time.perf_counter() - t0) * 1000.0,
+            )
+            return res
+        except McpError as exc:
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(
+                code=McpErrorCode.INTERNAL_ERROR,
+                message=f"Failed to get experiment summary: {exc}",
+            ).to_dict()
+
+    @mcp.tool()
+    def get_experiment_metrics(experiment_id: str) -> dict[str, Any]:
+        """Fetch detailed metrics including win rate, best/worst days, counts."""
+        try:
+            check_permission(McpRole.READ, active_role)
+            rec = get_backtest_record(experiment_id, data_store._conn)
+            return {
+                "experiment_id": rec["experiment_id"],
+                "metrics": rec["metrics"],
+            }
+        except McpError as exc:
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(
+                code=McpErrorCode.INTERNAL_ERROR,
+                message=f"Failed to get experiment metrics: {exc}",
+            ).to_dict()
+
+    @mcp.tool()
+    def get_experiment_nav(
+        experiment_id: str, downsample: str = "monthly"
+    ) -> dict[str, Any]:
+        """Fetch NAV time-series with optional downsampling."""
+        try:
+            check_permission(McpRole.READ, active_role)
+            rec = get_backtest_record(experiment_id, data_store._conn)
+            sampled = downsample_nav_points(rec["nav"], frequency=downsample)
+            return {
+                "experiment_id": rec["experiment_id"],
+                "downsample": downsample,
+                "count": len(sampled),
+                "nav": sampled,
+            }
+        except McpError as exc:
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(
+                code=McpErrorCode.INTERNAL_ERROR,
+                message=f"Failed to get experiment NAV: {exc}",
+            ).to_dict()
+
+    @mcp.tool()
+    def get_experiment_drawdowns(experiment_id: str) -> dict[str, Any]:
+        """Fetch top historical drawdown episodes with durations and recovery dates."""
+        try:
+            check_permission(McpRole.READ, active_role)
+            rec = get_backtest_record(experiment_id, data_store._conn)
+            return {
+                "experiment_id": rec["experiment_id"],
+                "drawdowns": rec["drawdowns"],
+            }
+        except McpError as exc:
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(
+                code=McpErrorCode.INTERNAL_ERROR,
+                message=f"Failed to get experiment drawdowns: {exc}",
+            ).to_dict()
+
+    @mcp.tool()
+    def get_experiment_allocations(experiment_id: str) -> dict[str, Any]:
+        """Fetch asset allocation weights recorded at each scheduled rebalance date."""
+        try:
+            check_permission(McpRole.READ, active_role)
+            rec = get_backtest_record(experiment_id, data_store._conn)
+            return {
+                "experiment_id": rec["experiment_id"],
+                "allocations": rec["allocations"],
+            }
+        except McpError as exc:
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(
+                code=McpErrorCode.INTERNAL_ERROR,
+                message=f"Failed to get experiment allocations: {exc}",
+            ).to_dict()
+
+    @mcp.tool()
+    def get_experiment_risk(experiment_id: str) -> dict[str, Any]:
+        """Fetch tail risk metrics (VaR 95/99, CVaR / Expected Shortfall 95/99)."""
+        try:
+            check_permission(McpRole.READ, active_role)
+            rec = get_backtest_record(experiment_id, data_store._conn)
+            return {
+                "experiment_id": rec["experiment_id"],
+                "risk": rec["risk"],
+            }
+        except McpError as exc:
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(
+                code=McpErrorCode.INTERNAL_ERROR,
+                message=f"Failed to get experiment risk: {exc}",
+            ).to_dict()
+
+    @mcp.tool()
+    def list_experiments(limit: int = 50) -> dict[str, Any]:
+        """List summary records of recent backtest experiments."""
+        t0 = time.perf_counter()
+        tool_name = "list_experiments"
+        try:
+            check_permission(McpRole.READ, active_role)
+            init_backtest_schema(data_store._conn)
+            rows = data_store._conn.execute(
+                """
+                SELECT
+                    experiment_id, strategy_id, strategy_name, created_at,
+                    start_date, end_date, metrics_json
+                FROM backtest_runs
+                ORDER BY created_at DESC
+                LIMIT ?
+                """,
+                [min(limit, 100)],
+            ).fetchall()
+
+            experiments: list[dict[str, Any]] = []
+            for r in rows:
+                eid, sid, sname, dt, s_dt, e_dt, m_json = r
+                m = json.loads(m_json) if m_json else {}
+                experiments.append(
+                    {
+                        "experiment_id": str(eid),
+                        "strategy_id": str(sid),
+                        "strategy_name": str(sname),
+                        "created_at": (
+                            dt.isoformat()
+                            if isinstance(dt, datetime)
+                            else str(dt)
+                        ),
+                        "period": {"start": str(s_dt), "end": str(e_dt)},
+                        "sharpe_ratio": m.get("sharpe_ratio"),
+                        "cagr": m.get("cagr"),
+                        "max_drawdown": m.get("max_drawdown"),
+                    }
+                )
+
+            res = {"count": len(experiments), "experiments": experiments}
+            audit.record(
+                tool_name=tool_name,
+                role=active_role.name,
+                arguments={},
+                status="SUCCESS",
+                duration_ms=(time.perf_counter() - t0) * 1000.0,
+            )
+            return res
+        except McpError as exc:
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(
+                code=McpErrorCode.INTERNAL_ERROR,
+                message=f"Failed to list experiments: {exc}",
+            ).to_dict()
+
+    @mcp.tool()
+    def compare_experiments(experiment_ids: list[str]) -> dict[str, Any]:
+        """Compare performance, risk, and metrics across experiments."""
+        t0 = time.perf_counter()
+        tool_name = "compare_experiments"
+        args = {"experiment_ids": experiment_ids}
+        try:
+            check_permission(McpRole.READ, active_role)
+            comparisons: list[dict[str, Any]] = []
+            for eid in experiment_ids:
+                rec = get_backtest_record(eid, data_store._conn)
+                m = rec["metrics"]
+                comparisons.append(
+                    {
+                        "experiment_id": rec["experiment_id"],
+                        "strategy_name": rec["strategy_name"],
+                        "cagr": m.get("cagr"),
+                        "annual_volatility": m.get("annual_volatility"),
+                        "sharpe_ratio": m.get("sharpe_ratio"),
+                        "sortino_ratio": m.get("sortino_ratio"),
+                        "calmar_ratio": m.get("calmar_ratio"),
+                        "max_drawdown": m.get("max_drawdown"),
+                        "total_return": m.get("total_return"),
+                        "total_costs": m.get("total_costs"),
+                    }
+                )
+
+            res = {"count": len(comparisons), "comparison": comparisons}
+            audit.record(
+                tool_name=tool_name,
+                role=active_role.name,
+                arguments=args,
+                status="SUCCESS",
+                duration_ms=(time.perf_counter() - t0) * 1000.0,
+            )
+            return res
+        except McpError as exc:
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(
+                code=McpErrorCode.INTERNAL_ERROR,
+                message=f"Failed to compare experiments: {exc}",
             ).to_dict()
 
     @mcp.tool()
