@@ -26,6 +26,11 @@ from portfolio_engine.mcp.backtest_runner import (
 )
 from portfolio_engine.mcp.errors import McpError, McpErrorCode
 from portfolio_engine.mcp.permissions import McpRole, check_permission
+from portfolio_engine.mcp.research_runner import (
+    get_pareto_frontier,
+    run_tournament_research,
+    save_candidate_as_strategy,
+)
 from portfolio_engine.strategies.definition import (
     StrategyDefinition,
     validate_strategy_definition,
@@ -1342,6 +1347,139 @@ def create_mcp_server(
             return McpError(
                 code=McpErrorCode.INTERNAL_ERROR,
                 message=f"Failed to compare experiments: {exc}",
+            ).to_dict()
+
+    @mcp.tool()
+    def run_strategy_tournament(
+        universe: list[str],
+        benchmark: str | None = None,
+        train_start: str = "2018-01-01",
+        train_end: str = "2020-12-31",
+        val_start: str | None = "2021-01-01",
+        val_end: str | None = "2021-12-31",
+        oos_start: str | None = "2022-01-01",
+        oos_end: str | None = "2023-12-31",
+        holdout_start: str | None = "2024-01-01",
+        holdout_end: str | None = "2024-12-31",
+        rebalance_frequency: str = "monthly",
+        transaction_cost_bps: float = 5.0,
+        slippage_bps: float = 5.0,
+        min_weight: float = 0.0,
+        max_weight: float = 1.0,
+        experiment_name: str | None = None,
+    ) -> dict[str, Any]:
+        """Run candidate strategy tournament across Train/Val/OOS splits."""
+        t0 = time.perf_counter()
+        tool_name = "run_strategy_tournament"
+        args = {"universe": universe, "benchmark": benchmark}
+        try:
+            check_permission(McpRole.RUN, active_role)
+            res = run_tournament_research(
+                universe=universe,
+                benchmark=benchmark,
+                train_start=train_start,
+                train_end=train_end,
+                val_start=val_start,
+                val_end=val_end,
+                oos_start=oos_start,
+                oos_end=oos_end,
+                holdout_start=holdout_start,
+                holdout_end=holdout_end,
+                rebalance_frequency=rebalance_frequency,
+                transaction_cost_bps=transaction_cost_bps,
+                slippage_bps=slippage_bps,
+                min_weight=min_weight,
+                max_weight=max_weight,
+                experiment_name=experiment_name,
+                data_store=data_store,
+            )
+            audit.record(
+                tool_name=tool_name,
+                role=active_role.name,
+                arguments=args,
+                status="SUCCESS",
+                duration_ms=(time.perf_counter() - t0) * 1000.0,
+            )
+            return res
+        except McpError as exc:
+            audit.record(
+                tool_name=tool_name,
+                role=active_role.name,
+                arguments=args,
+                status="ERROR",
+                duration_ms=(time.perf_counter() - t0) * 1000.0,
+                error_code=exc.code,
+                error_message=exc.message,
+            )
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(
+                code=McpErrorCode.INTERNAL_ERROR,
+                message=f"Strategy tournament execution failed: {exc}",
+            ).to_dict()
+
+    @mcp.tool()
+    def get_pareto_front(experiment_id: str) -> dict[str, Any]:
+        """Fetch non-dominated Pareto frontier candidates for an experiment."""
+        try:
+            check_permission(McpRole.READ, active_role)
+            return get_pareto_frontier(
+                experiment_id=experiment_id, data_store=data_store
+            )
+        except McpError as exc:
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(
+                code=McpErrorCode.INTERNAL_ERROR,
+                message=f"Failed to fetch Pareto frontier: {exc}",
+            ).to_dict()
+
+    @mcp.tool()
+    def save_strategy_from_candidate(
+        experiment_id: str,
+        candidate_id: str,
+        strategy_name: str | None = None,
+    ) -> dict[str, Any]:
+        """Promote a research tournament candidate into a registered strategy."""
+        t0 = time.perf_counter()
+        tool_name = "save_strategy_from_candidate"
+        args = {
+            "experiment_id": experiment_id,
+            "candidate_id": candidate_id,
+            "strategy_name": strategy_name,
+        }
+        try:
+            check_permission(McpRole.WRITE, active_role)
+            res = save_candidate_as_strategy(
+                experiment_id=experiment_id,
+                candidate_id=candidate_id,
+                strategy_name=strategy_name,
+                data_store=data_store,
+                strategy_registry=strat_registry,
+            )
+            audit.record(
+                tool_name=tool_name,
+                role=active_role.name,
+                arguments=args,
+                status="SUCCESS",
+                duration_ms=(time.perf_counter() - t0) * 1000.0,
+            )
+            return res
+        except McpError as exc:
+            audit.record(
+                tool_name=tool_name,
+                role=active_role.name,
+                arguments=args,
+                status="ERROR",
+                duration_ms=(time.perf_counter() - t0) * 1000.0,
+                error_code=exc.code,
+                error_message=exc.message,
+            )
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(
+                code=McpErrorCode.INTERNAL_ERROR,
+                message=f"Failed to promote candidate to strategy: {exc}",
             ).to_dict()
 
     @mcp.tool()
