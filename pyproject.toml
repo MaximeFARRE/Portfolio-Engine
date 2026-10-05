@@ -13,6 +13,7 @@ authors = [{ name = "Portfolio Engine Contributors" }]
 dependencies = [
     "duckdb>=1.1.0,<2.0.0",
     "fastapi>=0.115.0",
+    "mcp>=1.2.0",
     "numpy>=2.0.0,<3.0.0",
     "pandas>=2.2.0,<3.0.0",
     "pyarrow>=17.0.0,<20.0.0",
@@ -21,6 +22,9 @@ dependencies = [
     "uvicorn>=0.30.0",
     "yfinance>=1.7.0,<2.0.0",
 ]
+
+[project.scripts]
+portfolio-mcp = "portfolio_engine.mcp.cli:main"
 
 [dependency-groups]
 dev = [

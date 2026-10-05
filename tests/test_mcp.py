@@ -1,0 +1,210 @@
+"""Tests for Portfolio Engine Model Context Protocol (MCP) server."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+
+import pytest
+from mcp.types import CallToolResult
+
+from portfolio_engine.data.store import DataStore
+from portfolio_engine.data.types import (
+    CorporateAction,
+    InstrumentRecord,
+    MarketBar,
+)
+from portfolio_engine.mcp.audit import AuditTrail
+from portfolio_engine.mcp.errors import McpError, McpErrorCode
+from portfolio_engine.mcp.permissions import McpRole, check_permission
+from portfolio_engine.mcp.server import create_mcp_server
+
+
+@pytest.fixture
+def mem_store() -> DataStore:
+    """Provide isolated in-memory DataStore."""
+    store = DataStore(":memory:")
+    store.insert_instruments(
+        [
+            InstrumentRecord(
+                symbol="SPY",
+                name="SPDR S&P 500 ETF Trust",
+                asset_class="etf",
+                currency="USD",
+                exchange="NYSE Arca",
+            )
+        ]
+    )
+    dt1 = datetime(2023, 1, 3, 21, 0, tzinfo=UTC)
+    dt2 = datetime(2023, 1, 4, 21, 0, tzinfo=UTC)
+    store.insert_market_bars(
+        [
+            MarketBar(
+                symbol="SPY",
+                timestamp=dt1,
+                open=380.0,
+                high=382.0,
+                low=378.0,
+                close=381.0,
+                volume=100000.0,
+                provider="test",
+            ),
+            MarketBar(
+                symbol="SPY",
+                timestamp=dt2,
+                open=381.0,
+                high=385.0,
+                low=380.0,
+                close=384.0,
+                volume=120000.0,
+                provider="test",
+            ),
+        ]
+    )
+    store.insert_corporate_actions(
+        [
+            CorporateAction(
+                symbol="SPY",
+                timestamp=dt2,
+                action_type="dividend",
+                value=1.5,
+                provider="test",
+            )
+        ]
+    )
+    return store
+
+
+@pytest.mark.anyio
+async def test_mcp_tool_listing_and_discovery(mem_store: DataStore) -> None:
+    audit = AuditTrail()
+    server = create_mcp_server(
+        role=McpRole.ADMIN, store=mem_store, audit_trail=audit
+    )
+    tools = await server.list_tools()
+    tool_names = {t.name for t in tools}
+
+    assert "get_engine_status" in tool_names
+    assert "get_strategy_capabilities" in tool_names
+    assert "list_cached_instruments" in tool_names
+    assert "get_data_quality" in tool_names
+    assert "get_audit_trail" in tool_names
+
+
+@pytest.mark.anyio
+async def test_mcp_engine_status(mem_store: DataStore) -> None:
+    audit = AuditTrail()
+    server = create_mcp_server(
+        role=McpRole.WRITE, store=mem_store, audit_trail=audit
+    )
+
+    res = await server.call_tool("get_engine_status", {})
+    assert isinstance(res, CallToolResult)
+    assert not res.is_error
+    data = res.structured_content
+    assert data is not None
+    assert data["status"] == "READY"
+    assert data["version"] == "0.1.1"
+    assert data["active_role"] == "WRITE"
+    assert data["instruments_count"] == 1
+    assert data["market_bars_count"] == 2
+
+
+@pytest.mark.anyio
+async def test_mcp_strategy_capabilities(mem_store: DataStore) -> None:
+    server = create_mcp_server(role=McpRole.READ, store=mem_store)
+    res = await server.call_tool("get_strategy_capabilities", {})
+    assert isinstance(res, CallToolResult)
+    assert not res.is_error
+    data = res.structured_content
+    assert data is not None
+
+    allocator_methods = [a["method"] for a in data["allocators"]]
+    assert "equal_weight" in allocator_methods
+    assert "equal_risk_contribution" in allocator_methods
+    assert "hierarchical_risk_parity" in allocator_methods
+    assert "minimum_variance" in allocator_methods
+    assert "mean_variance" in allocator_methods
+    assert "maximum_sharpe" in allocator_methods
+    assert "minimum_cvar" in allocator_methods
+
+    assert "ledoit_wolf" in [
+        c["method"] for c in data["covariance_estimators"]
+    ]
+    assert "monthly" in data["rebalancing_frequencies"]
+
+
+@pytest.mark.anyio
+async def test_mcp_list_instruments_and_data_quality(
+    mem_store: DataStore,
+) -> None:
+    server = create_mcp_server(role=McpRole.READ, store=mem_store)
+
+    # 1. List instruments
+    res = await server.call_tool("list_cached_instruments", {})
+    assert isinstance(res, CallToolResult)
+    assert not res.is_error
+    data = res.structured_content
+    assert data is not None
+    assert data["count"] == 1
+    inst = data["instruments"][0]
+    assert inst["symbol"] == "SPY"
+    assert inst["observations"] == 2
+
+    # 2. Quality for existing symbol
+    q_res = await server.call_tool("get_data_quality", {"symbol": "SPY"})
+    assert isinstance(q_res, CallToolResult)
+    assert not q_res.is_error
+    q_data = q_res.structured_content
+    assert q_data is not None
+    assert q_data["symbol"] == "SPY"
+    assert q_data["total_observations"] == 2
+    assert q_data["latest_close"] == 384.0
+    assert q_data["dividends_recorded"] == 1
+
+    # 3. Quality for missing symbol
+    err_res = await server.call_tool("get_data_quality", {"symbol": "UNKNOWN"})
+    assert isinstance(err_res, CallToolResult)
+    err_data = err_res.structured_content
+    assert err_data is not None
+    assert err_data["status"] == "error"
+    assert err_data["error_code"] == McpErrorCode.INSTRUMENT_NOT_FOUND.value
+    assert "UNKNOWN" in err_data["message"]
+
+
+@pytest.mark.anyio
+async def test_mcp_audit_trail_and_permissions(mem_store: DataStore) -> None:
+    audit = AuditTrail()
+    server = create_mcp_server(
+        role=McpRole.READ, store=mem_store, audit_trail=audit
+    )
+
+    await server.call_tool("get_engine_status", {})
+    await server.call_tool("get_strategy_capabilities", {})
+
+    records = audit.get_records()
+    assert len(records) == 2
+    assert records[0]["tool_name"] == "get_strategy_capabilities"
+    assert records[0]["status"] == "SUCCESS"
+    assert records[1]["tool_name"] == "get_engine_status"
+
+    check_permission(McpRole.READ, McpRole.READ)
+    check_permission(McpRole.RUN, McpRole.ADMIN)
+
+    with pytest.raises(McpError) as exc_info:
+        check_permission(McpRole.ADMIN, McpRole.READ)
+    assert exc_info.value.code == McpErrorCode.PERMISSION_DENIED.value
+    err_dict = exc_info.value.to_dict()
+    assert err_dict["error_code"] == "PERMISSION_DENIED"
+    assert "suggestion" in err_dict
+
+
+def test_mcp_role_parsing() -> None:
+    assert McpRole.from_string("read") == McpRole.READ
+    assert McpRole.from_string("RUN") == McpRole.RUN
+    assert McpRole.from_string("write") == McpRole.WRITE
+    assert McpRole.from_string("Admin") == McpRole.ADMIN
+    assert McpRole.from_string(McpRole.RUN) == McpRole.RUN
+
+    with pytest.raises(McpError) as exc_info:
+        McpRole.from_string("SUPERUSER")
+    assert exc_info.value.code == McpErrorCode.INVALID_ARGUMENTS.value
