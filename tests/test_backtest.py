@@ -5,7 +5,12 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
-from portfolio_engine.backtest import ExecutionConfig, run_backtest
+from portfolio_engine.backtest import (
+    ExecutionConfig,
+    annualized_turnover,
+    run_backtest,
+    total_transaction_cost,
+)
 from portfolio_engine.core import Instrument
 from portfolio_engine.portfolio import Allocation
 
@@ -73,6 +78,33 @@ def test_transaction_cost_scales_purchase_instead_of_borrowing() -> None:
     assert result.nav.tolist() == pytest.approx([1_000.0, affordable_quantity * 100.0])
     assert result.holdings["SPY"].iloc[-1] == pytest.approx(affordable_quantity)
     assert result.holdings["CASH"].iloc[-1] == pytest.approx(0.0, abs=1e-12)
+
+
+def test_execution_summary_matches_manual_turnover_and_costs() -> None:
+    prices = _prices([100.0, 100.0])
+    result = run_backtest(
+        prices,
+        {prices.index[0]: Allocation({Instrument("SPY"): 1.0})},
+        initial_cash=1_000.0,
+        execution_config=ExecutionConfig(transaction_cost_rate=0.01),
+    )
+
+    traded_notional = abs(
+        result.fills[0].fill.order.quantity
+        * result.fills[0].fill.execution_price
+    )
+    expected = (traded_notional / 2.0) / (float(result.nav.mean()) * 0.1)
+    assert annualized_turnover(result) == pytest.approx(expected)
+    assert total_transaction_cost(result) == pytest.approx(
+        result.fills[0].fill.transaction_cost
+    )
+
+
+def test_execution_summary_handles_no_fills() -> None:
+    result = run_backtest(_prices([100.0, 101.0]), {}, initial_cash=1_000.0)
+
+    assert annualized_turnover(result) == 0.0
+    assert total_transaction_cost(result) == 0.0
 
 
 def test_financing_accrues_over_elapsed_calendar_days() -> None:

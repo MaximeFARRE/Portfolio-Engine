@@ -105,6 +105,31 @@ def run_backtest(
     )
 
 
+def annualized_turnover(
+    result: BacktestResult, periods_per_year: float = 252.0
+) -> float:
+    """Return one-way traded notional divided by mean NAV and annualized."""
+    if not isfinite(periods_per_year) or periods_per_year <= 0.0:
+        raise ValueError("periods_per_year must be finite and strictly positive")
+    if result.nav.empty or not result.fills:
+        return 0.0
+
+    total_traded_notional = sum(
+        abs(fill.fill.order.quantity * fill.fill.execution_price)
+        for fill in result.fills
+    )
+    mean_nav = float(result.nav.mean())
+    if not isfinite(mean_nav) or mean_nav <= 0.0:
+        return 0.0
+    years = max(len(result.nav) / periods_per_year, 0.1)
+    return float((total_traded_notional / 2.0) / (mean_nav * years))
+
+
+def total_transaction_cost(result: BacktestResult) -> float:
+    """Return transaction fees paid across all executed fills."""
+    return float(sum(fill.fill.transaction_cost for fill in result.fills))
+
+
 def _validate_prices(prices: pd.DataFrame) -> np.ndarray:
     if not isinstance(prices, pd.DataFrame):
         raise TypeError("prices must be a pandas DataFrame")

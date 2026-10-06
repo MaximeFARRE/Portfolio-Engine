@@ -1,6 +1,10 @@
 """Deterministic backtesting engine, execution models, and order generation."""
 
-from portfolio_engine.backtest.engine import run_backtest
+from portfolio_engine.backtest.engine import (
+    annualized_turnover,
+    run_backtest,
+    total_transaction_cost,
+)
 from portfolio_engine.backtest.execution import (
     ExecutionConfig,
     Fill,
@@ -20,4 +24,6 @@ __all__ = [
     "Order",
     "orders_for_target",
     "run_backtest",
+    "annualized_turnover",
+    "total_transaction_cost",
 ]
