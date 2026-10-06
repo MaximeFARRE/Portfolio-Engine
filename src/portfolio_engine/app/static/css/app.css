@@ -3025,6 +3025,11 @@ select:focus-visible {
   gap: 12px;
 }
 
+.hub-error-state {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 7%, transparent);
+}
+
 /* Institutional alignment for secondary workspaces */
 .meta-summary-chips {
   display: flex;

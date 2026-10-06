@@ -312,6 +312,7 @@ class PortfolioStudioApp {
     this.hubAssetsTbody = document.getElementById('hub-assets-tbody');
     this.hubLoadingIndicator = document.getElementById('hub-loading-indicator');
     this.hubEmptyState = document.getElementById('hub-empty-state');
+    this.hubErrorState = document.getElementById('hub-error-state');
     this.btnRefreshHub = document.getElementById('btn-refresh-hub');
     this.btnOpenAddAssetModal = document.getElementById('btn-open-add-asset-modal');
     this.modalAddAsset = document.getElementById('modal-add-asset');
@@ -2973,6 +2974,7 @@ class PortfolioStudioApp {
     if (!this.hubAssetsTbody) return;
     if (this.hubLoadingIndicator) this.hubLoadingIndicator.classList.remove('hidden');
     if (this.hubEmptyState) this.hubEmptyState.classList.add('hidden');
+    if (this.hubErrorState) this.hubErrorState.classList.add('hidden');
     this.hubAssetsTbody.innerHTML = '';
 
     try {
@@ -2985,9 +2987,9 @@ class PortfolioStudioApp {
       this.renderHubAssets();
     } catch (e) {
       console.error('Erreur Hub d’actifs:', e);
-      if (this.hubEmptyState) {
-        this.hubEmptyState.textContent = `Erreur : ${e.message}`;
-        this.hubEmptyState.classList.remove('hidden');
+      if (this.hubErrorState) {
+        this.hubErrorState.textContent = `Données indisponibles : ${e.message}`;
+        this.hubErrorState.classList.remove('hidden');
       }
     } finally {
       if (this.hubLoadingIndicator) this.hubLoadingIndicator.classList.add('hidden');
