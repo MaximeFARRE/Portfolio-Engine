@@ -290,6 +290,7 @@ class PortfolioStudioApp {
     this.candModalAllocations = document.getElementById('cand-modal-allocations');
     this.candModalParams = document.getElementById('cand-modal-params');
     this.inputPromoteStratName = document.getElementById('input-promote-strat-name');
+    this.btnConfirmPromoteCandidate = document.getElementById('btn-confirm-promote-candidate');
     this.promoteStatusMessage = document.getElementById('promote-status-message');
 
     // Hub d'Actifs Elements
