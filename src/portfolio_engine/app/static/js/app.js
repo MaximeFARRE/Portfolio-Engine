@@ -99,6 +99,7 @@ class PortfolioStudioApp {
     this.populateCatalogSelect();
     this.bindEvents();
     this.renderTickerTags();
+    this.loadHubAssets();
     this.runAnalysis();
   }
 
