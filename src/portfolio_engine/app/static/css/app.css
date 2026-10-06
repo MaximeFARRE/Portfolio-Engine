@@ -1075,6 +1075,22 @@ select:focus-visible {
 .analysis-disclaimer strong {
   color: #78350F;
 }
+.methodology-details {
+  border: 1px solid var(--accent-amber-border);
+  border-radius: var(--radius-md);
+  background: var(--accent-amber-bg);
+  color: #78350F;
+}
+.methodology-details summary {
+  padding: 10px 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.methodology-details p {
+  padding: 0 14px 12px;
+  font-size: 12px;
+  line-height: 1.55;
+}
 
 /* Loading Overlay */
 .loading-overlay {
