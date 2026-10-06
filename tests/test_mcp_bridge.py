@@ -102,8 +102,8 @@ async def test_mcp_bridge_client_flow() -> None:
     with patch("httpx.post", side_effect=mock_post):
         server = create_mcp_server(role="ADMIN", api_url="http://test-server:8000")
         res = await server.call_tool("get_strategy_capabilities", {})
-        assert res.is_error is False
-        assert res.structured_content is not None
+        assert hasattr(res, "is_error") and res.is_error is False
+        assert hasattr(res, "structured_content") and res.structured_content is not None
         assert "allocators" in res.structured_content
 
 
@@ -113,6 +113,6 @@ async def test_mcp_bridge_connection_error() -> None:
     server = create_mcp_server(role="ADMIN", api_url="http://127.0.0.1:9999")
     res = await server.call_tool("get_strategy_capabilities", {})
     assert res is not None
-    assert len(res.content) > 0
-    text = res.content[0].text  # type: ignore[attr-defined]
+    assert hasattr(res, "content") and len(res.content) > 0
+    text = getattr(res.content[0], "text", "")
     assert "DATA_STORE_ERROR" in text or "Failed to communicate" in text

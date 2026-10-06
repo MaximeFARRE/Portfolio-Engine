@@ -6,7 +6,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from portfolio_engine.backtest.engine import ExecutionConfig, run_backtest
+from portfolio_engine.backtest.engine import run_backtest
+from portfolio_engine.backtest.execution import ExecutionConfig
 from portfolio_engine.strategies.composite import SystematicStrategy
 from portfolio_engine.strategies.definition import (
     AllocationSpec,

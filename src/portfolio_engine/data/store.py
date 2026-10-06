@@ -557,3 +557,14 @@ def get_default_datastore(db_path: str | Path | None = None) -> DataStore:
         )
         _DEFAULT_DATASTORE = DataStore(target_path)
     return _DEFAULT_DATASTORE
+
+
+def reset_default_datastore() -> None:
+    """Reset the default datastore singleton."""
+    global _DEFAULT_DATASTORE
+    if _DEFAULT_DATASTORE is not None:
+        try:
+            _DEFAULT_DATASTORE.close()
+        except Exception:
+            pass
+        _DEFAULT_DATASTORE = None

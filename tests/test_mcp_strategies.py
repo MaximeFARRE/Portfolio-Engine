@@ -19,6 +19,7 @@ from portfolio_engine.strategies.definition import (
     validate_strategy_definition,
 )
 from portfolio_engine.strategies.registry import StrategyRegistry
+from portfolio_engine.strategies.strategy import OptimizationStrategy
 
 
 def test_strategy_definition_validation_and_feasibility() -> None:
@@ -81,6 +82,7 @@ def test_strategy_compilation_and_execution() -> None:
         rebalance="monthly",
     )
     opt_strat = compile_strategy(strat_def)
+    assert isinstance(opt_strat, OptimizationStrategy)
     assert opt_strat.method == "hierarchical_risk_parity"
     assert opt_strat.name == "Compiled HRP"
     assert opt_strat.lookback_periods == 20

@@ -794,8 +794,33 @@
             </div>
           </div>
 
+          <!-- AI & Saved Experiments Explorer Bar -->
+          <div class="split-card research-explorer-toolbar">
+            <div class="card-header">
+              <div class="header-left">
+                <div class="explorer-badge"><span class="badge-dot"></span><span>Registre DuckDB des Expériences & Tournois IA</span></div>
+                <h3>Explorateur d'Expériences de Recherche</h3>
+                <span class="card-hint">Consultez les tournois lancés par l'IA (MCP) ou le Studio, explorez les fronts de Pareto et promouvez les candidats</span>
+              </div>
+              <div class="header-right explorer-actions">
+                <div class="select-wrapper">
+                  <select id="research-experiment-select" class="form-control experiment-dropdown">
+                    <option value="">-- Charger une expérience existante --</option>
+                  </select>
+                </div>
+                <button type="button" id="btn-refresh-experiments" class="btn-secondary btn-sm" title="Recharger les expériences depuis DuckDB">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M23 4v6h-6"></path><path d="M1 20v-6h6"></path><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>
+                  <span>Actualiser</span>
+                </button>
+                <button type="button" id="btn-toggle-new-tournament" class="btn-primary btn-sm">
+                  <span>+ Nouveau Tournoi</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
           <!-- Configuration Card for Tournament -->
-          <div class="split-card research-config-card">
+          <div class="split-card research-config-card" id="research-config-panel">
             <div class="card-header">
               <div class="header-left">
                 <h3>Paramètres du Tournoi de Recherche</h3>
@@ -1308,6 +1333,60 @@
     </div>
   </div>
 
-  <script src="/js/app.js?v=research-studio-1" type="module"></script>
+  <!-- CANDIDATE DETAIL & PROMOTION MODAL -->
+  <div id="modal-candidate-detail" class="modal-overlay hidden">
+    <div class="modal-container candidate-modal-container">
+      <div class="modal-header">
+        <div class="modal-header-info">
+          <span class="modal-pretitle" id="cand-modal-exp-name">Expérience</span>
+          <h3 id="cand-modal-title">Détail de la Stratégie Candidate</h3>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn-icon" id="btn-close-candidate-modal" title="Fermer">✕</button>
+        </div>
+      </div>
+      <div class="modal-body candidate-modal-body">
+        <div class="candidate-kpi-row" id="cand-modal-kpis">
+          <!-- Populated dynamically -->
+        </div>
+
+        <div class="candidate-sections-grid">
+          <!-- Allocation Breakdown -->
+          <div class="split-card sub-card">
+            <div class="card-header">
+              <h4>Pondérations d'Allocation d'Actifs</h4>
+            </div>
+            <div id="cand-modal-allocations" class="candidate-allocations-list">
+              <!-- Dynamically populated progress bars -->
+            </div>
+          </div>
+
+          <!-- Strategy Configuration & Method -->
+          <div class="split-card sub-card">
+            <div class="card-header">
+              <h4>Hyperparamètres & Modèle Mathématique</h4>
+            </div>
+            <div id="cand-modal-params" class="candidate-params-table">
+              <!-- Parameters list -->
+            </div>
+          </div>
+        </div>
+
+        <div class="candidate-promote-footer">
+          <div class="promote-form-group">
+            <label for="input-promote-strat-name">Nom de la stratégie en production :</label>
+            <input type="text" id="input-promote-strat-name" class="form-control" placeholder="Nom de la stratégie..." />
+          </div>
+          <button type="button" id="btn-confirm-promote-candidate" class="btn-primary">
+            <span>⭐ Promouvoir dans le Registre de Production (STRAT-XXXXX)</span>
+          </button>
+          <span id="promote-status-message" class="status-msg hidden"></span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/js/app.js?v=research-studio-2" type="module"></script>
 </body>
 </html>
+

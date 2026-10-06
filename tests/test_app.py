@@ -448,3 +448,25 @@ def test_research_tournament_api_lifecycle(
     for c in rev_data["candidates"]:
         assert c["holdout_metrics"] is not None
         assert "sharpe_ratio" in c["holdout_metrics"]
+
+    # Test candidate promotion to production strategy registry
+    top_cand_id = pareto_candidates[0]["candidate_id"]
+    promote_res = client.post(
+        "/api/research/promote",
+        json={
+            "experiment_id": exp_id,
+            "candidate_id": top_cand_id,
+            "strategy_name": "Production Tested Strategy",
+        },
+    )
+    assert promote_res.status_code == 200
+    prom_data = promote_res.json()
+    assert prom_data["status"] == "CREATED"
+    assert prom_data["strategy_id"].startswith("STRAT-")
+
+    # Test list registered strategies
+    strat_res = client.get("/api/strategies")
+    assert strat_res.status_code == 200
+    registered = strat_res.json()
+    assert any(s["strategy_id"] == prom_data["strategy_id"] for s in registered)
+

@@ -275,7 +275,25 @@ class PortfolioStudioApp {
     this.researchOosEnd = document.getElementById('research-oos-end');
     this.researchHoldoutStart = document.getElementById('research-holdout-start');
     this.researchHoldoutEnd = document.getElementById('research-holdout-end');
+
+    // Research Explorer & Promotion Modal Elements
+    this.researchExperimentSelect = document.getElementById('research-experiment-select');
+    this.btnRefreshExperiments = document.getElementById('btn-refresh-experiments');
+    this.btnToggleNewTournament = document.getElementById('btn-toggle-new-tournament');
+    this.researchConfigPanel = document.getElementById('research-config-panel');
+    this.modalCandidateDetail = document.getElementById('modal-candidate-detail');
+    this.btnCloseCandidateModal = document.getElementById('btn-close-candidate-modal');
+    this.candModalExpName = document.getElementById('cand-modal-exp-name');
+    this.candModalTitle = document.getElementById('cand-modal-title');
+    this.candModalKpis = document.getElementById('cand-modal-kpis');
+    this.candModalAllocations = document.getElementById('cand-modal-allocations');
+    this.candModalParams = document.getElementById('cand-modal-params');
+    this.inputPromoteStratName = document.getElementById('input-promote-strat-name');
+    this.btnConfirmPromoteCandidate = document.getElementById('btn-confirm-promote-candidate');
+    this.promoteStatusMessage = document.getElementById('promote-status-message');
+
     this.currentTournamentExperiment = null;
+    this.selectedCandidate = null;
   }
 
   async loadCatalogFromApi() {
@@ -337,6 +355,8 @@ class PortfolioStudioApp {
 
         if (view === 'macro') {
           this.fetchMacroRegimes();
+        } else if (view === 'research') {
+          this.loadExperimentsList();
         }
       });
     });
@@ -488,12 +508,47 @@ class PortfolioStudioApp {
       });
     });
 
-    // Research Studio Tournament events
+    // Research Studio Tournament & Explorer events
     if (this.btnRunTournament) {
       this.btnRunTournament.addEventListener('click', () => this.runResearchTournament());
     }
     if (this.btnRevealHoldout) {
       this.btnRevealHoldout.addEventListener('click', () => this.revealQuarantinedHoldout());
+    }
+    if (this.btnRefreshExperiments) {
+      this.btnRefreshExperiments.addEventListener('click', () => this.loadExperimentsList());
+    }
+    if (this.researchExperimentSelect) {
+      this.researchExperimentSelect.addEventListener('change', (e) => {
+        const expId = e.target.value;
+        if (expId) this.loadExperimentById(expId);
+      });
+    }
+    if (this.btnToggleNewTournament) {
+      this.btnToggleNewTournament.addEventListener('click', () => {
+        if (this.researchConfigPanel) {
+          this.researchConfigPanel.classList.toggle('hidden');
+          const isHidden = this.researchConfigPanel.classList.contains('hidden');
+          this.btnToggleNewTournament.innerHTML = isHidden ? '<span>+ Nouveau Tournoi</span>' : '<span>✕ Masquer Paramètres</span>';
+        }
+      });
+    }
+
+    // Candidate Detail Modal events
+    if (this.btnCloseCandidateModal) {
+      this.btnCloseCandidateModal.addEventListener('click', () => {
+        if (this.modalCandidateDetail) this.modalCandidateDetail.classList.add('hidden');
+      });
+    }
+    if (this.modalCandidateDetail) {
+      this.modalCandidateDetail.addEventListener('click', (e) => {
+        if (e.target === this.modalCandidateDetail) {
+          this.modalCandidateDetail.classList.add('hidden');
+        }
+      });
+    }
+    if (this.btnConfirmPromoteCandidate) {
+      this.btnConfirmPromoteCandidate.addEventListener('click', () => this.promoteSelectedCandidate());
     }
 
     // Chart hover
@@ -2416,7 +2471,7 @@ class PortfolioStudioApp {
 
       tr.innerHTML = `
         <td class="text-center font-mono"><strong>#${c.pareto_rank}</strong></td>
-        <td><strong>${c.name}</strong></td>
+        <td><strong class="cand-clickable-name" style="cursor: pointer; color: var(--color-primary-light, #38BDF8);">${c.name}</strong></td>
         <td><span class="font-mono text-muted" style="font-size: 11px;">${c.method}</span></td>
         <td>${statusBadge}</td>
         <td class="text-right font-mono highlight"><strong>${oosSharpe}</strong></td>
@@ -2426,15 +2481,37 @@ class PortfolioStudioApp {
         <td class="text-right font-mono">${turnover}</td>
         <td class="text-center font-mono">${holdoutCell}</td>
         <td class="text-center">
-          <button type="button" class="btn-deepdive" title="Examiner en Mode Backtest / Analyse">
-            <span>Analyser</span> &rarr;
-          </button>
+          <div class="candidate-row-actions">
+            <button type="button" class="btn-inspect-cand btn-sm" title="Voir les pondérations d'actifs et promouvoir">
+              <span>Détails & ⭐</span>
+            </button>
+            <button type="button" class="btn-deepdive btn-sm" title="Examiner en Mode Backtest / Analyse">
+              <span>Analyser</span> &rarr;
+            </button>
+          </div>
         </td>
       `;
 
+      const inspectBtn = tr.querySelector('.btn-inspect-cand');
+      if (inspectBtn) {
+        inspectBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.openCandidateDetailModal(c);
+        });
+      }
+
+      const nameSpan = tr.querySelector('.cand-clickable-name');
+      if (nameSpan) {
+        nameSpan.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.openCandidateDetailModal(c);
+        });
+      }
+
       const deepdiveBtn = tr.querySelector('.btn-deepdive');
       if (deepdiveBtn) {
-        deepdiveBtn.addEventListener('click', () => {
+        deepdiveBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
           this.loadCandidateIntoBacktestMode(c);
         });
       }
@@ -2495,6 +2572,199 @@ class PortfolioStudioApp {
         <div class="kpi-sub">${parseFloat(diffSharpe) >= -0.2 ? '\u2705 Stabilité Confirmée' : '\u26a0\ufe0f Surapprentissage Possible'}</div>
       </div>
     `;
+  }
+
+  async loadExperimentsList(selectedId = null) {
+    if (!this.researchExperimentSelect) return;
+
+    try {
+      const res = await fetch('/api/research/experiments');
+      if (!res.ok) throw new Error('Impossible de charger la liste des expériences');
+
+      const experiments = await res.json();
+      this.researchExperimentSelect.innerHTML = '<option value="">-- Charger une expérience existante --</option>';
+
+      if (Array.isArray(experiments) && experiments.length > 0) {
+        experiments.forEach((exp) => {
+          const opt = document.createElement('option');
+          opt.value = exp.experiment_id;
+          const name = exp.name || exp.experiment_id;
+          const count = exp.candidates ? exp.candidates.length : 0;
+          const status = exp.status || 'COMPLETED';
+          opt.textContent = `${name} [${exp.experiment_id.slice(0, 8)}] (${count} modèles - ${status})`;
+          this.researchExperimentSelect.appendChild(opt);
+        });
+
+        // If target ID or default first
+        const targetId = selectedId || (this.currentTournamentExperiment ? this.currentTournamentExperiment.experiment_id : experiments[0].experiment_id);
+        if (targetId) {
+          this.researchExperimentSelect.value = targetId;
+          await this.loadExperimentById(targetId);
+        }
+      }
+    } catch (e) {
+      console.warn('Erreur chargement liste expériences:', e);
+    }
+  }
+
+  async loadExperimentById(experimentId) {
+    if (!experimentId) return;
+
+    try {
+      const res = await fetch(`/api/research/experiments/${encodeURIComponent(experimentId)}`);
+      if (!res.ok) throw new Error(`Expérience ${experimentId} introuvable`);
+
+      const data = await res.json();
+      this.currentTournamentExperiment = data;
+      if (this.tournamentResults) this.tournamentResults.classList.remove('hidden');
+      this.renderTournamentResults(data);
+    } catch (e) {
+      console.error('Erreur chargement expérience:', e);
+      alert(`Erreur : ${e.message}`);
+    }
+  }
+
+  openCandidateDetailModal(candidate) {
+    if (!candidate || !this.modalCandidateDetail) return;
+    this.selectedCandidate = candidate;
+
+    // Set Header
+    if (this.candModalExpName && this.currentTournamentExperiment) {
+      this.candModalExpName.textContent = `Expérience : ${this.currentTournamentExperiment.name || this.currentTournamentExperiment.experiment_id}`;
+    }
+    if (this.candModalTitle) {
+      const paretoTag = candidate.is_pareto ? ' ⭐ (Pareto Optimal)' : '';
+      this.candModalTitle.textContent = `${candidate.name} — ${candidate.method}${paretoTag}`;
+    }
+
+    // Set KPIs
+    if (this.candModalKpis) {
+      const train = candidate.train_metrics || {};
+      const val = candidate.val_metrics || {};
+      const oos = candidate.oos_metrics || {};
+      const h = candidate.holdout_metrics;
+
+      this.candModalKpis.innerHTML = `
+        <div class="cand-kpi-box">
+          <span class="cand-kpi-label">Entraînement (In-Sample)</span>
+          <span class="cand-kpi-val">${train.sharpe_ratio !== undefined ? train.sharpe_ratio.toFixed(2) : '--'} Sharpe</span>
+          <span class="cand-kpi-sub">CAGR: ${train.cagr !== undefined ? (train.cagr * 100).toFixed(1) + '%' : '--'} | MaxDD: ${train.max_drawdown !== undefined ? (train.max_drawdown * 100).toFixed(1) + '%' : '--'}</span>
+        </div>
+        <div class="cand-kpi-box">
+          <span class="cand-kpi-label">Validation</span>
+          <span class="cand-kpi-val">${val.sharpe_ratio !== undefined ? val.sharpe_ratio.toFixed(2) : '--'} Sharpe</span>
+          <span class="cand-kpi-sub">CAGR: ${val.cagr !== undefined ? (val.cagr * 100).toFixed(1) + '%' : '--'} | MaxDD: ${val.max_drawdown !== undefined ? (val.max_drawdown * 100).toFixed(1) + '%' : '--'}</span>
+        </div>
+        <div class="cand-kpi-box highlight-box">
+          <span class="cand-kpi-label">Hors-Échantillon (OOS)</span>
+          <span class="cand-kpi-val font-mono highlight">${oos.sharpe_ratio !== undefined ? oos.sharpe_ratio.toFixed(2) : '--'} Sharpe</span>
+          <span class="cand-kpi-sub">CAGR: ${oos.cagr !== undefined ? (oos.cagr * 100).toFixed(1) + '%' : '--'} | MaxDD: ${oos.max_drawdown !== undefined ? (oos.max_drawdown * 100).toFixed(1) + '%' : '--'}</span>
+        </div>
+        <div class="cand-kpi-box">
+          <span class="cand-kpi-label">Holdout Quarantané</span>
+          <span class="cand-kpi-val font-mono">${h && h.sharpe_ratio !== undefined ? h.sharpe_ratio.toFixed(2) + ' Sharpe' : '🔒 Quarantané'}</span>
+          <span class="cand-kpi-sub">${h && h.cagr !== undefined ? 'CAGR: ' + (h.cagr * 100).toFixed(1) + '%' : 'Non dévoilé'}</span>
+        </div>
+      `;
+    }
+
+    // Set Asset Allocations
+    if (this.candModalAllocations) {
+      const weights = candidate.weights || {};
+      const tickers = Object.keys(weights);
+
+      if (tickers.length === 0) {
+        this.candModalAllocations.innerHTML = '<p class="text-muted">Pondérations dynamiques gérées par rebalancement automatique.</p>';
+      } else {
+        let html = '';
+        tickers.forEach((ticker) => {
+          const w = weights[ticker] || 0;
+          const pct = (w * 100).toFixed(1);
+          const name = this.getAssetName(ticker);
+          html += `
+            <div class="allocation-bar-row">
+              <div class="allocation-bar-header">
+                <span class="alloc-ticker"><strong>${ticker}</strong> <span class="alloc-name">${name}</span></span>
+                <span class="alloc-pct font-mono">${pct}%</span>
+              </div>
+              <div class="allocation-progress-track">
+                <div class="allocation-progress-fill" style="width: ${Math.min(100, Math.max(0, w * 100))}%;"></div>
+              </div>
+            </div>
+          `;
+        });
+        this.candModalAllocations.innerHTML = html;
+      }
+    }
+
+    // Set Parameters
+    if (this.candModalParams) {
+      const p = candidate.parameters || {};
+      const rows = [];
+      rows.push(`<tr><th>Méthode Quant</th><td><code>${candidate.method}</code></td></tr>`);
+      if (p.covariance_estimator) rows.push(`<tr><th>Estimateur Covariance</th><td><code>${p.covariance_estimator}</code></td></tr>`);
+      if (p.rebalance_frequency) rows.push(`<tr><th>Rebalancement</th><td><code>${p.rebalance_frequency}</code></td></tr>`);
+      if (p.l2_penalty !== undefined) rows.push(`<tr><th>Pénalité L2 Régularisation</th><td><code>${p.l2_penalty}</code></td></tr>`);
+      if (p.target_volatility !== undefined) rows.push(`<tr><th>Volatilité Cible</th><td><code>${(p.target_volatility * 100).toFixed(1)}%</code></td></tr>`);
+      if (p.turnover_penalty !== undefined) rows.push(`<tr><th>Pénalité de Turnover</th><td><code>${p.turnover_penalty}</code></td></tr>`);
+      if (p.risk_free_rate !== undefined) rows.push(`<tr><th>Taux sans Risque (Rf)</th><td><code>${(p.risk_free_rate * 100).toFixed(1)}%</code></td></tr>`);
+      if (p.min_weight !== undefined && p.max_weight !== undefined) {
+        rows.push(`<tr><th>Bornes de Poids [Min, Max]</th><td><code>[${(p.min_weight * 100).toFixed(0)}%, ${(p.max_weight * 100).toFixed(0)}%]</code></td></tr>`);
+      }
+
+      this.candModalParams.innerHTML = `<table class="mini-params-table"><tbody>${rows.join('')}</tbody></table>`;
+    }
+
+    // Set default strategy name
+    if (this.inputPromoteStratName) {
+      this.inputPromoteStratName.value = `${candidate.name} (Production)`;
+    }
+    if (this.promoteStatusMessage) {
+      this.promoteStatusMessage.classList.add('hidden');
+      this.promoteStatusMessage.textContent = '';
+    }
+
+    this.modalCandidateDetail.classList.remove('hidden');
+  }
+
+  async promoteSelectedCandidate() {
+    if (!this.selectedCandidate || !this.currentTournamentExperiment) return;
+
+    const stratName = (this.inputPromoteStratName ? this.inputPromoteStratName.value.trim() : '') || this.selectedCandidate.name;
+    if (this.btnConfirmPromoteCandidate) this.btnConfirmPromoteCandidate.disabled = true;
+
+    try {
+      const res = await fetch('/api/research/promote', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          experiment_id: this.currentTournamentExperiment.experiment_id,
+          candidate_id: this.selectedCandidate.candidate_id,
+          strategy_name: stratName,
+        }),
+      });
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ detail: res.statusText }));
+        throw new Error(err.detail || 'Erreur lors de la promotion de la stratégie');
+      }
+
+      const result = await res.json();
+      if (this.promoteStatusMessage) {
+        this.promoteStatusMessage.innerHTML = `✅ <strong>Succès !</strong> Stratégie enregistrée sous l'identifiant <code>${result.strategy_id}</code> dans le registre de production.`;
+        this.promoteStatusMessage.className = 'status-msg status-success';
+        this.promoteStatusMessage.classList.remove('hidden');
+      }
+    } catch (e) {
+      console.error('Erreur promotion stratégie:', e);
+      if (this.promoteStatusMessage) {
+        this.promoteStatusMessage.textContent = `❌ ${e.message}`;
+        this.promoteStatusMessage.className = 'status-msg status-error';
+        this.promoteStatusMessage.classList.remove('hidden');
+      }
+    } finally {
+      if (this.btnConfirmPromoteCandidate) this.btnConfirmPromoteCandidate.disabled = false;
+    }
   }
 
   loadCandidateIntoBacktestMode(candidate) {

@@ -211,6 +211,7 @@ def save_candidate_as_strategy(
     experiment_id: str,
     candidate_id: str,
     strategy_name: str | None = None,
+    description: str | None = None,
     data_store: DataStore | None = None,
     strategy_registry: StrategyRegistry | None = None,
 ) -> dict[str, Any]:

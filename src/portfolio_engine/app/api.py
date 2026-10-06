@@ -22,6 +22,8 @@ from portfolio_engine.app.schemas import (
     OptimizationRequest,
     OptimizationResponse,
     PresetPortfolio,
+    PromoteCandidateRequest,
+    PromoteCandidateResponse,
     RevealHoldoutRequest,
     TearsheetRequest,
     TournamentRequest,
@@ -185,6 +187,42 @@ def api_reveal_holdout(request: RevealHoldoutRequest) -> TournamentResponse:
         return reveal_holdout_service(request)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/research/promote", response_model=PromoteCandidateResponse)
+def api_promote_candidate(
+    request: PromoteCandidateRequest,
+) -> PromoteCandidateResponse:
+    """Promote a research tournament candidate into the production strategy registry."""
+    from portfolio_engine.data.store import get_default_datastore
+    from portfolio_engine.mcp.research_runner import save_candidate_as_strategy
+
+    try:
+        store = get_default_datastore()
+        res = save_candidate_as_strategy(
+            experiment_id=request.experiment_id,
+            candidate_id=request.candidate_id,
+            strategy_name=request.strategy_name,
+            description=request.description,
+            data_store=store,
+        )
+        return PromoteCandidateResponse(**res)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/strategies")
+def api_list_strategies() -> list[dict[str, Any]]:
+    """List all registered production strategies from StrategyRegistry."""
+    from portfolio_engine.data.store import get_default_datastore
+    from portfolio_engine.strategies.registry import StrategyRegistry
+
+    try:
+        store = get_default_datastore()
+        reg = StrategyRegistry(store)
+        return reg.list_strategies()
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

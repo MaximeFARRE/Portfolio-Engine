@@ -452,6 +452,26 @@ class RevealHoldoutRequest(BaseModel):
     experiment_id: str
 
 
+class PromoteCandidateRequest(BaseModel):
+    """Payload to promote a candidate into production strategy registry."""
+
+    experiment_id: str
+    candidate_id: str
+    strategy_name: str | None = None
+    description: str | None = None
+
+
+class PromoteCandidateResponse(BaseModel):
+    """Response after promoting a candidate to strategy registry."""
+
+    status: str
+    strategy_id: str
+    name: str
+    candidate_id: str
+    experiment_id: str
+    definition: dict[str, Any]
+
+
 class McpInvokeRequest(BaseModel):
     """Payload to invoke a Portfolio Engine MCP tool via the FastAPI HTTP bridge."""
 
