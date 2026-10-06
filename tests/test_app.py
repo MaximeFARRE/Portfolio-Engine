@@ -76,6 +76,8 @@ def test_studio_identifies_results_as_in_sample_analysis() -> None:
     assert 'data-years="5"' in response.text
     assert 'id="slippage-input"' in response.text
     assert 'id="risk-free-input"' in response.text
+    assert 'id="preset-select"' in response.text
+    assert '2020-01-01 ➔ 2025-01-01' in response.text
 
 
 def test_studio_has_shared_visibility_and_accessible_status_styles() -> None:

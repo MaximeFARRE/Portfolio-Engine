@@ -114,7 +114,7 @@
             <!-- Row 1: Strategy, Preset, Timeline & Mode -->
             <div class="config-primary-row">
               <!-- Preset Model -->
-              <div class="form-group flex-1 advanced-only">
+              <div class="form-group flex-1">
                 <label class="form-label" for="preset-select">Modèle Prédéfini</label>
                 <select id="preset-select" class="form-select">
                   <option value="all_weather">Ray Dalio All-Weather</option>
@@ -126,7 +126,7 @@
               </div>
 
               <!-- Strategy Optimization -->
-              <div class="form-group flex-1">
+              <div class="form-group flex-1 advanced-only">
                 <label class="form-label" for="strategy-select">Algorithme d'Optimisation</label>
                 <select id="strategy-select" class="form-select">
                   <option value="equal_risk_contribution" selected>Equal Risk Contribution (Risk Parity)</option>
@@ -278,7 +278,7 @@
                 <span class="tag-badge strategy-tag" id="badge-strategy">Equal Risk Contribution</span>
                 <span class="tag-badge insample-tag" id="badge-methodology">IN-SAMPLE · pas un backtest OOS</span>
                 <span class="tag-badge period-tag" id="badge-evaluation">Exploration In-Sample</span>
-                <span class="tag-badge period-tag" id="badge-period">2018-01-01 ➔ 2025-01-01</span>
+                <span class="tag-badge period-tag" id="badge-period">2020-01-01 ➔ 2025-01-01</span>
                 <span class="tag-badge obs-tag" id="badge-obs">-- obs</span>
               </div>
             </div>
@@ -358,7 +358,7 @@
               </div>
               <div class="summary-card">
                 <span class="card-label">Période Analysée</span>
-                <span class="card-val-main" id="ov-period-dates">2018 ➔ 2025</span>
+                <span class="card-val-main" id="ov-period-dates">2020 ➔ 2025</span>
                 <span class="card-val-sub" id="ov-period-obs">-- séances</span>
               </div>
               <div class="summary-card highlight-card">
@@ -1497,4 +1497,3 @@
   <script src="/js/app.js?v=hub-1" type="module"></script>
 </body>
 </html>
-
