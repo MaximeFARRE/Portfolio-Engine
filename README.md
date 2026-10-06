@@ -162,3 +162,49 @@ exclusive; the data remains subject to Yahoo's adjustment methodology.
   A negative VaR therefore means the selected historical loss quantile is a gain.
 - Marginal, component, and normalized risk contributions use the supplied
   covariance matrix and Euler decomposition of portfolio volatility.
+
+## Web Studio & REST API
+
+Portfolio Engine includes an interactive Quantitative Research Web Studio and FastAPI REST backend:
+
+```bash
+# Launch the Portfolio Engine Studio on http://127.0.0.1:8000
+uv run python -m portfolio_engine.app.cli
+```
+
+Features exposed in the Studio:
+- Interactive Markowitz Efficient Frontier and 8 quantitative allocators
+- Dalio 4-quadrant macroeconomic regime detection
+- Monte Carlo forward fan chart simulations
+- Strategy research tournaments with train/val/OOS and holdout quarantine
+- Full tearsheet reporting (HTML, JSON, Markdown)
+
+## Model Context Protocol (MCP) Server
+
+Portfolio Engine provides a stdio MCP server (`portfolio-mcp`) allowing AI assistants (Claude, Cursor, Codex) to directly query the database, ingest market data, formulate strategies, run institutional backtests, and explore Pareto frontiers.
+
+```json
+{
+  "mcpServers": {
+    "portfolio-engine": {
+      "command": "uv",
+      "args": [
+        "--directory",
+        "/path/to/Portfolio-Engine",
+        "run",
+        "portfolio-mcp",
+        "--role",
+        "ADMIN"
+      ]
+    }
+  }
+}
+```
+
+### Architecture & DuckDB Concurrency Bridge
+
+DuckDB enforces single-process write locks on `.duckdb` files. When running both the Studio Web App and an MCP AI client concurrently:
+- **FastAPI** acts as the sole write owner of `data/portfolio_engine.duckdb`.
+- **`portfolio-mcp`** automatically detects the running FastAPI server (`http://127.0.0.1:8000` or `PORTFOLIO_ENGINE_API_URL`) and routes tool executions via the `/api/mcp/invoke` HTTP bridge.
+- **Standalone fallback**: When the FastAPI server is not running, `portfolio-mcp` connects directly to DuckDB.
+
