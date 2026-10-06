@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-import pandas as pd
+
 import pytest
 from fastapi.testclient import TestClient
 
 from portfolio_engine.app.api import app
-from portfolio_engine.app.schemas import HubAssetItem
 from portfolio_engine.app.services import (
-    add_hub_asset_service,
     delete_hub_asset_service,
     list_hub_assets_service,
     refresh_hub_asset_service,
@@ -112,7 +110,10 @@ def test_refresh_hub_asset_service(memory_store: DataStore) -> None:
     assert res["status"] == "ok"
 
 
-def test_hub_api_endpoints(monkeypatch: pytest.MonkeyPatch, memory_store: DataStore) -> None:
+def test_hub_api_endpoints(
+    monkeypatch: pytest.MonkeyPatch,
+    memory_store: DataStore,
+) -> None:
     monkeypatch.setattr(
         "portfolio_engine.data.store.get_default_datastore",
         lambda *a, **kw: memory_store,

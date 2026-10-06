@@ -54,7 +54,6 @@ from portfolio_engine.app.services import (
     run_tournament_service,
 )
 
-
 app = FastAPI(
     title="Portfolio Engine Studio API",
     description="Quantitative Research, Risk & Optimization API.",
@@ -268,7 +267,7 @@ async def api_mcp_invoke(request: McpInvokeRequest) -> dict[str, Any]:
 
 @app.get("/api/hub/assets", response_model=list[HubAssetItem])
 def api_list_hub_assets() -> list[HubAssetItem]:
-    """List all instruments in the analytical database with latest prices and 1Y performance."""
+    """List instruments with their latest prices and one-year performance."""
     try:
         return list_hub_assets_service()
     except Exception as exc:
@@ -308,4 +307,3 @@ def api_delete_hub_asset(symbol: str) -> DeleteHubAssetResponse:
 
 if STATIC_DIR.exists():
     app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")
-
