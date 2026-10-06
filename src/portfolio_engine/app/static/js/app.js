@@ -174,6 +174,7 @@ class PortfolioStudioApp {
 
     // Allocation Elements
     this.weightRiskBarsContainer = document.getElementById('weight-risk-bars-container');
+    this.overviewAllocationSummary = document.getElementById('overview-allocation-summary');
     this.allocationTableBody = document.getElementById('allocation-table-body');
 
     // Performance & Moments Elements
@@ -848,6 +849,7 @@ class PortfolioStudioApp {
     // 4. Allocation (Horizontal Double Bars & Detailed Table)
     this.renderAllocationDoubleBars(data.assets_breakdown);
     this.renderAllocationTable(data.assets_breakdown);
+    this.renderOverviewAllocation(data.assets_breakdown);
 
     // 5. Performance (Heatmap & Metrics)
     this.renderMonthlyMatrix(data.monthly_returns);
@@ -916,6 +918,26 @@ class PortfolioStudioApp {
       `;
       this.overviewKpiTbody.appendChild(tr);
     });
+  }
+
+  renderOverviewAllocation(assets) {
+    this.overviewAllocationSummary.innerHTML = '';
+    [...assets]
+      .sort((left, right) => right.risk_contribution - left.risk_contribution)
+      .slice(0, 4)
+      .forEach((asset) => {
+        const row = document.createElement('div');
+        row.className = 'overview-allocation-row';
+        row.innerHTML = `
+          <strong>${asset.ticker}</strong>
+          <div class="overview-allocation-track">
+            <span class="capital-bar" style="width:${asset.weight * 100}%"></span>
+            <span class="risk-bar" style="width:${asset.risk_contribution * 100}%"></span>
+          </div>
+          <span>${(asset.weight * 100).toFixed(1)}% capital · ${(asset.risk_contribution * 100).toFixed(1)}% risque</span>
+        `;
+        this.overviewAllocationSummary.appendChild(row);
+      });
   }
 
   renderMainChart() {
