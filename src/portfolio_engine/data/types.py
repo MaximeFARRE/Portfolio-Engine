@@ -6,7 +6,9 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Literal
 
-AssetClass = Literal["equity", "etf", "index", "macro", "rate", "fx", "commodity"]
+AssetClass = Literal[
+    "equity", "etf", "index", "macro", "rate", "fx", "commodity", "crypto"
+]
 CorporateActionType = Literal["dividend", "split", "spinoff"]
 
 
