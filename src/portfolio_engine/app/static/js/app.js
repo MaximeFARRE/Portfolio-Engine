@@ -54,13 +54,15 @@ class PortfolioStudioApp {
     this.state = {
       tickers: ['SPY', 'TLT', 'IEF', 'GLD', 'DBC'],
       strategy: 'equal_risk_contribution',
-      startDate: '2018-01-01',
+      startDate: '2020-01-01',
       endDate: '2025-01-01',
       evaluationMode: 'in_sample',
       trainEndDate: '2022-12-30',
       benchmark: 'SPY',
       rebalance: 'monthly',
       costsBps: 5.0,
+      slippageBps: 2.0,
+      riskFreeRate: 0.0,
       capital: 10000.0,
       customWeights: null,
       chartMode: 'nav', // 'nav' | 'rolling_vol' | 'rolling_sharpe'
@@ -100,7 +102,6 @@ class PortfolioStudioApp {
     this.bindEvents();
     this.renderTickerTags();
     this.loadHubAssets();
-    this.runAnalysis();
   }
 
   initElements() {
@@ -126,9 +127,15 @@ class PortfolioStudioApp {
     this.benchmarkSelect = document.getElementById('benchmark-select');
     this.rebalanceSelect = document.getElementById('rebalance-select');
     this.costsInput = document.getElementById('costs-input');
+    this.slippageInput = document.getElementById('slippage-input');
+    this.riskFreeInput = document.getElementById('risk-free-input');
     this.capitalInput = document.getElementById('capital-input');
     this.btnRunAnalysis = document.getElementById('btn-run-analysis');
+    this.btnToggleAdvanced = document.getElementById('btn-toggle-advanced');
+    this.topConfigPanel = document.querySelector('.top-config-panel');
+    this.configUniverseSummary = document.getElementById('config-universe-summary');
     this.loadingOverlay = document.getElementById('loading-overlay');
+    this.analysisError = document.getElementById('analysis-error');
 
     // Subnav tabs
     this.subnavTabs = document.querySelectorAll('.subnav-tab');
@@ -363,6 +370,14 @@ class PortfolioStudioApp {
   }
 
   bindEvents() {
+    this.btnToggleAdvanced.addEventListener('click', () => {
+      const isOpen = this.topConfigPanel.classList.toggle('advanced-open');
+      this.btnToggleAdvanced.setAttribute('aria-expanded', String(isOpen));
+      this.btnToggleAdvanced.textContent = isOpen
+        ? 'Masquer les options'
+        : 'Options avancées';
+    });
+
     // Top Navbar switching
     this.navTabButtons.forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -458,7 +473,6 @@ class PortfolioStudioApp {
         this.strategySelect.value = p.strategy;
         this.portfolioTitle.textContent = p.name;
         this.renderTickerTags();
-        this.runAnalysis();
       }
     });
 
@@ -509,7 +523,6 @@ class PortfolioStudioApp {
         start.setFullYear(end.getFullYear() - years);
         this.startDateInput.value = start.toISOString().split('T')[0];
         this.state.startDate = this.startDateInput.value;
-        this.runAnalysis();
       });
     });
 
@@ -647,6 +660,9 @@ class PortfolioStudioApp {
     if (this.selectedAssetsCount) {
       this.selectedAssetsCount.textContent = this.state.tickers.length;
     }
+    if (this.configUniverseSummary) {
+      this.configUniverseSummary.textContent = `${this.state.tickers.length} actifs`;
+    }
 
     this.state.tickers.forEach((ticker) => {
       const fullName = this.getAssetName(ticker);
@@ -679,7 +695,11 @@ class PortfolioStudioApp {
   async runAnalysis() {
     if (this.state.isLoading) return;
     this.state.isLoading = true;
+    this.btnRunAnalysis.disabled = true;
+    this.btnRunAnalysis.setAttribute('aria-busy', 'true');
+    this.btnRunAnalysis.querySelector('span').textContent = 'Analyse en cours…';
     this.loadingOverlay.classList.remove('hidden');
+    this.analysisError.classList.add('hidden');
 
     this.state.startDate = this.startDateInput.value;
     this.state.endDate = this.endDateInput.value;
@@ -688,8 +708,14 @@ class PortfolioStudioApp {
     this.state.strategy = this.strategySelect.value;
     this.state.benchmark = this.benchmarkSelect.value || (this.state.tickers.includes('SPY') ? 'SPY' : this.state.tickers[0]);
     this.state.rebalance = this.rebalanceSelect.value;
-    this.state.costsBps = parseFloat(this.costsInput.value) || 5.0;
-    this.state.capital = parseFloat(this.capitalInput.value) || 10000.0;
+    const readNumber = (input, fallback) => {
+      const value = Number.parseFloat(input.value);
+      return Number.isFinite(value) ? value : fallback;
+    };
+    this.state.costsBps = readNumber(this.costsInput, 5.0);
+    this.state.slippageBps = readNumber(this.slippageInput, 2.0);
+    this.state.riskFreeRate = readNumber(this.riskFreeInput, 0.0) / 100.0;
+    this.state.capital = readNumber(this.capitalInput, 10000.0);
 
     const payload = {
       tickers: this.state.tickers,
@@ -701,7 +727,8 @@ class PortfolioStudioApp {
       initial_capital: this.state.capital,
       rebalance_frequency: this.state.rebalance,
       transaction_cost_bps: this.state.costsBps,
-      slippage_bps: 0.0,
+      slippage_bps: this.state.slippageBps,
+      risk_free_rate: this.state.riskFreeRate,
     };
     if (this.state.customWeights) {
       payload.custom_weights = this.state.customWeights;
@@ -725,6 +752,9 @@ class PortfolioStudioApp {
       const data = await response.json();
       this.state.currentResult = data;
       this.renderResults(data);
+      this.topConfigPanel.classList.remove('advanced-open');
+      this.btnToggleAdvanced.setAttribute('aria-expanded', 'false');
+      this.btnToggleAdvanced.textContent = 'Options avancées';
 
       // Fetch Optimization Lab & Markowitz Frontier
       try {
@@ -735,7 +765,7 @@ class PortfolioStudioApp {
             tickers: this.state.tickers,
             start_date: this.state.startDate,
             end_date: this.state.endDate,
-            risk_free_rate: 0.0,
+            risk_free_rate: this.state.riskFreeRate,
             num_frontier_points: 35,
           }),
         });
@@ -752,9 +782,13 @@ class PortfolioStudioApp {
       await this.fetchValidationSimulation();
     } catch (err) {
       console.error(err);
-      alert(`Erreur d'analyse : ${err.message}`);
+      this.analysisError.textContent = `Analyse impossible : ${err.message}`;
+      this.analysisError.classList.remove('hidden');
     } finally {
       this.state.isLoading = false;
+      this.btnRunAnalysis.disabled = false;
+      this.btnRunAnalysis.removeAttribute('aria-busy');
+      this.btnRunAnalysis.querySelector('span').textContent = "Lancer l'analyse";
       this.loadingOverlay.classList.add('hidden');
     }
   }
