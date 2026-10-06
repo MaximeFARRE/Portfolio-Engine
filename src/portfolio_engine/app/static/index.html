@@ -70,14 +70,13 @@
           <span class="badge-pill">Bientôt</span>
         </button>
 
-        <button class="nav-tab-btn" data-view="assets" title="Hub de Données & Ingestion">
+        <button class="nav-tab-btn" data-view="assets" title="Hub de Données & Catalogue d'Actifs">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
             <polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline>
             <line x1="12" y1="22.08" x2="12" y2="12"></line>
           </svg>
           <span>Hub d'Actifs</span>
-          <span class="badge-pill">Bientôt</span>
         </button>
       </nav>
 
@@ -1292,18 +1291,83 @@
         </div>
       </section>
 
-      <section id="view-assets" class="view-panel future-page-panel">
-        <div class="future-page-card">
-          <div class="future-icon">
-            <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-              <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
-              <polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline>
-              <line x1="12" y1="22.08" x2="12" y2="12"></line>
-            </svg>
+      <!-- ============================================================ -->
+      <!-- VIEW: HUB D'ACTIFS & GESTION DES MARCHÉS                     -->
+      <!-- ============================================================ -->
+      <section id="view-assets" class="view-panel hidden">
+        <div class="panel-header">
+          <div class="panel-title-group">
+            <h2>Hub d'Actifs & Données de Marché</h2>
+            <p class="panel-subtitle">Catalogue centralisé des actifs financiers, cours actuels, performances 1 an et synchronisation DuckDB.</p>
           </div>
-          <h2>Hub d'Actifs & Données d'Ingestion</h2>
-          <p>Gestionnaire d'univers personnalisés, import CSV/Parquet, synchronisation Stooq / Yahoo / FRED.</p>
-          <span class="badge-status">Prévu dans la prochaine évolution</span>
+          <div class="panel-actions">
+            <button type="button" id="btn-refresh-hub" class="btn-secondary" title="Rafraîchir les cotations du catalogue">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <polyline points="23 4 23 10 17 10"></polyline>
+                <polyline points="1 20 1 14 7 14"></polyline>
+                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+              </svg>
+              <span>Actualiser les cours</span>
+            </button>
+            <button type="button" id="btn-open-add-asset-modal" class="btn-primary" title="Ajouter un actif par Ticker ou ISIN">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <line x1="12" y1="5" x2="12" y2="19"></line>
+                <line x1="5" y1="12" x2="19" y2="12"></line>
+              </svg>
+              <span>Ajouter un Actif</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- SEARCH BAR & STATS SUMMARY -->
+        <div class="hub-toolbar-card">
+          <div class="hub-search-box">
+            <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="11" cy="11" r="8"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+            <input 
+              type="text" 
+              id="hub-search-input" 
+              class="hub-search-field" 
+              placeholder="Rechercher par ticker, nom, ISIN, secteur (Tech, Bancaire...) ou zone géo..."
+              autocomplete="off"
+            />
+            <button type="button" id="hub-clear-search" class="hub-clear-btn hidden" title="Effacer la recherche">✕</button>
+          </div>
+          <div class="hub-stats-counter">
+            <span class="hub-counter-badge" id="hub-assets-count">0 actif</span>
+          </div>
+        </div>
+
+        <!-- ASSETS TABLE CONTAINER -->
+        <div class="hub-table-wrapper">
+          <table class="hub-assets-table" id="hub-assets-table">
+            <thead>
+              <tr>
+                <th class="col-ticker">Ticker</th>
+                <th class="col-name">Nom de l'Actif</th>
+                <th class="col-isin">Code ISIN</th>
+                <th class="col-price" style="text-align: right;">Cours Actuel</th>
+                <th class="col-perf" style="text-align: right;">Perf. 1 An</th>
+                <th class="col-curr" style="text-align: center;">Devise</th>
+                <th class="col-geo">Zone Géo</th>
+                <th class="col-sector">Type / Secteur</th>
+                <th class="col-date" style="text-align: center;">Dernière MàJ</th>
+                <th class="col-actions" style="text-align: center;">Action</th>
+              </tr>
+            </thead>
+            <tbody id="hub-assets-tbody">
+              <!-- Dynamically populated rows -->
+            </tbody>
+          </table>
+          <div id="hub-loading-indicator" class="hub-state-placeholder hidden">
+            <div class="spinner"></div>
+            <span>Chargement des données du hub...</span>
+          </div>
+          <div id="hub-empty-state" class="hub-state-placeholder hidden">
+            <p>Aucun actif ne correspond à votre recherche.</p>
+          </div>
         </div>
       </section>
 
@@ -1386,7 +1450,41 @@
     </div>
   </div>
 
+  <!-- MODAL: AJOUTER UN ACTIF -->
+  <div id="modal-add-asset" class="modal-overlay hidden">
+    <div class="modal-container" style="max-width: 480px; width: 90%;">
+      <div class="modal-header">
+        <h3>Ajouter un Actif au Hub</h3>
+        <button type="button" class="btn-icon" id="btn-close-add-asset-modal" title="Fermer">✕</button>
+      </div>
+      <form id="form-add-asset" class="modal-body" style="padding: 1.5rem; display: flex; flex-direction: column; gap: 1.25rem;">
+        <p style="font-size: 0.85rem; color: var(--text-muted); margin: 0; line-height: 1.4;">
+          Renseignez le symbole boursier (ex: <code>SPY</code>, <code>AAPL</code>, <code>VWCE.DE</code>) ou le code ISIN (ex: <code>US78462F1030</code>). Le moteur téléchargera automatiquement les cotations historiques.
+        </p>
+        <div class="form-group" style="margin: 0;">
+          <label for="input-asset-identifier" style="display: block; margin-bottom: 0.5rem; font-size: 0.85rem; font-weight: 500;">Symbole Ticker ou Code ISIN</label>
+          <input 
+            type="text" 
+            id="input-asset-identifier" 
+            class="form-control" 
+            placeholder="ex: MSFT ou FR0000120271" 
+            required 
+            style="width: 100%; text-transform: uppercase; font-weight: 600; font-family: monospace;"
+          />
+        </div>
+        <div id="add-asset-error" class="hidden" style="color: #ef4444; font-size: 0.82rem; background: rgba(239,68,68,0.1); padding: 0.6rem 0.8rem; border-radius: 6px;"></div>
+        <div class="modal-footer-actions" style="display: flex; justify-content: flex-end; gap: 0.75rem; margin-top: 0.5rem;">
+          <button type="button" class="btn-secondary" id="btn-cancel-add-asset">Annuler</button>
+          <button type="submit" class="btn-primary" id="btn-submit-add-asset">
+            <span>Télécharger & Ajouter</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <script src="/js/app.js?v=research-studio-2" type="module"></script>
 </body>
 </html>
+
 

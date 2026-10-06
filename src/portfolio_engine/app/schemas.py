@@ -478,3 +478,46 @@ class McpInvokeRequest(BaseModel):
     tool_name: str
     arguments: dict[str, Any] = Field(default_factory=dict)
     role: str = "ADMIN"
+
+
+class HubAssetItem(BaseModel):
+    """Enriched asset representation for the Hub d'Actifs view."""
+
+    symbol: str
+    name: str
+    isin: str | None = None
+    current_price: float | None = None
+    return_1y: float | None = None
+    currency: str = "USD"
+    geo_region: str | None = None
+    sector_type: str | None = None
+    asset_class: str = "equity"
+    exchange: str | None = None
+    observations: int = 0
+    last_date: str | None = None
+
+
+class AddHubAssetRequest(BaseModel):
+    """Request payload to add/ingest an asset by ticker or ISIN."""
+
+    identifier: str = Field(
+        ..., min_length=1, description="Ticker symbol (e.g. 'SPY', 'AAPL') or ISIN"
+    )
+    preferred_currency: str | None = None
+    preferred_exchange: str | None = None
+
+
+class RefreshHubAssetRequest(BaseModel):
+    """Request payload to refresh market data for one or all cached assets."""
+
+    symbol: str | None = Field(
+        default=None, description="Symbol to refresh, or None to refresh all"
+    )
+
+
+class DeleteHubAssetResponse(BaseModel):
+    """Response after deleting an asset from DuckDB storage."""
+
+    status: str
+    symbol: str
+    message: str

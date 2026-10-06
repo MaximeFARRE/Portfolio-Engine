@@ -50,6 +50,7 @@ from portfolio_engine import (
     tearsheet_to_markdown,
 )
 from portfolio_engine.app.schemas import (
+    AddHubAssetRequest,
     AssetInfo,
     AssetWeight,
     BacktestRequest,
@@ -58,10 +59,12 @@ from portfolio_engine.app.schemas import (
     BootstrapMetricStats,
     CandidateDto,
     CostSensitivityPoint,
+    DeleteHubAssetResponse,
     DrawdownEpisode,
     FactorRiskResult,
     FrontierAssetPoint,
     FrontierPoint,
+    HubAssetItem,
     KeyPerformanceIndicators,
     MacroIndicatorSeries,
     MacroPointDto,
@@ -73,6 +76,7 @@ from portfolio_engine.app.schemas import (
     OptimizationRequest,
     OptimizationResponse,
     PresetPortfolio,
+    RefreshHubAssetRequest,
     RevealHoldoutRequest,
     StressScenarioResult,
     TearsheetRequest,
@@ -82,7 +86,8 @@ from portfolio_engine.app.schemas import (
     ValidationSimulationRequest,
     ValidationSimulationResponse,
 )
-from portfolio_engine.data import FredProvider, MacroPoint
+from portfolio_engine.data import FredProvider, InstrumentRecord, MacroPoint
+
 from portfolio_engine.reporting.monitoring import RiskLimits
 from portfolio_engine.research import (
     CandidateRecord,
@@ -1704,3 +1709,298 @@ def get_experiment_service(experiment_id: str) -> TournamentResponse:
     if exp is None:
         raise ValueError(f"Experiment {experiment_id} not found")
     return _experiment_record_to_response(exp)
+
+
+ASSET_METADATA_REGISTRY: dict[str, dict[str, Any]] = {
+    "SPY": {"isin": "US78462F1030", "geo_region": "États-Unis", "sector_type": "Actions US Large Cap", "currency": "USD", "exchange": "NYSE Arca"},
+    "QQQ": {"isin": "US46090E1038", "geo_region": "États-Unis", "sector_type": "Actions US Tech", "currency": "USD", "exchange": "NASDAQ"},
+    "IWM": {"isin": "US4642876555", "geo_region": "États-Unis", "sector_type": "Actions US Small Cap", "currency": "USD", "exchange": "NYSE Arca"},
+    "VTI": {"isin": "US9229087690", "geo_region": "États-Unis", "sector_type": "Actions US Large/Mid/Small", "currency": "USD", "exchange": "NYSE Arca"},
+    "VGK": {"isin": "US9220428745", "geo_region": "Europe", "sector_type": "Actions Europe", "currency": "USD", "exchange": "NYSE Arca"},
+    "EEM": {"isin": "US4642872349", "geo_region": "Marchés Émergents", "sector_type": "Actions Émergentes", "currency": "USD", "exchange": "NYSE Arca"},
+    "TLT": {"isin": "US4642874329", "geo_region": "États-Unis", "sector_type": "Obligations US Long Terme", "currency": "USD", "exchange": "NASDAQ"},
+    "IEF": {"isin": "US4642874402", "geo_region": "États-Unis", "sector_type": "Obligations US Moyen Terme", "currency": "USD", "exchange": "NASDAQ"},
+    "SHY": {"isin": "US4642874576", "geo_region": "États-Unis", "sector_type": "Obligations US Court Terme", "currency": "USD", "exchange": "NASDAQ"},
+    "AGG": {"isin": "US4642872265", "geo_region": "États-Unis", "sector_type": "Obligations US Globales", "currency": "USD", "exchange": "NYSE Arca"},
+    "BND": {"isin": "US9219378356", "geo_region": "États-Unis", "sector_type": "Obligations Marché Total", "currency": "USD", "exchange": "NASDAQ"},
+    "TIP": {"isin": "US4642871762", "geo_region": "États-Unis", "sector_type": "Obligations US Inflation", "currency": "USD", "exchange": "NYSE Arca"},
+    "LQD": {"isin": "US4642872422", "geo_region": "États-Unis", "sector_type": "Obligations Crédit IG", "currency": "USD", "exchange": "NYSE Arca"},
+    "HYG": {"isin": "US4642885135", "geo_region": "États-Unis", "sector_type": "Obligations Haut Rendement", "currency": "USD", "exchange": "NYSE Arca"},
+    "GLD": {"isin": "US78463V1070", "geo_region": "Global", "sector_type": "Matières Premières (Or)", "currency": "USD", "exchange": "NYSE Arca"},
+    "DBC": {"isin": "US46142X1063", "geo_region": "Global", "sector_type": "Matières Premières Diversifiées", "currency": "USD", "exchange": "NYSE Arca"},
+    "VNQ": {"isin": "US9229085538", "geo_region": "États-Unis", "sector_type": "Immobilier US (REITs)", "currency": "USD", "exchange": "NYSE Arca"},
+    "AAPL": {"isin": "US0378331005", "geo_region": "États-Unis", "sector_type": "Tech / Matériel & Services", "currency": "USD", "exchange": "NASDAQ"},
+    "MSFT": {"isin": "US5949181045", "geo_region": "États-Unis", "sector_type": "Tech / Logiciel & Cloud", "currency": "USD", "exchange": "NASDAQ"},
+    "NVDA": {"isin": "US67066G1040", "geo_region": "États-Unis", "sector_type": "Tech / Semiconducteurs", "currency": "USD", "exchange": "NASDAQ"},
+    "AMZN": {"isin": "US0231351067", "geo_region": "États-Unis", "sector_type": "Consommation / Cloud", "currency": "USD", "exchange": "NASDAQ"},
+    "GOOGL": {"isin": "US02079K3059", "geo_region": "États-Unis", "sector_type": "Tech / Médias Numériques", "currency": "USD", "exchange": "NASDAQ"},
+    "META": {"isin": "US30303M1027", "geo_region": "États-Unis", "sector_type": "Tech / Réseaux Sociaux", "currency": "USD", "exchange": "NASDAQ"},
+    "BRK-B": {"isin": "US0846707026", "geo_region": "États-Unis", "sector_type": "Finance / Assurance", "currency": "USD", "exchange": "NYSE"},
+    "BTC-USD": {"isin": None, "geo_region": "Global", "sector_type": "Crypto-actifs", "currency": "USD", "exchange": "CCXT / Crypto"},
+    "ETH-USD": {"isin": None, "geo_region": "Global", "sector_type": "Crypto-actifs", "currency": "USD", "exchange": "CCXT / Crypto"},
+}
+
+
+def list_hub_assets_service(data_store: Any | None = None) -> list[HubAssetItem]:
+    """Retrieve all instruments in database enriched with recent price and 1Y return."""
+    from datetime import timedelta
+    from portfolio_engine.data.store import get_default_datastore
+
+    store = data_store or get_default_datastore()
+
+    # 1. Seed initial instruments only when instruments table is completely empty
+    existing_symbols_rows = store._conn.execute(
+        "SELECT symbol FROM instruments"
+    ).fetchall()
+    if not existing_symbols_rows:
+        records_to_insert = []
+        for item in ASSET_DATABASE:
+            sym = item.ticker.upper()
+            meta = ASSET_METADATA_REGISTRY.get(sym, {})
+            records_to_insert.append(
+                InstrumentRecord(
+                    symbol=sym,
+                    name=item.name,
+                    asset_class="equity" if "Actions" in item.asset_class else "etf",
+                    currency=meta.get("currency", "USD"),
+                    exchange=meta.get("exchange", "UNKNOWN"),
+                    isin=meta.get("isin"),
+                )
+            )
+        if records_to_insert:
+            store.insert_instruments(records_to_insert)
+
+
+    # 2. Query all instruments and their bar statistics
+    query = """
+        SELECT
+            i.symbol,
+            i.name,
+            i.asset_class,
+            i.currency,
+            i.exchange,
+            i.isin,
+            COUNT(b.timestamp) AS bar_count,
+            MIN(b.timestamp) AS min_ts,
+            MAX(b.timestamp) AS max_ts
+        FROM instruments i
+        LEFT JOIN market_bars b ON UPPER(i.symbol) = UPPER(b.symbol)
+        GROUP BY i.symbol, i.name, i.asset_class, i.currency, i.exchange, i.isin
+        ORDER BY i.symbol ASC
+    """
+    rows = store._conn.execute(query).fetchall()
+
+    results: list[HubAssetItem] = []
+    for r in rows:
+        sym, name, a_class, curr, exch, isin_val, count, min_ts, max_ts = r
+        sym_str = str(sym).upper()
+        meta = ASSET_METADATA_REGISTRY.get(sym_str, {})
+
+        current_price: float | None = None
+        return_1y: float | None = None
+        last_date_str: str | None = None
+
+        if count and count > 0 and max_ts:
+            last_date_str = str(pd.to_datetime(max_ts).date())
+            # Fetch last bar
+            price_row = store._conn.execute(
+                """
+                SELECT close
+                FROM market_bars
+                WHERE UPPER(symbol) = ?
+                ORDER BY timestamp DESC
+                LIMIT 1
+                """,
+                [sym_str],
+            ).fetchone()
+            if price_row and price_row[0] is not None:
+                current_price = round(float(price_row[0]), 2)
+
+            # 1Y return (comparing latest close with close ~252 rows ago)
+            bars_for_perf = store._conn.execute(
+                """
+                SELECT close
+                FROM market_bars
+                WHERE UPPER(symbol) = ?
+                ORDER BY timestamp DESC
+                LIMIT 260
+                """,
+                [sym_str],
+            ).fetchall()
+            if bars_for_perf and len(bars_for_perf) >= 2:
+                latest_p = float(bars_for_perf[0][0])
+                idx = min(len(bars_for_perf) - 1, 251)
+                past_p = float(bars_for_perf[idx][0])
+                if past_p > 0:
+                    return_1y = round(((latest_p - past_p) / past_p) * 100.0, 2)
+
+        geo_val = meta.get("geo_region")
+        if not geo_val:
+            if any(suf in sym_str for suf in [".PA", ".DE", ".L", ".AS", ".MI", ".MC"]):
+                geo_val = "Europe"
+            else:
+                geo_val = "États-Unis"
+
+        results.append(
+            HubAssetItem(
+                symbol=sym_str,
+                name=name or _get_asset_name(sym_str),
+                isin=isin_val or meta.get("isin"),
+                current_price=current_price,
+                return_1y=return_1y,
+                currency=curr or meta.get("currency", "USD"),
+                geo_region=geo_val,
+                sector_type=meta.get("sector_type") or a_class or "Actions",
+                asset_class=a_class or "equity",
+                exchange=exch or meta.get("exchange", "UNKNOWN"),
+                observations=int(count) if count else 0,
+                last_date=last_date_str,
+            )
+        )
+
+    return results
+
+
+def add_hub_asset_service(
+    request: AddHubAssetRequest,
+    data_store: Any | None = None,
+) -> HubAssetItem:
+    """Add and fetch data for a new asset via Ticker or ISIN."""
+    import re
+    from datetime import timedelta
+    from portfolio_engine.data.resolver import ISINResolver
+    from portfolio_engine.data.store import get_default_datastore
+
+    store = data_store or get_default_datastore()
+    raw_id = request.identifier.strip()
+    is_isin = bool(re.match(r"^[A-Z]{2}[A-Z0-9]{9}\d$", raw_id.upper()))
+
+    if is_isin:
+        clean_isin = raw_id.upper()
+        resolver = ISINResolver()
+        listing = resolver.resolve_isin(
+            clean_isin,
+            preferred_currency=request.preferred_currency,
+            preferred_exchange=request.preferred_exchange,
+        )
+        symbol = listing.symbol.upper()
+        name = listing.name
+        asset_class = listing.asset_class
+        currency = listing.currency
+        exchange = listing.exchange
+        isin_val = clean_isin
+    else:
+        symbol = raw_id.upper()
+        name = _get_asset_name(symbol)
+        currency = request.preferred_currency or "USD"
+        exchange = request.preferred_exchange or "UNKNOWN"
+        asset_class = "equity"
+        isin_val = None
+        try:
+            import yfinance as yf
+            t = yf.Ticker(symbol)
+            info = t.info or {}
+            name = info.get("longName") or info.get("shortName") or name
+            currency = info.get("currency") or currency
+            exchange = info.get("exchange") or exchange
+            isin_val = info.get("isin")
+            quote_type = (info.get("quoteType") or "").lower()
+            if "etf" in quote_type:
+                asset_class = "etf"
+            elif "crypto" in quote_type:
+                asset_class = "crypto"
+        except Exception:
+            pass
+
+    # Insert instrument record
+    store.insert_instruments(
+        [
+            InstrumentRecord(
+                symbol=symbol,
+                name=name,
+                asset_class=asset_class,  # type: ignore[arg-type]
+                currency=currency,
+                exchange=exchange,
+                isin=isin_val,
+            )
+        ]
+    )
+
+    # Ingest 5 years of history
+    end_d = datetime.now(UTC).date()
+    start_d = end_d - timedelta(days=5 * 365)
+    try:
+        store.ensure_market_data([symbol], start=start_d, end=end_d)
+    except Exception:
+        pass
+
+    # Return refreshed item
+    all_items = list_hub_assets_service(data_store=store)
+    for item in all_items:
+        if item.symbol.upper() == symbol.upper():
+            return item
+
+    return HubAssetItem(
+        symbol=symbol,
+        name=name,
+        isin=isin_val,
+        currency=currency,
+        exchange=exchange,
+        asset_class=asset_class,
+    )
+
+
+def refresh_hub_asset_service(
+    request: RefreshHubAssetRequest | None = None,
+    data_store: Any | None = None,
+) -> dict[str, Any]:
+    """Refresh recent market bars for one or all cached assets."""
+    from datetime import timedelta
+    from portfolio_engine.data.store import get_default_datastore
+
+    store = data_store or get_default_datastore()
+    target_sym = request.symbol.strip().upper() if (request and request.symbol) else None
+
+    if target_sym:
+        symbols = [target_sym]
+    else:
+        rows = store._conn.execute("SELECT symbol FROM instruments").fetchall()
+        symbols = [r[0].upper() for r in rows]
+
+    end_d = datetime.now(UTC).date()
+    start_d = end_d - timedelta(days=365 * 5)
+    refreshed_count = 0
+
+    for sym in symbols:
+        try:
+            store.ensure_market_data([sym], start=start_d, end=end_d)
+            refreshed_count += 1
+        except Exception:
+            pass
+
+    return {
+        "status": "ok",
+        "refreshed_count": refreshed_count,
+        "target_symbol": target_sym or "ALL",
+    }
+
+
+def delete_hub_asset_service(
+    symbol: str,
+    data_store: Any | None = None,
+) -> DeleteHubAssetResponse:
+    """Delete an instrument and its historical bars from DuckDB."""
+    from portfolio_engine.data.store import get_default_datastore
+
+    store = data_store or get_default_datastore()
+    clean_sym = symbol.strip().upper()
+    success = store.remove_instrument(clean_sym)
+    if not success:
+        raise ValueError(f"Instrument '{clean_sym}' not found in database.")
+
+    return DeleteHubAssetResponse(
+        status="success",
+        symbol=clean_sym,
+        message=f"Instrument '{clean_sym}' and its market history were deleted.",
+    )
+

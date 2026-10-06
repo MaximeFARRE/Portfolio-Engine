@@ -12,9 +12,12 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from portfolio_engine.app.schemas import (
+    AddHubAssetRequest,
     AssetInfo,
     BacktestRequest,
     BacktestResponse,
+    DeleteHubAssetResponse,
+    HubAssetItem,
     MacroRegimeAnalysis,
     McpInvokeRequest,
     OptimizationLabRequest,
@@ -24,6 +27,7 @@ from portfolio_engine.app.schemas import (
     PresetPortfolio,
     PromoteCandidateRequest,
     PromoteCandidateResponse,
+    RefreshHubAssetRequest,
     RevealHoldoutRequest,
     TearsheetRequest,
     TournamentRequest,
@@ -34,17 +38,22 @@ from portfolio_engine.app.schemas import (
 from portfolio_engine.app.services import (
     ASSET_DATABASE,
     PRESET_PORTFOLIOS,
+    add_hub_asset_service,
     compute_macro_regimes,
     compute_optimization_lab,
     compute_validation_simulation,
+    delete_hub_asset_service,
     generate_app_tearsheet,
     get_experiment_service,
     list_experiments_service,
+    list_hub_assets_service,
     optimize_portfolio,
+    refresh_hub_asset_service,
     reveal_holdout_service,
     run_studio_analysis,
     run_tournament_service,
 )
+
 
 app = FastAPI(
     title="Portfolio Engine Studio API",
@@ -257,5 +266,46 @@ async def api_mcp_invoke(request: McpInvokeRequest) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@app.get("/api/hub/assets", response_model=list[HubAssetItem])
+def api_list_hub_assets() -> list[HubAssetItem]:
+    """List all instruments in the analytical database with latest prices and 1Y performance."""
+    try:
+        return list_hub_assets_service()
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/hub/assets", response_model=HubAssetItem)
+def api_add_hub_asset(request: AddHubAssetRequest) -> HubAssetItem:
+    """Add a new instrument to database by ticker or ISIN and fetch market history."""
+    try:
+        return add_hub_asset_service(request)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/hub/assets/refresh")
+def api_refresh_hub_assets(
+    request: RefreshHubAssetRequest | None = None,
+) -> dict[str, Any]:
+    """Refresh recent market bars for cached instruments."""
+    try:
+        return refresh_hub_asset_service(request)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.delete("/api/hub/assets/{symbol}", response_model=DeleteHubAssetResponse)
+def api_delete_hub_asset(symbol: str) -> DeleteHubAssetResponse:
+    """Delete an instrument and its historical bars from database."""
+    try:
+        return delete_hub_asset_service(symbol)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 if STATIC_DIR.exists():
     app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")
+

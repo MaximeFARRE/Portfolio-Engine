@@ -289,8 +289,27 @@ class PortfolioStudioApp {
     this.candModalAllocations = document.getElementById('cand-modal-allocations');
     this.candModalParams = document.getElementById('cand-modal-params');
     this.inputPromoteStratName = document.getElementById('input-promote-strat-name');
-    this.btnConfirmPromoteCandidate = document.getElementById('btn-confirm-promote-candidate');
     this.promoteStatusMessage = document.getElementById('promote-status-message');
+
+    // Hub d'Actifs Elements
+    this.hubSearchInput = document.getElementById('hub-search-input');
+    this.hubClearSearchBtn = document.getElementById('hub-clear-search');
+    this.hubAssetsCount = document.getElementById('hub-assets-count');
+    this.hubAssetsTbody = document.getElementById('hub-assets-tbody');
+    this.hubLoadingIndicator = document.getElementById('hub-loading-indicator');
+    this.hubEmptyState = document.getElementById('hub-empty-state');
+    this.btnRefreshHub = document.getElementById('btn-refresh-hub');
+    this.btnOpenAddAssetModal = document.getElementById('btn-open-add-asset-modal');
+    this.modalAddAsset = document.getElementById('modal-add-asset');
+    this.btnCloseAddAssetModal = document.getElementById('btn-close-add-asset-modal');
+    this.btnCancelAddAsset = document.getElementById('btn-cancel-add-asset');
+    this.formAddAsset = document.getElementById('form-add-asset');
+    this.inputAssetIdentifier = document.getElementById('input-asset-identifier');
+    this.addAssetError = document.getElementById('add-asset-error');
+    this.btnSubmitAddAsset = document.getElementById('btn-submit-add-asset');
+
+    this.hubAssets = [];
+    this.hubFilterText = '';
 
     this.currentTournamentExperiment = null;
     this.selectedCandidate = null;
@@ -357,9 +376,50 @@ class PortfolioStudioApp {
           this.fetchMacroRegimes();
         } else if (view === 'research') {
           this.loadExperimentsList();
+        } else if (view === 'assets') {
+          this.loadHubAssets();
         }
       });
     });
+
+    // Hub d'Actifs Events
+    if (this.hubSearchInput) {
+      this.hubSearchInput.addEventListener('input', (e) => {
+        this.filterHubAssets(e.target.value);
+      });
+    }
+    if (this.hubClearSearchBtn) {
+      this.hubClearSearchBtn.addEventListener('click', () => {
+        if (this.hubSearchInput) this.hubSearchInput.value = '';
+        this.filterHubAssets('');
+      });
+    }
+    if (this.btnRefreshHub) {
+      this.btnRefreshHub.addEventListener('click', () => {
+        this.refreshHubAssets();
+      });
+    }
+    if (this.btnOpenAddAssetModal) {
+      this.btnOpenAddAssetModal.addEventListener('click', () => {
+        this.openAddAssetModal();
+      });
+    }
+    if (this.btnCloseAddAssetModal) {
+      this.btnCloseAddAssetModal.addEventListener('click', () => {
+        this.closeAddAssetModal();
+      });
+    }
+    if (this.btnCancelAddAsset) {
+      this.btnCancelAddAsset.addEventListener('click', () => {
+        this.closeAddAssetModal();
+      });
+    }
+    if (this.formAddAsset) {
+      this.formAddAsset.addEventListener('submit', (e) => {
+        e.preventDefault();
+        this.submitAddAsset();
+      });
+    }
 
     // Macro Chart series toggles
     Object.values(this.macroToggles).forEach((chk) => {
@@ -2824,6 +2884,247 @@ class PortfolioStudioApp {
       alert(`Erreur : ${e.message}`);
       this.btnRevealHoldout.disabled = false;
       this.btnRevealHoldout.textContent = 'Dévoiler le Holdout Quarantané';
+    }
+  }
+
+  /* ==========================================================================
+     HUB D'ACTIFS CONTROLLER METHODS
+     ========================================================================== */
+  async loadHubAssets() {
+    if (!this.hubAssetsTbody) return;
+    if (this.hubLoadingIndicator) this.hubLoadingIndicator.classList.remove('hidden');
+    if (this.hubEmptyState) this.hubEmptyState.classList.add('hidden');
+    this.hubAssetsTbody.innerHTML = '';
+
+    try {
+      const res = await fetch('/api/hub/assets');
+      if (!res.ok) {
+        throw new Error('Erreur lors du chargement des actifs');
+      }
+      const data = await res.json();
+      this.hubAssets = Array.isArray(data) ? data : [];
+      this.renderHubAssets();
+    } catch (e) {
+      console.error('Erreur Hub d’actifs:', e);
+      if (this.hubEmptyState) {
+        this.hubEmptyState.textContent = `Erreur : ${e.message}`;
+        this.hubEmptyState.classList.remove('hidden');
+      }
+    } finally {
+      if (this.hubLoadingIndicator) this.hubLoadingIndicator.classList.add('hidden');
+    }
+  }
+
+  filterHubAssets(query) {
+    this.hubFilterText = (query || '').trim().toLowerCase();
+    if (this.hubClearSearchBtn) {
+      if (this.hubFilterText.length > 0) {
+        this.hubClearSearchBtn.classList.remove('hidden');
+      } else {
+        this.hubClearSearchBtn.classList.add('hidden');
+      }
+    }
+    this.renderHubAssets();
+  }
+
+  renderHubAssets() {
+    if (!this.hubAssetsTbody) return;
+    const q = this.hubFilterText;
+    const filtered = this.hubAssets.filter((item) => {
+      if (!q) return true;
+      const s = (item.symbol || '').toLowerCase();
+      const n = (item.name || '').toLowerCase();
+      const isin = (item.isin || '').toLowerCase();
+      const sec = (item.sector_type || '').toLowerCase();
+      const geo = (item.geo_region || '').toLowerCase();
+      const curr = (item.currency || '').toLowerCase();
+      return s.includes(q) || n.includes(q) || isin.includes(q) || sec.includes(q) || geo.includes(q) || curr.includes(q);
+    });
+
+    if (this.hubAssetsCount) {
+      this.hubAssetsCount.textContent = `${filtered.length} actif${filtered.length > 1 ? 's' : ''}`;
+    }
+
+    if (filtered.length === 0) {
+      this.hubAssetsTbody.innerHTML = '';
+      if (this.hubEmptyState) this.hubEmptyState.classList.remove('hidden');
+      return;
+    }
+
+    if (this.hubEmptyState) this.hubEmptyState.classList.add('hidden');
+
+    const formatCurrencyPrice = (price, currency) => {
+      if (price === null || price === undefined || isNaN(price)) return '—';
+      const symbolMap = { USD: '$', EUR: '€', GBP: '£', CHF: 'CHF ' };
+      const prefix = symbolMap[currency] || `${currency} `;
+      return `${prefix}${Number(price).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    };
+
+    const rowsHtml = filtered.map((item) => {
+      const sym = item.symbol || '';
+      const name = item.name || sym;
+      const isin = item.isin || '<span style="color:var(--text-muted); font-size:11px;">—</span>';
+      const curr = item.currency || 'USD';
+      const priceStr = formatCurrencyPrice(item.current_price, curr);
+      const geo = item.geo_region || 'États-Unis';
+      const sector = item.sector_type || 'Actions';
+      const dateStr = item.last_date || '—';
+
+      let perfBadge = '<span class="hub-perf-badge hub-perf-neutral">—</span>';
+      if (item.return_1y !== null && item.return_1y !== undefined && !isNaN(item.return_1y)) {
+        const ret = Number(item.return_1y);
+        if (ret > 0) {
+          perfBadge = `<span class="hub-perf-badge hub-perf-positive">▲ +${ret.toFixed(2)}%</span>`;
+        } else if (ret < 0) {
+          perfBadge = `<span class="hub-perf-badge hub-perf-negative">▼ ${ret.toFixed(2)}%</span>`;
+        } else {
+          perfBadge = `<span class="hub-perf-badge hub-perf-neutral">0.00%</span>`;
+        }
+      }
+
+      return `
+        <tr data-symbol="${sym}">
+          <td class="col-ticker">${sym}</td>
+          <td class="col-name" style="font-weight: 500;">${name}</td>
+          <td class="col-isin">${isin}</td>
+          <td class="col-price" style="text-align: right; font-weight: 600; font-family: ui-monospace, monospace;">${priceStr}</td>
+          <td class="col-perf" style="text-align: right;">${perfBadge}</td>
+          <td class="col-curr" style="text-align: center;"><span class="hub-tag-badge">${curr}</span></td>
+          <td class="col-geo"><span class="hub-geo-badge">${geo}</span></td>
+          <td class="col-sector"><span class="hub-tag-badge">${sector}</span></td>
+          <td class="col-date" style="text-align: center; font-size: 12px; color: var(--text-muted);">${dateStr}</td>
+          <td class="col-actions" style="text-align: center;">
+            <button type="button" class="hub-btn-delete" title="Supprimer ${sym} de la base" data-action="delete-asset" data-symbol="${sym}">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <polyline points="3 6 5 6 21 6"></polyline>
+                <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+              </svg>
+            </button>
+          </td>
+        </tr>
+      `;
+    }).join('');
+
+    this.hubAssetsTbody.innerHTML = rowsHtml;
+
+    // Attach delete handlers
+    const deleteButtons = this.hubAssetsTbody.querySelectorAll('button[data-action="delete-asset"]');
+    deleteButtons.forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const symbol = btn.dataset.symbol;
+        if (symbol) this.deleteHubAsset(symbol);
+      });
+    });
+  }
+
+  openAddAssetModal() {
+    if (this.modalAddAsset) {
+      if (this.inputAssetIdentifier) this.inputAssetIdentifier.value = '';
+      if (this.addAssetError) {
+        this.addAssetError.textContent = '';
+        this.addAssetError.classList.add('hidden');
+      }
+      this.modalAddAsset.classList.remove('hidden');
+      if (this.inputAssetIdentifier) this.inputAssetIdentifier.focus();
+    }
+  }
+
+  closeAddAssetModal() {
+    if (this.modalAddAsset) {
+      this.modalAddAsset.classList.add('hidden');
+    }
+  }
+
+  async submitAddAsset() {
+    if (!this.inputAssetIdentifier) return;
+    const identifier = this.inputAssetIdentifier.value.trim().toUpperCase();
+    if (!identifier) return;
+
+    if (this.btnSubmitAddAsset) {
+      this.btnSubmitAddAsset.disabled = true;
+      this.btnSubmitAddAsset.innerHTML = '<span>Téléchargement...</span>';
+    }
+    if (this.addAssetError) this.addAssetError.classList.add('hidden');
+
+    try {
+      const res = await fetch('/api/hub/assets', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier }),
+      });
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ detail: res.statusText }));
+        throw new Error(err.detail || 'Impossible d’ajouter cet actif');
+      }
+
+      await res.json();
+      this.closeAddAssetModal();
+      await this.loadHubAssets();
+      await this.loadCatalogFromApi();
+    } catch (e) {
+      console.error('Erreur ajout actif:', e);
+      if (this.addAssetError) {
+        this.addAssetError.textContent = `❌ ${e.message}`;
+        this.addAssetError.classList.remove('hidden');
+      }
+    } finally {
+      if (this.btnSubmitAddAsset) {
+        this.btnSubmitAddAsset.disabled = false;
+        this.btnSubmitAddAsset.innerHTML = '<span>Télécharger & Ajouter</span>';
+      }
+    }
+  }
+
+  async deleteHubAsset(symbol) {
+    if (!symbol) return;
+    if (!confirm(`Supprimer définitivement l’actif "${symbol}" et son historique de la base DuckDB ?`)) {
+      return;
+    }
+
+    try {
+      const res = await fetch(`/api/hub/assets/${encodeURIComponent(symbol)}`, {
+        method: 'DELETE',
+      });
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ detail: res.statusText }));
+        throw new Error(err.detail || 'Erreur lors de la suppression');
+      }
+
+      await this.loadHubAssets();
+      await this.loadCatalogFromApi();
+    } catch (e) {
+      console.error('Erreur suppression actif:', e);
+      alert(`Erreur : ${e.message}`);
+    }
+  }
+
+  async refreshHubAssets() {
+    if (!this.btnRefreshHub) return;
+    const origHtml = this.btnRefreshHub.innerHTML;
+    this.btnRefreshHub.disabled = true;
+    this.btnRefreshHub.innerHTML = '<span>Actualisation...</span>';
+
+    try {
+      const res = await fetch('/api/hub/assets/refresh', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+
+      if (!res.ok) {
+        throw new Error('Erreur lors du rafraîchissement');
+      }
+
+      await this.loadHubAssets();
+    } catch (e) {
+      console.error('Erreur actualisation hub:', e);
+      alert(`Erreur : ${e.message}`);
+    } finally {
+      this.btnRefreshHub.disabled = false;
+      this.btnRefreshHub.innerHTML = origHtml;
     }
   }
 }
