@@ -90,7 +90,6 @@ from portfolio_engine.app.schemas import (
 )
 from portfolio_engine.backtest import annualized_turnover, total_transaction_cost
 from portfolio_engine.data import FredProvider, InstrumentRecord, MacroPoint
-
 from portfolio_engine.reporting.monitoring import RiskLimits
 from portfolio_engine.research import (
     CandidateRecord,
@@ -1761,7 +1760,6 @@ ASSET_METADATA_REGISTRY: dict[str, dict[str, Any]] = {
 
 def list_hub_assets_service(data_store: Any | None = None) -> list[HubAssetItem]:
     """Retrieve all instruments in database enriched with recent price and 1Y return."""
-    from datetime import timedelta
     from portfolio_engine.data.store import get_default_datastore
 
     store = data_store or get_default_datastore()
@@ -1886,7 +1884,8 @@ def add_hub_asset_service(
     """Add and fetch data for a new asset via Ticker or ISIN."""
     import re
     from datetime import timedelta
-    from portfolio_engine.data.resolver import ISINResolver
+
+    from portfolio_engine.data.resolver import InstrumentResolver
     from portfolio_engine.data.store import get_default_datastore
 
     store = data_store or get_default_datastore()
@@ -1895,7 +1894,7 @@ def add_hub_asset_service(
 
     if is_isin:
         clean_isin = raw_id.upper()
-        resolver = ISINResolver()
+        resolver = InstrumentResolver()
         listing = resolver.resolve_isin(
             clean_isin,
             preferred_currency=request.preferred_currency,
@@ -1915,7 +1914,8 @@ def add_hub_asset_service(
         asset_class = "equity"
         isin_val = None
         try:
-            import yfinance as yf
+            import yfinance as yf  # type: ignore[import-untyped]
+
             t = yf.Ticker(symbol)
             info = t.info or {}
             name = info.get("longName") or info.get("shortName") or name
@@ -1936,7 +1936,7 @@ def add_hub_asset_service(
             InstrumentRecord(
                 symbol=symbol,
                 name=name,
-                asset_class=asset_class,  # type: ignore[arg-type]
+                asset_class=asset_class,
                 currency=currency,
                 exchange=exchange,
                 isin=isin_val,
@@ -1974,10 +1974,13 @@ def refresh_hub_asset_service(
 ) -> dict[str, Any]:
     """Refresh recent market bars for one or all cached assets."""
     from datetime import timedelta
+
     from portfolio_engine.data.store import get_default_datastore
 
     store = data_store or get_default_datastore()
-    target_sym = request.symbol.strip().upper() if (request and request.symbol) else None
+    target_sym = (
+        request.symbol.strip().upper() if request and request.symbol else None
+    )
 
     if target_sym:
         symbols = [target_sym]
