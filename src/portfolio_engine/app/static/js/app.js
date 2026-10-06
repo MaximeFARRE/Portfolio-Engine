@@ -759,30 +759,8 @@ class PortfolioStudioApp {
       this.btnToggleAdvanced.setAttribute('aria-expanded', 'false');
       this.btnToggleAdvanced.textContent = 'Options avancées';
 
-      // Fetch Optimization Lab & Markowitz Frontier
-      try {
-        const labRes = await fetch('/api/optimization-lab', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            tickers: this.state.tickers,
-            start_date: this.state.startDate,
-            end_date: this.state.endDate,
-            risk_free_rate: this.state.riskFreeRate,
-            num_frontier_points: 35,
-          }),
-        });
-        if (labRes.ok) {
-          const labData = await labRes.json();
-          this.state.labData = labData;
-          this.renderOptimizationLab(labData);
-        }
-      } catch (labErr) {
-        console.warn('Optimization lab calculation failed:', labErr);
-      }
-
-      // Fetch Validation & Monte Carlo Simulation
-      await this.fetchValidationSimulation();
+      void this.fetchOptimizationLab();
+      void this.fetchValidationSimulation();
     } catch (err) {
       console.error(err);
       this.analysisError.textContent = `Analyse impossible : ${err.message}`;
@@ -793,6 +771,28 @@ class PortfolioStudioApp {
       this.btnRunAnalysis.removeAttribute('aria-busy');
       this.btnRunAnalysis.querySelector('span').textContent = "Lancer l'analyse";
       this.loadingOverlay.classList.add('hidden');
+    }
+  }
+
+  async fetchOptimizationLab() {
+    try {
+      const response = await fetch('/api/optimization-lab', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          tickers: this.state.tickers,
+          start_date: this.state.startDate,
+          end_date: this.state.endDate,
+          risk_free_rate: this.state.riskFreeRate,
+          num_frontier_points: 35,
+        }),
+      });
+      if (!response.ok) return;
+      const data = await response.json();
+      this.state.labData = data;
+      this.renderOptimizationLab(data);
+    } catch (error) {
+      console.warn('Optimization lab calculation failed:', error);
     }
   }
 
