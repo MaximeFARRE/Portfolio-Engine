@@ -450,3 +450,11 @@ class RevealHoldoutRequest(BaseModel):
     """Request to reveal quarantined holdout window performance."""
 
     experiment_id: str
+
+
+class McpInvokeRequest(BaseModel):
+    """Payload to invoke a Portfolio Engine MCP tool via the FastAPI HTTP bridge."""
+
+    tool_name: str
+    arguments: dict[str, Any] = Field(default_factory=dict)
+    role: str = "ADMIN"

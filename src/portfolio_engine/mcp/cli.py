@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 
 from portfolio_engine.data.store import get_default_datastore
+from portfolio_engine.mcp.bridge import detect_api_url
 from portfolio_engine.mcp.permissions import McpRole
 from portfolio_engine.mcp.server import create_mcp_server
 
@@ -25,11 +26,23 @@ def main() -> None:
         default=None,
         help="DuckDB database path (default: data/portfolio_engine.duckdb)",
     )
+    parser.add_argument(
+        "--api-url",
+        default=None,
+        help=(
+            "FastAPI server URL for HTTP bridge (default: auto-detected from "
+            "http://127.0.0.1:8000 or PORTFOLIO_ENGINE_API_URL)"
+        ),
+    )
     args = parser.parse_args()
 
     role = McpRole.from_string(args.role)
-    store = get_default_datastore(args.db) if args.db else None
-    server = create_mcp_server(role=role, store=store)
+    api_url = detect_api_url(args.api_url)
+    store = None
+    if not api_url and args.db:
+        store = get_default_datastore(args.db)
+
+    server = create_mcp_server(role=role, store=store, api_url=api_url)
     server.run(transport="stdio")
 
 

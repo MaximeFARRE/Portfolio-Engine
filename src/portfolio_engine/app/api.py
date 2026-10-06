@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
+from typing import Any, cast
 
 from fastapi import FastAPI, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -14,6 +16,7 @@ from portfolio_engine.app.schemas import (
     BacktestRequest,
     BacktestResponse,
     MacroRegimeAnalysis,
+    McpInvokeRequest,
     OptimizationLabRequest,
     OptimizationLabResponse,
     OptimizationRequest,
@@ -182,6 +185,36 @@ def api_reveal_holdout(request: RevealHoldoutRequest) -> TournamentResponse:
         return reveal_holdout_service(request)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/mcp/invoke")
+async def api_mcp_invoke(request: McpInvokeRequest) -> dict[str, Any]:
+    """Execute an MCP tool call in-process, sharing FastAPI's DuckDB connection."""
+    from mcp.types import CallToolResult
+
+    from portfolio_engine.mcp.server import create_mcp_server
+
+    try:
+        server = create_mcp_server(role=request.role)
+        res = await server.call_tool(request.tool_name, request.arguments)
+
+        if isinstance(res, CallToolResult):
+            if res.structured_content is not None:
+                return cast(dict[str, Any], res.structured_content)
+            if res.content:
+                for item in res.content:
+                    text = getattr(item, "text", None)
+                    if text:
+                        try:
+                            parsed = json.loads(text)
+                            if isinstance(parsed, dict):
+                                return parsed
+                        except Exception:
+                            pass
+                return {"content": [getattr(c, "text", str(c)) for c in res.content]}
+        return {"status": "ok"}
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

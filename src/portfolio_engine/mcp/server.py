@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import functools
+import inspect
 import json
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, TypeVar, cast
 
 import pandas as pd
 from mcp.server.mcpserver import MCPServer
@@ -24,6 +27,7 @@ from portfolio_engine.mcp.backtest_runner import (
     init_backtest_schema,
     run_strategy_backtest,
 )
+from portfolio_engine.mcp.bridge import call_remote_mcp
 from portfolio_engine.mcp.errors import McpError, McpErrorCode
 from portfolio_engine.mcp.permissions import McpRole, check_permission
 from portfolio_engine.mcp.research_runner import (
@@ -37,6 +41,8 @@ from portfolio_engine.strategies.definition import (
 )
 from portfolio_engine.strategies.registry import StrategyRegistry
 
+F = TypeVar("F", bound=Callable[..., Any])
+
 
 def create_mcp_server(
     role: McpRole | str | None = None,
@@ -44,13 +50,33 @@ def create_mcp_server(
     audit_trail: AuditTrail | None = None,
     resolver: InstrumentResolver | None = None,
     strategy_reg: StrategyRegistry | None = None,
+    api_url: str | None = None,
 ) -> MCPServer:
-    """Build and configure the Portfolio Engine MCP Server."""
+    """Build and configure the Portfolio Engine MCP Server.
+
+    If api_url is provided (or auto-detected), the MCP server operates in HTTP bridge
+    mode, delegating all tool calls to the running FastAPI server. This ensures that
+    only one process (FastAPI) holds the DuckDB database write lock.
+    """
     active_role = McpRole.from_string(role)
-    data_store = store or get_default_datastore()
-    audit = audit_trail or get_default_audit_trail()
-    inst_resolver = resolver or InstrumentResolver()
-    strat_registry = strategy_reg or StrategyRegistry(data_store)
+    data_store: DataStore = (
+        (store or get_default_datastore()) if not api_url else cast(DataStore, None)
+    )
+    audit: AuditTrail = (
+        (audit_trail or get_default_audit_trail())
+        if not api_url
+        else cast(AuditTrail, None)
+    )
+    inst_resolver: InstrumentResolver = (
+        (resolver or InstrumentResolver())
+        if not api_url
+        else cast(InstrumentResolver, None)
+    )
+    strat_registry: StrategyRegistry = (
+        (strategy_reg or StrategyRegistry(data_store))
+        if not api_url
+        else cast(StrategyRegistry, None)
+    )
 
     mcp = MCPServer(
         name="portfolio-engine",
@@ -58,7 +84,37 @@ def create_mcp_server(
         description="Quantitative Research, Risk & Optimization Engine MCP Interface.",
     )
 
-    @mcp.tool()
+    def tool(
+        name: str | None = None, description: str | None = None
+    ) -> Callable[[F], F]:
+        """Register tool with MCPServer, delegating to remote API if api_url is set."""
+
+        def decorator(fn: F) -> F:
+            tool_name = name or fn.__name__
+
+            @functools.wraps(fn)
+            def wrapper(*args: Any, **kwargs: Any) -> Any:
+                if api_url:
+                    sig = inspect.signature(fn)
+                    bound = sig.bind(*args, **kwargs)
+                    bound.apply_defaults()
+                    try:
+                        return call_remote_mcp(
+                            api_url=api_url,
+                            tool_name=tool_name,
+                            arguments=bound.arguments,
+                            role=active_role.name,
+                        )
+                    except McpError as exc:
+                        return exc.to_dict()
+                return fn(*args, **kwargs)
+
+            mcp.tool(name=name, description=description)(wrapper)
+            return cast(F, wrapper)
+
+        return decorator
+
+    @tool()
     def get_engine_status() -> dict[str, Any]:
         """Return engine version, database status, records count, and active role."""
         t0 = time.perf_counter()
@@ -122,7 +178,7 @@ def create_mcp_server(
                 message=f"Failed to query engine status: {exc}",
             ).to_dict()
 
-    @mcp.tool()
+    @tool()
     def get_strategy_capabilities() -> dict[str, Any]:
         """Discover allocators, covariance estimators, and parameters supported."""
         t0 = time.perf_counter()
@@ -272,7 +328,7 @@ def create_mcp_server(
                 message=f"Failed to query strategy capabilities: {exc}",
             ).to_dict()
 
-    @mcp.tool()
+    @tool()
     def list_cached_instruments() -> dict[str, Any]:
         """List instruments stored in DuckDB with date ranges and counts."""
         t0 = time.perf_counter()
@@ -341,7 +397,7 @@ def create_mcp_server(
                 message=f"Failed to list instruments: {exc}",
             ).to_dict()
 
-    @mcp.tool()
+    @tool()
     def get_data_quality(symbol: str) -> dict[str, Any]:
         """Inspect data health and history completeness for a ticker in DuckDB."""
         t0 = time.perf_counter()
@@ -427,7 +483,7 @@ def create_mcp_server(
                 message=f"Failed to check data quality for '{symbol}': {exc}",
             ).to_dict()
 
-    @mcp.tool()
+    @tool()
     def add_instrument_by_isin(
         isin: str,
         preferred_currency: str | None = None,
@@ -580,7 +636,7 @@ def create_mcp_server(
                 message=f"Failed to add instrument for ISIN '{isin}': {exc}",
             ).to_dict()
 
-    @mcp.tool()
+    @tool()
     def get_instrument(identifier: str) -> dict[str, Any]:
         """Fetch instrument metadata and cache summary by symbol or ISIN."""
         t0 = time.perf_counter()
@@ -638,7 +694,7 @@ def create_mcp_server(
                 message=f"Failed to get instrument '{identifier}': {exc}",
             ).to_dict()
 
-    @mcp.tool()
+    @tool()
     def search_instruments(query: str, limit: int = 10) -> dict[str, Any]:
         """Search reference market data provider for instruments."""
         t0 = time.perf_counter()
@@ -666,7 +722,7 @@ def create_mcp_server(
                 message=f"Search failed for '{query}': {exc}",
             ).to_dict()
 
-    @mcp.tool()
+    @tool()
     def refresh_instrument(symbol: str, history_years: int = 10) -> dict[str, Any]:
         """Refresh market bars and corporate actions up to the current date."""
         t0 = time.perf_counter()
@@ -723,7 +779,7 @@ def create_mcp_server(
                 message=f"Failed to refresh '{symbol}': {exc}",
             ).to_dict()
 
-    @mcp.tool()
+    @tool()
     def remove_instrument(symbol: str) -> dict[str, Any]:
         """Delete an instrument and its historical bars from DuckDB."""
         t0 = time.perf_counter()
@@ -770,7 +826,7 @@ def create_mcp_server(
                 message=f"Failed to remove '{symbol}': {exc}",
             ).to_dict()
 
-    @mcp.tool()
+    @tool()
     def validate_strategy(definition: dict[str, Any]) -> dict[str, Any]:
         """Check quantitative feasibility, weight bounds, and syntax of a strategy."""
         t0 = time.perf_counter()
@@ -800,7 +856,7 @@ def create_mcp_server(
                 message=f"Validation failed: {exc}",
             ).to_dict()
 
-    @mcp.tool()
+    @tool()
     def create_strategy(definition: dict[str, Any]) -> dict[str, Any]:
         """Validate and persist a new declarative strategy configuration."""
         t0 = time.perf_counter()
@@ -878,7 +934,7 @@ def create_mcp_server(
                 message=f"Failed to create strategy: {exc}",
             ).to_dict()
 
-    @mcp.tool()
+    @tool()
     def get_strategy(strategy_id: str) -> dict[str, Any]:
         """Fetch full declarative definition of a registered strategy by ID."""
         t0 = time.perf_counter()
@@ -917,7 +973,7 @@ def create_mcp_server(
                 message=f"Failed to get strategy '{strategy_id}': {exc}",
             ).to_dict()
 
-    @mcp.tool()
+    @tool()
     def list_strategies(limit: int = 100) -> dict[str, Any]:
         """List all strategies saved in the strategy registry."""
         t0 = time.perf_counter()
@@ -943,7 +999,7 @@ def create_mcp_server(
                 message=f"Failed to list strategies: {exc}",
             ).to_dict()
 
-    @mcp.tool()
+    @tool()
     def clone_strategy(
         strategy_id: str,
         new_name: str | None = None,
@@ -991,7 +1047,7 @@ def create_mcp_server(
                 message=f"Failed to clone strategy '{strategy_id}': {exc}",
             ).to_dict()
 
-    @mcp.tool()
+    @tool()
     def delete_strategy(strategy_id: str) -> dict[str, Any]:
         """Delete a strategy from the registry."""
         t0 = time.perf_counter()
@@ -1026,7 +1082,7 @@ def create_mcp_server(
                 message=f"Failed to delete strategy '{strategy_id}': {exc}",
             ).to_dict()
 
-    @mcp.tool()
+    @tool()
     def run_backtest(
         strategy_id: str,
         start: str,
@@ -1085,7 +1141,7 @@ def create_mcp_server(
                 message=f"Backtest execution failed: {exc}",
             ).to_dict()
 
-    @mcp.tool()
+    @tool()
     def get_experiment_summary(experiment_id: str) -> dict[str, Any]:
         """Fetch high-level KPI summary and dates for an experiment."""
         t0 = time.perf_counter()
@@ -1128,7 +1184,7 @@ def create_mcp_server(
                 message=f"Failed to get experiment summary: {exc}",
             ).to_dict()
 
-    @mcp.tool()
+    @tool()
     def get_experiment_metrics(experiment_id: str) -> dict[str, Any]:
         """Fetch detailed metrics including win rate, best/worst days, counts."""
         try:
@@ -1146,7 +1202,7 @@ def create_mcp_server(
                 message=f"Failed to get experiment metrics: {exc}",
             ).to_dict()
 
-    @mcp.tool()
+    @tool()
     def get_experiment_nav(
         experiment_id: str, downsample: str = "monthly"
     ) -> dict[str, Any]:
@@ -1169,7 +1225,7 @@ def create_mcp_server(
                 message=f"Failed to get experiment NAV: {exc}",
             ).to_dict()
 
-    @mcp.tool()
+    @tool()
     def get_experiment_drawdowns(experiment_id: str) -> dict[str, Any]:
         """Fetch top historical drawdown episodes with durations and recovery dates."""
         try:
@@ -1187,7 +1243,7 @@ def create_mcp_server(
                 message=f"Failed to get experiment drawdowns: {exc}",
             ).to_dict()
 
-    @mcp.tool()
+    @tool()
     def get_experiment_allocations(experiment_id: str) -> dict[str, Any]:
         """Fetch asset allocation weights recorded at each scheduled rebalance date."""
         try:
@@ -1205,7 +1261,7 @@ def create_mcp_server(
                 message=f"Failed to get experiment allocations: {exc}",
             ).to_dict()
 
-    @mcp.tool()
+    @tool()
     def get_experiment_risk(experiment_id: str) -> dict[str, Any]:
         """Fetch tail risk metrics (VaR 95/99, CVaR / Expected Shortfall 95/99)."""
         try:
@@ -1223,7 +1279,7 @@ def create_mcp_server(
                 message=f"Failed to get experiment risk: {exc}",
             ).to_dict()
 
-    @mcp.tool()
+    @tool()
     def list_experiments(limit: int = 50) -> dict[str, Any]:
         """List summary records of recent backtest experiments."""
         t0 = time.perf_counter()
@@ -1279,7 +1335,7 @@ def create_mcp_server(
                 message=f"Failed to list experiments: {exc}",
             ).to_dict()
 
-    @mcp.tool()
+    @tool()
     def compare_experiments(experiment_ids: list[str]) -> dict[str, Any]:
         """Compare performance, risk, and metrics across experiments."""
         t0 = time.perf_counter()
@@ -1323,7 +1379,7 @@ def create_mcp_server(
                 message=f"Failed to compare experiments: {exc}",
             ).to_dict()
 
-    @mcp.tool()
+    @tool()
     def run_strategy_tournament(
         universe: list[str],
         benchmark: str | None = None,
@@ -1392,7 +1448,7 @@ def create_mcp_server(
                 message=f"Strategy tournament execution failed: {exc}",
             ).to_dict()
 
-    @mcp.tool()
+    @tool()
     def get_pareto_front(experiment_id: str) -> dict[str, Any]:
         """Fetch non-dominated Pareto frontier candidates for an experiment."""
         try:
@@ -1408,7 +1464,7 @@ def create_mcp_server(
                 message=f"Failed to fetch Pareto frontier: {exc}",
             ).to_dict()
 
-    @mcp.tool()
+    @tool()
     def save_strategy_from_candidate(
         experiment_id: str,
         candidate_id: str,
@@ -1456,7 +1512,7 @@ def create_mcp_server(
                 message=f"Failed to promote candidate to strategy: {exc}",
             ).to_dict()
 
-    @mcp.tool()
+    @tool()
     def get_audit_trail(limit: int = 20) -> dict[str, Any]:
         """Retrieve recent tool invocations and statuses from the audit log."""
         try:
