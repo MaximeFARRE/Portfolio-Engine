@@ -69,9 +69,24 @@ def test_studio_identifies_results_as_in_sample_analysis() -> None:
 
     assert response.status_code == 200
     assert "IN-SAMPLE · pas un backtest OOS" in response.text
-    assert "Optimiser & Analyser" in response.text
+    assert "Lancer l'analyse" in response.text
     assert "Optimiser & Backtester" not in response.text
     assert "Évaluation Hors Échantillon (OOS)" in response.text
+    assert 'value="2020-01-01"' in response.text
+    assert 'data-years="5"' in response.text
+    assert 'id="slippage-input"' in response.text
+    assert 'id="risk-free-input"' in response.text
+
+
+def test_studio_has_shared_visibility_and_accessible_status_styles() -> None:
+    client = TestClient(app)
+    response = client.get("/css/app.css")
+
+    assert response.status_code == 200
+    assert ".hidden" in response.text
+    assert "display: none !important" in response.text
+    assert ".analysis-error" in response.text
+    assert ":focus-visible" in response.text
 
 
 def test_presets_endpoint() -> None:
