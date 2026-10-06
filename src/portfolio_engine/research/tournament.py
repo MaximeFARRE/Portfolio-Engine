@@ -19,7 +19,11 @@ from portfolio_engine.analytics.returns import (
     simple_returns,
     sortino_ratio,
 )
-from portfolio_engine.backtest.engine import run_backtest
+from portfolio_engine.backtest.engine import (
+    annualized_turnover,
+    run_backtest,
+    total_transaction_cost,
+)
 from portfolio_engine.backtest.execution import ExecutionConfig
 from portfolio_engine.data.store import DataStore, get_default_datastore
 from portfolio_engine.research.pareto import non_dominated_sort
@@ -205,14 +209,8 @@ def compute_evaluation_metrics(
     except Exception:
         cvar_val = 0.0
 
-    # Annualized turnover calculation from executed order fills
-    total_traded = sum(
-        abs(f.fill.order.quantity * f.fill.execution_price) for f in result.fills
-    )
-    total_commission = sum(f.fill.transaction_cost for f in result.fills)
-    years = max(len(nav) / annualization_factor, 0.1)
-    mean_nav = float(nav.mean()) if float(nav.mean()) > 0 else 1.0
-    turnover_val = float((total_traded / 2.0) / (mean_nav * years))
+    turnover_val = annualized_turnover(result, annualization_factor)
+    total_commission = total_transaction_cost(result)
 
     return {
         "cagr": round(cagr_val, 6),
