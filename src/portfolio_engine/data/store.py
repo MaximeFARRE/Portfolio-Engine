@@ -36,7 +36,21 @@ class DataStore:
         else:
             path = Path(db_path)
             path.parent.mkdir(parents=True, exist_ok=True)
-            self._conn = duckdb.connect(str(path))
+            try:
+                self._conn = duckdb.connect(str(path))
+            except duckdb.IOException as exc:
+                if "Could not set lock on file" in str(
+                    exc
+                ) or "Conflicting lock" in str(exc):
+                    raise RuntimeError(
+                        f"DuckDB database lock conflict on '{path}'.\n"
+                        "Another process is currently holding an exclusive lock "
+                        "on this database file.\n"
+                        "To resolve this:\n"
+                        "1. Stop the conflicting process, or\n"
+                        "2. Set PORTFOLIO_ENGINE_DB=':memory:' or specify another path."
+                    ) from exc
+                raise
             self._db_path = path
 
         self._init_schema()
