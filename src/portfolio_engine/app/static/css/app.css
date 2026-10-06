@@ -2837,6 +2837,17 @@ select:focus-visible {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
 }
 
+#view-assets {
+  padding: 20px 24px 32px;
+}
+
+.panel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 .hub-search-box {
   position: relative;
   flex: 1;
@@ -3090,5 +3101,14 @@ select:focus-visible {
   }
   .splits-grid {
     grid-template-columns: repeat(2, 1fr);
+  }
+  #view-assets {
+    padding: 16px;
+  }
+  #view-assets .panel-header {
+    flex-direction: column;
+  }
+  #view-assets .panel-actions {
+    justify-content: flex-start;
   }
 }
