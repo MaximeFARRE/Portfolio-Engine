@@ -6,9 +6,11 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from portfolio_engine.strategies.composite import SystematicStrategy
 from portfolio_engine.strategies.strategy import (
     CovarianceMethod,
     OptimizationStrategy,
+    PortfolioStrategy,
     StrategyMethod,
 )
 
@@ -98,6 +100,78 @@ class ConstraintsSpec(BaseModel):
     )
 
 
+class SignalSpec(BaseModel):
+    """Specification for trend following, momentum, or alpha signals."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    type: str = Field(
+        default="none",
+        description=(
+            "Signal type: 'none', 'sma_trend', 'sma_crossover', "
+            "'time_series_momentum', 'cross_sectional_momentum'."
+        ),
+    )
+    parameters: dict[str, Any] = Field(
+        default_factory=dict,
+        description=(
+            "Signal parameters (e.g. lookback, fast_lookback, slow_lookback, "
+            "threshold, top_k)."
+        ),
+    )
+
+
+class VolatilityTargetSpec(BaseModel):
+    """Specification for target volatility exposure scaling overlay."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    target_volatility: float = Field(
+        ...,
+        gt=0.0,
+        le=1.0,
+        description="Target annualized portfolio volatility (e.g. 0.10 for 10%).",
+    )
+    lookback_periods: int = Field(
+        default=21,
+        ge=5,
+        description="Rolling window in trading days to estimate realized volatility.",
+    )
+    max_leverage: float = Field(
+        default=1.0,
+        gt=0.0,
+        le=3.0,
+        description="Maximum exposure leverage (default 1.0 for long-only).",
+    )
+    volatility_estimator: Literal["sample", "ewma", "ledoit_wolf"] = Field(
+        default="sample",
+        description="Estimator for realized volatility.",
+    )
+
+
+class RegimeSpec(BaseModel):
+    """Specification for dynamic market regime risk overlay."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    type: str = Field(
+        default="none",
+        description="Regime type: 'none', 'drawdown_filter', 'volatility_filter'.",
+    )
+    parameters: dict[str, Any] = Field(
+        default_factory=dict,
+        description=(
+            "Regime parameters (e.g. drawdown_threshold, annualized_vol_threshold)."
+        ),
+    )
+    deleveraging_factor: float = Field(
+        default=0.50,
+        ge=0.0,
+        le=1.0,
+        description="Exposure reduction factor when in defensive regime.",
+    )
+
+
 class StrategyDefinition(BaseModel):
     """Complete, self-contained declarative strategy specification."""
 
@@ -122,6 +196,18 @@ class StrategyDefinition(BaseModel):
     constraints: ConstraintsSpec = Field(
         default_factory=ConstraintsSpec,
         description="Weight boundary constraints.",
+    )
+    signals: SignalSpec = Field(
+        default_factory=SignalSpec,
+        description="Optional alpha or trend signal filter.",
+    )
+    volatility_target: VolatilityTargetSpec | None = Field(
+        default=None,
+        description="Optional volatility targeting overlay.",
+    )
+    regime: RegimeSpec = Field(
+        default_factory=RegimeSpec,
+        description="Optional regime-switching risk overlay.",
     )
     metadata: dict[str, Any] = Field(
         default_factory=dict,
@@ -206,8 +292,8 @@ def validate_strategy_definition(
     return len(errors) == 0, errors
 
 
-def compile_strategy(definition: StrategyDefinition) -> OptimizationStrategy:
-    """Compile declarative StrategyDefinition into executable OptimizationStrategy."""
+def compile_strategy(definition: StrategyDefinition) -> PortfolioStrategy:
+    """Compile declarative StrategyDefinition into executable PortfolioStrategy."""
     valid, errors = validate_strategy_definition(definition)
     if not valid:
         raise ValueError(f"Cannot compile invalid strategy: {'; '.join(errors)}")
@@ -219,6 +305,52 @@ def compile_strategy(definition: StrategyDefinition) -> OptimizationStrategy:
     if canon_method == "fixed_allocation":
         raw_fw = params.get("fixed_weights", {})
         fixed_weights = {k.strip().upper(): float(v) for k, v in raw_fw.items()}
+
+    has_signals = bool(definition.signals and definition.signals.type.lower() != "none")
+    has_vol_target = definition.volatility_target is not None
+    has_regime = bool(definition.regime and definition.regime.type.lower() != "none")
+
+    if has_signals or has_vol_target or has_regime:
+        vt_target = (
+            definition.volatility_target.target_volatility
+            if definition.volatility_target
+            else None
+        )
+        vt_lookback = (
+            definition.volatility_target.lookback_periods
+            if definition.volatility_target
+            else 21
+        )
+        vt_leverage = (
+            definition.volatility_target.max_leverage
+            if definition.volatility_target
+            else 1.0
+        )
+        return SystematicStrategy(
+            name=definition.name,
+            method=canon_method,
+            lookback_periods=definition.allocation.lookback_periods,
+            lower_bounds=definition.constraints.lower_bounds,
+            upper_bounds=definition.constraints.upper_bounds,
+            risk_aversion=float(params.get("risk_aversion", 3.0)),
+            risk_free_rate=float(params.get("risk_free_rate", 0.0)),
+            cvar_confidence=float(params.get("cvar_confidence", 0.95)),
+            target_return=(
+                float(definition.constraints.target_return)
+                if definition.constraints.target_return is not None
+                else None
+            ),
+            fixed_weights=fixed_weights,
+            covariance_estimator=definition.allocation.covariance_estimator,
+            signal_type=definition.signals.type,
+            signal_parameters=definition.signals.parameters,
+            target_volatility=vt_target,
+            volatility_lookback=vt_lookback,
+            max_leverage=vt_leverage,
+            regime_type=definition.regime.type,
+            regime_parameters=definition.regime.parameters,
+            regime_deleveraging=definition.regime.deleveraging_factor,
+        )
 
     return OptimizationStrategy(
         name=definition.name,

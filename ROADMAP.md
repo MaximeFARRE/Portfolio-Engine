@@ -91,3 +91,20 @@ All roadmap phases through Phase 12 are **Completed** with comprehensive test co
 - Declarative strategy builder and persistent registry (`StrategyRegistry`, `STRAT-XXXXX`)
 - Token-conscious granular experiment query engine (`EXP-XXXXX`)
 - Direct tournament winner promotion into production strategies
+- FastAPI HTTP Bridge eliminating DuckDB file lock concurrency conflicts
+
+## Phase 13 — Systematic Alpha Signals, Volatility Targeting & Dynamic Regime Overlays (Completed)
+- **Alpha & Trend Signals**:
+  - `sma_trend`: Price > SMA(lookback) trend filter
+  - `sma_crossover`: Golden Cross (Fast SMA > Slow SMA)
+  - `time_series_momentum`: Absolute trailing return threshold filter
+  - `cross_sectional_momentum`: Relative momentum ranking Top-K asset selection with skip-recent lag
+- **Volatility Targeting Overlay**:
+  - Constant target annualized portfolio volatility scaling ($\sigma_{\text{target}}$)
+  - Rolling realized volatility estimation via sample, EWMA, or Ledoit-Wolf
+  - Dynamic de-risking into cash when realized volatility surges
+- **Dynamic Regime Switching**:
+  - `drawdown_filter`: Peak-to-trough drawdown threshold de-leveraging into cash
+  - `volatility_filter`: Elevated market volatility regime detection and exposure reduction
+- **Composite Systematic Strategy Pipeline**:
+  - Composable pipeline executing Point-in-Time Signal Filter $\to$ Allocation Optimizer $\to$ Regime Overlay $\to$ Volatility Target $\to$ Validated Cash-Aware Allocation

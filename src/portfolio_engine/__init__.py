@@ -113,7 +113,14 @@ from portfolio_engine.risk import (
     risk_contributions,
     sample_covariance,
 )
-from portfolio_engine.strategies import OptimizationStrategy, PortfolioStrategy
+from portfolio_engine.strategies import (
+    OptimizationStrategy,
+    PortfolioStrategy,
+    StrategyDefinition,
+    StrategyRegistry,
+    SystematicStrategy,
+    compile_strategy,
+)
 from portfolio_engine.validation import (
     HISTORICAL_SCENARIOS,
     BenchmarkComparison,
@@ -166,6 +173,7 @@ __all__ = [
     "check_allocation_drift",
     "check_portfolio_health",
     "compare_to_benchmark",
+    "compile_strategy",
     "component_risk_contribution",
     "compute_total_return_series",
     "configure_logging",
@@ -245,6 +253,9 @@ __all__ = [
     "simple_returns",
     "sortino_ratio",
     "StooqProvider",
+    "StrategyDefinition",
+    "StrategyRegistry",
+    "SystematicStrategy",
     "TailRiskSummary",
     "tearsheet_to_html",
     "tearsheet_to_json",

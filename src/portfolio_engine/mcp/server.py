@@ -300,8 +300,89 @@ def create_mcp_server(
                     "slippage_bps": "float (slippage penalty in bps)",
                     "initial_cash": "float (starting capital)",
                 },
-                "signals": ["none"],
-                "risk_overlays": ["none"],
+                "signals": [
+                    {
+                        "type": "none",
+                        "description": (
+                            "Full universe allocation without signal filter."
+                        ),
+                    },
+                    {
+                        "type": "sma_trend",
+                        "description": (
+                            "Moving average trend filter (Price > SMA(lookback))."
+                        ),
+                        "parameters": {"lookback": "int (default 200)"},
+                    },
+                    {
+                        "type": "sma_crossover",
+                        "description": (
+                            "Golden Cross trend filter (Fast SMA > Slow SMA)."
+                        ),
+                        "parameters": {
+                            "fast_lookback": "int (default 50)",
+                            "slow_lookback": "int (default 200)",
+                        },
+                    },
+                    {
+                        "type": "time_series_momentum",
+                        "description": (
+                            "Absolute momentum filter (Trailing Return > threshold)."
+                        ),
+                        "parameters": {
+                            "lookback": "int (default 252)",
+                            "threshold": "float (default 0.0)",
+                        },
+                    },
+                    {
+                        "type": "cross_sectional_momentum",
+                        "description": (
+                            "Relative cross-sectional momentum ranking top K assets."
+                        ),
+                        "parameters": {
+                            "lookback": "int (default 252)",
+                            "skip_recent": "int (default 21)",
+                            "top_k": "int (default 3)",
+                        },
+                    },
+                ],
+                "volatility_targeting": {
+                    "description": (
+                        "Dynamic exposure scaling to maintain target "
+                        "annualized portfolio volatility."
+                    ),
+                    "parameters": {
+                        "target_volatility": "float (e.g. 0.10 for 10% target vol)",
+                        "lookback_periods": "int (default 21)",
+                        "max_leverage": "float (default 1.0)",
+                        "volatility_estimator": ["sample", "ewma", "ledoit_wolf"],
+                    },
+                },
+                "risk_overlays": [
+                    {
+                        "type": "none",
+                        "description": "No regime overlay.",
+                    },
+                    {
+                        "type": "drawdown_filter",
+                        "description": "Severe drawdown de-risking into cash.",
+                        "parameters": {
+                            "drawdown_threshold": "float (default -0.10)",
+                            "deleveraging_factor": "float (default 0.50)",
+                        },
+                    },
+                    {
+                        "type": "volatility_filter",
+                        "description": (
+                            "Elevated market volatility de-risking into cash."
+                        ),
+                        "parameters": {
+                            "lookback_window": "int (default 21)",
+                            "annualized_vol_threshold": "float (default 0.25)",
+                            "deleveraging_factor": "float (default 0.50)",
+                        },
+                    },
+                ],
             }
             audit.record(
                 tool_name=tool_name,
