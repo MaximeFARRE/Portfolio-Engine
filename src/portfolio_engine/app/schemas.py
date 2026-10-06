@@ -233,6 +233,7 @@ class BacktestRequest(BaseModel):
     slippage_bps: float = Field(
         default=2.0, ge=0.0, description="Slippage in basis points"
     )
+    risk_free_rate: float = Field(default=0.0, ge=0.0, le=0.20)
 
     @model_validator(mode="after")
     def validate_custom_weights(self) -> BacktestRequest:
@@ -352,6 +353,24 @@ class DrawdownEpisode(BaseModel):
     recovery_days: int | None = None
 
 
+class AnalysisAssumptions(BaseModel):
+    """Execution and statistical assumptions applied to one analysis run."""
+
+    transaction_cost_bps: float
+    slippage_bps: float
+    risk_free_rate: float
+    rebalance_frequency: Literal["none", "monthly", "quarterly", "annual"]
+    periods_per_year: float
+
+
+class TradingSummary(BaseModel):
+    """Executed trading activity for one analysis run."""
+
+    fill_count: int
+    total_transaction_cost: float
+    annualized_turnover: float
+
+
 class BacktestResponse(BaseModel):
     """Comprehensive in-sample analysis response for Portfolio Studio."""
 
@@ -364,6 +383,8 @@ class BacktestResponse(BaseModel):
     total_return_convention: str
     data_start_date: str
     data_end_date: str
+    assumptions: AnalysisAssumptions
+    trading_summary: TradingSummary
     strategy: str
     strategy_label: str
     tickers: list[str]

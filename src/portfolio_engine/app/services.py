@@ -51,6 +51,7 @@ from portfolio_engine import (
 )
 from portfolio_engine.app.schemas import (
     AddHubAssetRequest,
+    AnalysisAssumptions,
     AssetInfo,
     AssetWeight,
     BacktestRequest,
@@ -83,9 +84,11 @@ from portfolio_engine.app.schemas import (
     TimeseriesPoint,
     TournamentRequest,
     TournamentResponse,
+    TradingSummary,
     ValidationSimulationRequest,
     ValidationSimulationResponse,
 )
+from portfolio_engine.backtest import annualized_turnover, total_transaction_cost
 from portfolio_engine.data import FredProvider, InstrumentRecord, MacroPoint
 
 from portfolio_engine.reporting.monitoring import RiskLimits
@@ -987,6 +990,7 @@ def run_studio_analysis(request: BacktestRequest) -> BacktestResponse:
             strategy=cast(Any, chosen_strat),
             start_date=request.start_date,
             end_date=optimization_end_date,
+            risk_free_rate=request.risk_free_rate,
         )
         opt_res = optimize_portfolio(opt_req)
         weights_dict = opt_res.weights
@@ -1294,6 +1298,20 @@ def run_studio_analysis(request: BacktestRequest) -> BacktestResponse:
         total_return_convention="Yahoo adjusted Close proxy; distributions reinvested",
         data_start_date=market_prices.index[0].strftime("%Y-%m-%d"),
         data_end_date=market_prices.index[-1].strftime("%Y-%m-%d"),
+        assumptions=AnalysisAssumptions(
+            transaction_cost_bps=request.transaction_cost_bps,
+            slippage_bps=request.slippage_bps,
+            risk_free_rate=request.risk_free_rate,
+            rebalance_frequency=request.rebalance_frequency,
+            periods_per_year=PERIODS_PER_YEAR,
+        ),
+        trading_summary=TradingSummary(
+            fill_count=len(portfolio_result.fills),
+            total_transaction_cost=total_transaction_cost(portfolio_result),
+            annualized_turnover=annualized_turnover(
+                portfolio_result, PERIODS_PER_YEAR
+            ),
+        ),
         strategy=request.strategy,
         strategy_label=strategy_label,
         tickers=request.tickers,
@@ -2003,4 +2021,3 @@ def delete_hub_asset_service(
         symbol=clean_sym,
         message=f"Instrument '{clean_sym}' and its market history were deleted.",
     )
-

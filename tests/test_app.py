@@ -143,6 +143,7 @@ def test_analysis_service_and_endpoint(mock_aligned_prices: pd.DataFrame) -> Non
         "rebalance_frequency": "monthly",
         "transaction_cost_bps": 5.0,
         "slippage_bps": 2.0,
+        "risk_free_rate": 0.015,
     }
 
     response = client.post("/api/analyze", json=payload)
@@ -158,6 +159,16 @@ def test_analysis_service_and_endpoint(mock_aligned_prices: pd.DataFrame) -> Non
     assert "stress_scenarios" in res
     assert "monitoring_alerts" in res
     assert "monthly_returns" in res
+    assert res["assumptions"] == {
+        "transaction_cost_bps": 5.0,
+        "slippage_bps": 2.0,
+        "risk_free_rate": 0.015,
+        "rebalance_frequency": "monthly",
+        "periods_per_year": 252.0,
+    }
+    assert res["trading_summary"]["fill_count"] > 0
+    assert res["trading_summary"]["total_transaction_cost"] > 0.0
+    assert res["trading_summary"]["annualized_turnover"] > 0.0
     assert res["data_source"] == "Yahoo Finance (unversioned)"
     assert (
         res["execution_price_convention"]
@@ -193,6 +204,7 @@ def test_classic_60_40_weights_are_preserved_in_analysis(
 
     assert response.status_code == 200
     assert response.json()["weights"] == {"SPY": 0.6, "TLT": 0.4}
+    assert response.json()["assumptions"]["risk_free_rate"] == 0.0
 
 
 def test_tearsheet_generation_endpoint_uses_existing_analysis_run(
@@ -469,4 +481,3 @@ def test_research_tournament_api_lifecycle(
     assert strat_res.status_code == 200
     registered = strat_res.json()
     assert any(s["strategy_id"] == prom_data["strategy_id"] for s in registered)
-
