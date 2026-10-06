@@ -1728,33 +1728,96 @@ def get_experiment_service(experiment_id: str) -> TournamentResponse:
     return _experiment_record_to_response(exp)
 
 
+def _hub_metadata(
+    isin: str | None,
+    geo_region: str,
+    sector_type: str,
+    exchange: str,
+) -> dict[str, Any]:
+    return {
+        "isin": isin,
+        "geo_region": geo_region,
+        "sector_type": sector_type,
+        "currency": "USD",
+        "exchange": exchange,
+    }
+
+
 ASSET_METADATA_REGISTRY: dict[str, dict[str, Any]] = {
-    "SPY": {"isin": "US78462F1030", "geo_region": "États-Unis", "sector_type": "Actions US Large Cap", "currency": "USD", "exchange": "NYSE Arca"},
-    "QQQ": {"isin": "US46090E1038", "geo_region": "États-Unis", "sector_type": "Actions US Tech", "currency": "USD", "exchange": "NASDAQ"},
-    "IWM": {"isin": "US4642876555", "geo_region": "États-Unis", "sector_type": "Actions US Small Cap", "currency": "USD", "exchange": "NYSE Arca"},
-    "VTI": {"isin": "US9229087690", "geo_region": "États-Unis", "sector_type": "Actions US Large/Mid/Small", "currency": "USD", "exchange": "NYSE Arca"},
-    "VGK": {"isin": "US9220428745", "geo_region": "Europe", "sector_type": "Actions Europe", "currency": "USD", "exchange": "NYSE Arca"},
-    "EEM": {"isin": "US4642872349", "geo_region": "Marchés Émergents", "sector_type": "Actions Émergentes", "currency": "USD", "exchange": "NYSE Arca"},
-    "TLT": {"isin": "US4642874329", "geo_region": "États-Unis", "sector_type": "Obligations US Long Terme", "currency": "USD", "exchange": "NASDAQ"},
-    "IEF": {"isin": "US4642874402", "geo_region": "États-Unis", "sector_type": "Obligations US Moyen Terme", "currency": "USD", "exchange": "NASDAQ"},
-    "SHY": {"isin": "US4642874576", "geo_region": "États-Unis", "sector_type": "Obligations US Court Terme", "currency": "USD", "exchange": "NASDAQ"},
-    "AGG": {"isin": "US4642872265", "geo_region": "États-Unis", "sector_type": "Obligations US Globales", "currency": "USD", "exchange": "NYSE Arca"},
-    "BND": {"isin": "US9219378356", "geo_region": "États-Unis", "sector_type": "Obligations Marché Total", "currency": "USD", "exchange": "NASDAQ"},
-    "TIP": {"isin": "US4642871762", "geo_region": "États-Unis", "sector_type": "Obligations US Inflation", "currency": "USD", "exchange": "NYSE Arca"},
-    "LQD": {"isin": "US4642872422", "geo_region": "États-Unis", "sector_type": "Obligations Crédit IG", "currency": "USD", "exchange": "NYSE Arca"},
-    "HYG": {"isin": "US4642885135", "geo_region": "États-Unis", "sector_type": "Obligations Haut Rendement", "currency": "USD", "exchange": "NYSE Arca"},
-    "GLD": {"isin": "US78463V1070", "geo_region": "Global", "sector_type": "Matières Premières (Or)", "currency": "USD", "exchange": "NYSE Arca"},
-    "DBC": {"isin": "US46142X1063", "geo_region": "Global", "sector_type": "Matières Premières Diversifiées", "currency": "USD", "exchange": "NYSE Arca"},
-    "VNQ": {"isin": "US9229085538", "geo_region": "États-Unis", "sector_type": "Immobilier US (REITs)", "currency": "USD", "exchange": "NYSE Arca"},
-    "AAPL": {"isin": "US0378331005", "geo_region": "États-Unis", "sector_type": "Tech / Matériel & Services", "currency": "USD", "exchange": "NASDAQ"},
-    "MSFT": {"isin": "US5949181045", "geo_region": "États-Unis", "sector_type": "Tech / Logiciel & Cloud", "currency": "USD", "exchange": "NASDAQ"},
-    "NVDA": {"isin": "US67066G1040", "geo_region": "États-Unis", "sector_type": "Tech / Semiconducteurs", "currency": "USD", "exchange": "NASDAQ"},
-    "AMZN": {"isin": "US0231351067", "geo_region": "États-Unis", "sector_type": "Consommation / Cloud", "currency": "USD", "exchange": "NASDAQ"},
-    "GOOGL": {"isin": "US02079K3059", "geo_region": "États-Unis", "sector_type": "Tech / Médias Numériques", "currency": "USD", "exchange": "NASDAQ"},
-    "META": {"isin": "US30303M1027", "geo_region": "États-Unis", "sector_type": "Tech / Réseaux Sociaux", "currency": "USD", "exchange": "NASDAQ"},
-    "BRK-B": {"isin": "US0846707026", "geo_region": "États-Unis", "sector_type": "Finance / Assurance", "currency": "USD", "exchange": "NYSE"},
-    "BTC-USD": {"isin": None, "geo_region": "Global", "sector_type": "Crypto-actifs", "currency": "USD", "exchange": "CCXT / Crypto"},
-    "ETH-USD": {"isin": None, "geo_region": "Global", "sector_type": "Crypto-actifs", "currency": "USD", "exchange": "CCXT / Crypto"},
+    "SPY": _hub_metadata(
+        "US78462F1030", "États-Unis", "Actions US Large Cap", "NYSE Arca"
+    ),
+    "QQQ": _hub_metadata(
+        "US46090E1038", "États-Unis", "Actions US Tech", "NASDAQ"
+    ),
+    "IWM": _hub_metadata(
+        "US4642876555", "États-Unis", "Actions US Small Cap", "NYSE Arca"
+    ),
+    "VTI": _hub_metadata(
+        "US9229087690", "États-Unis", "Actions US Large/Mid/Small", "NYSE Arca"
+    ),
+    "VGK": _hub_metadata(
+        "US9220428745", "Europe", "Actions Europe", "NYSE Arca"
+    ),
+    "EEM": _hub_metadata(
+        "US4642872349", "Marchés Émergents", "Actions Émergentes", "NYSE Arca"
+    ),
+    "TLT": _hub_metadata(
+        "US4642874329", "États-Unis", "Obligations US Long Terme", "NASDAQ"
+    ),
+    "IEF": _hub_metadata(
+        "US4642874402", "États-Unis", "Obligations US Moyen Terme", "NASDAQ"
+    ),
+    "SHY": _hub_metadata(
+        "US4642874576", "États-Unis", "Obligations US Court Terme", "NASDAQ"
+    ),
+    "AGG": _hub_metadata(
+        "US4642872265", "États-Unis", "Obligations US Globales", "NYSE Arca"
+    ),
+    "BND": _hub_metadata(
+        "US9219378356", "États-Unis", "Obligations Marché Total", "NASDAQ"
+    ),
+    "TIP": _hub_metadata(
+        "US4642871762", "États-Unis", "Obligations US Inflation", "NYSE Arca"
+    ),
+    "LQD": _hub_metadata(
+        "US4642872422", "États-Unis", "Obligations Crédit IG", "NYSE Arca"
+    ),
+    "HYG": _hub_metadata(
+        "US4642885135", "États-Unis", "Obligations Haut Rendement", "NYSE Arca"
+    ),
+    "GLD": _hub_metadata(
+        "US78463V1070", "Global", "Matières Premières (Or)", "NYSE Arca"
+    ),
+    "DBC": _hub_metadata(
+        "US46142X1063", "Global", "Matières Premières Diversifiées", "NYSE Arca"
+    ),
+    "VNQ": _hub_metadata(
+        "US9229085538", "États-Unis", "Immobilier US (REITs)", "NYSE Arca"
+    ),
+    "AAPL": _hub_metadata(
+        "US0378331005", "États-Unis", "Tech / Matériel & Services", "NASDAQ"
+    ),
+    "MSFT": _hub_metadata(
+        "US5949181045", "États-Unis", "Tech / Logiciel & Cloud", "NASDAQ"
+    ),
+    "NVDA": _hub_metadata(
+        "US67066G1040", "États-Unis", "Tech / Semiconducteurs", "NASDAQ"
+    ),
+    "AMZN": _hub_metadata(
+        "US0231351067", "États-Unis", "Consommation / Cloud", "NASDAQ"
+    ),
+    "GOOGL": _hub_metadata(
+        "US02079K3059", "États-Unis", "Tech / Médias Numériques", "NASDAQ"
+    ),
+    "META": _hub_metadata(
+        "US30303M1027", "États-Unis", "Tech / Réseaux Sociaux", "NASDAQ"
+    ),
+    "BRK-B": _hub_metadata(
+        "US0846707026", "États-Unis", "Finance / Assurance", "NYSE"
+    ),
+    "BTC-USD": _hub_metadata(None, "Global", "Crypto-actifs", "CCXT / Crypto"),
+    "ETH-USD": _hub_metadata(None, "Global", "Crypto-actifs", "CCXT / Crypto"),
 }
 
 
