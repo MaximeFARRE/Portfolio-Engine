@@ -853,7 +853,7 @@ class PortfolioStudioApp {
 
     // 5. Performance (Heatmap & Metrics)
     this.renderMonthlyMatrix(data.monthly_returns);
-    this.renderComprehensiveTable(kpi, bKpi, bComp);
+    this.renderComprehensiveTable(kpi, bKpi, bComp, data.assumptions);
     this.renderTailRisk(kpi);
 
     // 6. Risk Tab
@@ -1285,7 +1285,8 @@ class PortfolioStudioApp {
       this.kpiCorr.textContent = `Corrélation: ${bComp.correlation.toFixed(2)}`;
       this.kpiTe.textContent = `${(bComp.tracking_error * 100).toFixed(2)}%`;
       this.kpiIr.textContent = `Info Ratio: ${bComp.information_ratio.toFixed(2)}`;
-      this.kpiAlpha.textContent = `+${(bComp.alpha_annualized * 100).toFixed(2)}%`;
+      const alphaPrefix = bComp.alpha_annualized >= 0 ? '+' : '';
+      this.kpiAlpha.textContent = `${alphaPrefix}${(bComp.alpha_annualized * 100).toFixed(2)}%`;
       this.kpiR2.textContent = `R²: ${(bComp.r_squared * 100).toFixed(1)}%`;
     }
 
@@ -1320,13 +1321,16 @@ class PortfolioStudioApp {
         const row = document.createElement('div');
         const ok = !alt.triggered;
         row.className = `alert-row ${ok ? 'status-ok' : 'status-warning'}`;
+        const limitDetails = alt.triggered
+          ? `Valeur: ${(alt.current_value * 100).toFixed(2)}% | Limite: ${(alt.threshold_value * 100).toFixed(2)}%`
+          : '';
         row.innerHTML = `
           <div>
             <strong style="color: ${ok ? '#059669' : '#DC2626'};">${ok ? 'CONFORME' : 'ALERTE'} :</strong>
             <span style="margin-left: 8px;">${alt.message}</span>
           </div>
           <div style="font-family: 'JetBrains Mono'; font-size: 11px; color: #64748B;">
-            Valeur: ${(alt.current_value * 100).toFixed(2)}% | Limite: ${(alt.threshold_value * 100).toFixed(2)}%
+            ${limitDetails}
           </div>
         `;
         this.alertsContainer.appendChild(row);
@@ -1334,7 +1338,7 @@ class PortfolioStudioApp {
     }
   }
 
-  renderComprehensiveTable(kpi, bKpi, bComp) {
+  renderComprehensiveTable(kpi, bKpi, bComp, assumptions) {
     this.comprehensiveTableBody.innerHTML = '';
 
     const fmtPct = (val) => (val !== undefined && val !== null ? `${(val * 100).toFixed(2)}%` : '--');
@@ -1356,7 +1360,7 @@ class PortfolioStudioApp {
       { cat: 'Performance', name: 'Rendement Arithmétique Annualisé', p: fmtPct(kpi.annualized_arithmetic_return), b: bKpi ? fmtPct(bKpi.annualized_arithmetic_return) : '--', diff: bKpi ? fmtDiffPct(kpi.annualized_arithmetic_return, bKpi.annualized_arithmetic_return) : '--' },
       { cat: 'Risque', name: 'Volatilité Annualisée (σ)', p: fmtPct(kpi.annual_volatility), b: bKpi ? fmtPct(bKpi.annual_volatility) : '--', diff: bKpi ? fmtDiffPct(kpi.annual_volatility, bKpi.annual_volatility) : '--' },
       { cat: 'Risque', name: 'Max Drawdown (Perte Maximale)', p: fmtPct(kpi.max_drawdown), b: bKpi ? fmtPct(bKpi.max_drawdown) : '--', diff: bKpi ? fmtDiffPct(kpi.max_drawdown, bKpi.max_drawdown) : '--' },
-      { cat: 'Ratios', name: 'Ratio de Sharpe (Rf = 0%)', p: fmtDec(kpi.sharpe_ratio), b: bKpi ? fmtDec(bKpi.sharpe_ratio) : '--', diff: bKpi ? fmtDiffDec(kpi.sharpe_ratio, bKpi.sharpe_ratio) : '--' },
+      { cat: 'Ratios', name: `Ratio de Sharpe (Rf = ${(assumptions.risk_free_rate * 100).toFixed(1)}%)`, p: fmtDec(kpi.sharpe_ratio), b: bKpi ? fmtDec(bKpi.sharpe_ratio) : '--', diff: bKpi ? fmtDiffDec(kpi.sharpe_ratio, bKpi.sharpe_ratio) : '--' },
       { cat: 'Ratios', name: 'Ratio de Sortino (Downside Risk)', p: fmtDec(kpi.sortino_ratio), b: bKpi ? fmtDec(bKpi.sortino_ratio) : '--', diff: bKpi ? fmtDiffDec(kpi.sortino_ratio, bKpi.sortino_ratio) : '--' },
       { cat: 'Ratios', name: 'Ratio de Calmar (CAGR / |MaxDD|)', p: fmtDec(kpi.calmar_ratio), b: bKpi ? fmtDec(bKpi.calmar_ratio) : '--', diff: bKpi ? fmtDiffDec(kpi.calmar_ratio, bKpi.calmar_ratio) : '--' },
       { cat: 'Distribution', name: 'Taux de Jours Positifs (Win Rate)', p: fmtPct(kpi.win_rate_daily), b: bKpi ? fmtPct(bKpi.win_rate_daily) : '--', diff: bKpi ? fmtDiffPct(kpi.win_rate_daily, bKpi.win_rate_daily) : '--' },
