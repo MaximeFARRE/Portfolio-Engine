@@ -3037,8 +3037,8 @@ select:focus-visible {
 }
 
 .hub-error-state {
-  color: var(--danger);
-  background: color-mix(in srgb, var(--danger) 7%, transparent);
+  color: var(--accent-rose);
+  background: var(--accent-rose-bg);
 }
 
 /* Institutional alignment for secondary workspaces */
