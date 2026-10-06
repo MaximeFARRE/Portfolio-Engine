@@ -151,14 +151,17 @@ class PortfolioStudioApp {
     this.badgeObs = document.getElementById('badge-obs');
 
     // Overview Elements
-    this.ovPortName = document.getElementById('ov-port-name');
-    this.ovStratName = document.getElementById('ov-strat-name');
-    this.ovBenchName = document.getElementById('ov-bench-name');
-    this.ovBenchCode = document.getElementById('ov-bench-code');
-    this.ovPeriodDates = document.getElementById('ov-period-dates');
-    this.ovPeriodObs = document.getElementById('ov-period-obs');
-    this.ovFinalNav = document.getElementById('ov-final-nav');
-    this.ovTotalRet = document.getElementById('ov-total-ret');
+    this.decisionCagr = document.getElementById('decision-cagr');
+    this.decisionCagrContext = document.getElementById('decision-cagr-context');
+    this.decisionVol = document.getElementById('decision-vol');
+    this.decisionVolContext = document.getElementById('decision-vol-context');
+    this.decisionSharpe = document.getElementById('decision-sharpe');
+    this.decisionSortino = document.getElementById('decision-sortino');
+    this.decisionDrawdown = document.getElementById('decision-drawdown');
+    this.decisionRecovery = document.getElementById('decision-recovery');
+    this.decisionCvar = document.getElementById('decision-cvar');
+    this.decisionTurnover = document.getElementById('decision-turnover');
+    this.decisionCosts = document.getElementById('decision-costs');
     this.overviewKpiTbody = document.getElementById('overview-kpi-tbody');
 
     // Charts
@@ -814,21 +817,29 @@ class PortfolioStudioApp {
       el.textContent = this.state.benchmark;
     });
 
-    // 1. Overview 4 Summary Cards
-    const benchName = this.getAssetName(this.state.benchmark);
-    const finalNavVal = data.timeseries.length > 0 ? data.timeseries[data.timeseries.length - 1].portfolio_nav : this.state.capital;
-
-    this.ovPortName.textContent = this.portfolioTitle.textContent;
-    this.ovStratName.textContent = data.strategy_label;
-    this.ovBenchName.textContent = benchName;
-    this.ovBenchCode.textContent = this.state.benchmark;
-    this.ovPeriodDates.textContent = `${this.state.startDate} ➔ ${this.state.endDate}`;
-    this.ovPeriodObs.textContent = `${kpi.total_observations} séances (${kpi.calendar_years.toFixed(1)} ans)`;
-    this.ovFinalNav.textContent = `$${finalNavVal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-    this.ovTotalRet.textContent = `Cumulé: +${(kpi.total_return * 100).toFixed(2)}%`;
+    const fmtPct = (value) => `${(value * 100).toFixed(2)}%`;
+    const cagrDelta = bKpi ? kpi.cagr - bKpi.cagr : null;
+    const mainDrawdown = data.drawdown_episodes?.[0];
+    this.decisionCagr.textContent = fmtPct(kpi.cagr);
+    this.decisionCagrContext.textContent = cagrDelta === null
+      ? 'Benchmark indisponible'
+      : `${cagrDelta >= 0 ? '+' : ''}${fmtPct(cagrDelta)} vs ${this.state.benchmark}`;
+    this.decisionVol.textContent = fmtPct(kpi.annual_volatility);
+    this.decisionVolContext.textContent = bKpi
+      ? `${fmtPct(kpi.annual_volatility - bKpi.annual_volatility)} vs benchmark`
+      : 'Annualisée';
+    this.decisionSharpe.textContent = kpi.sharpe_ratio.toFixed(2);
+    this.decisionSortino.textContent = `Sortino ${kpi.sortino_ratio.toFixed(2)}`;
+    this.decisionDrawdown.textContent = fmtPct(kpi.max_drawdown);
+    this.decisionRecovery.textContent = mainDrawdown?.recovery_days === null
+      ? 'Non récupéré sur la période'
+      : `Récupération ${mainDrawdown?.recovery_days ?? '—'} jours`;
+    this.decisionCvar.textContent = fmtPct(kpi.cvar_95_daily);
+    this.decisionTurnover.textContent = fmtPct(data.trading_summary.annualized_turnover);
+    this.decisionCosts.textContent = `Frais cumulés $${data.trading_summary.total_transaction_cost.toFixed(2)}`;
 
     // 2. Overview Top 5 KPIs Table
-    this.renderOverviewKpiTable(kpi, bKpi);
+    this.renderOverviewKpiTable(kpi, bKpi, data.assumptions);
 
     // 3. Charts
     this.renderMainChart();
@@ -851,7 +862,7 @@ class PortfolioStudioApp {
     this.renderFactorDecomposition(data.factor_decomposition);
   }
 
-  renderOverviewKpiTable(kpi, bKpi) {
+  renderOverviewKpiTable(kpi, bKpi, assumptions) {
     this.overviewKpiTbody.innerHTML = '';
     const fmtPct = (v) => (v !== undefined && v !== null ? `${(v * 100).toFixed(2)}%` : '--');
     const fmtDec = (v) => (v !== undefined && v !== null ? v.toFixed(2) : '--');
@@ -872,7 +883,7 @@ class PortfolioStudioApp {
         diff: bKpi ? `<strong style="color: ${kpi.annual_volatility <= bKpi.annual_volatility ? '#059669' : '#DC2626'};">${kpi.annual_volatility <= bKpi.annual_volatility ? '-' : '+'}${Math.abs((kpi.annual_volatility - bKpi.annual_volatility) * 100).toFixed(2)}%</strong>` : '--',
       },
       {
-        name: 'Ratio de Sharpe (Rf = 0%)',
+        name: `Ratio de Sharpe (Rf = ${(assumptions.risk_free_rate * 100).toFixed(1)}%)`,
         desc: 'Rendement excédentaire par unité de volatilité',
         p: fmtDec(kpi.sharpe_ratio),
         b: bKpi ? fmtDec(bKpi.sharpe_ratio) : '--',

@@ -344,32 +344,41 @@
           <!-- ================================================================= -->
           <div class="subtab-pane active" id="subtab-overview">
 
-            <!-- 1. En-tête synthétique 4 blocs -->
-            <div class="overview-header-cards">
-              <div class="summary-card">
-                <span class="card-label">Portefeuille</span>
-                <span class="card-val-main" id="ov-port-name">Portefeuille</span>
-                <span class="card-val-sub" id="ov-strat-name">Stratégie</span>
-              </div>
-              <div class="summary-card">
-                <span class="card-label">Benchmark Choisi</span>
-                <span class="card-val-main" id="ov-bench-name">SPY</span>
-                <span class="card-val-sub" id="ov-bench-code">Benchmark</span>
-              </div>
-              <div class="summary-card">
-                <span class="card-label">Période Analysée</span>
-                <span class="card-val-main" id="ov-period-dates">2020 ➔ 2025</span>
-                <span class="card-val-sub" id="ov-period-obs">-- séances</span>
-              </div>
-              <div class="summary-card highlight-card">
-                <span class="card-label">Valeur Finale (NAV)</span>
-                <span class="card-val-main" id="ov-final-nav">$10,000.00</span>
-                <span class="card-val-sub" id="ov-total-ret">Cumulé: +0.00%</span>
-              </div>
+            <div class="decision-kpi-grid" aria-label="Synthèse financière">
+              <article class="decision-kpi-card">
+                <span class="decision-kpi-label">CAGR net</span>
+                <strong class="decision-kpi-value" id="decision-cagr">—</strong>
+                <span class="decision-kpi-context" id="decision-cagr-context">vs benchmark —</span>
+              </article>
+              <article class="decision-kpi-card">
+                <span class="decision-kpi-label">Volatilité</span>
+                <strong class="decision-kpi-value" id="decision-vol">—</strong>
+                <span class="decision-kpi-context" id="decision-vol-context">Annualisée</span>
+              </article>
+              <article class="decision-kpi-card">
+                <span class="decision-kpi-label">Sharpe / Sortino</span>
+                <strong class="decision-kpi-value" id="decision-sharpe">—</strong>
+                <span class="decision-kpi-context" id="decision-sortino">Sortino —</span>
+              </article>
+              <article class="decision-kpi-card risk-card">
+                <span class="decision-kpi-label">Max drawdown</span>
+                <strong class="decision-kpi-value" id="decision-drawdown">—</strong>
+                <span class="decision-kpi-context" id="decision-recovery">Récupération —</span>
+              </article>
+              <article class="decision-kpi-card">
+                <span class="decision-kpi-label">CVaR 95% · 1 jour</span>
+                <strong class="decision-kpi-value" id="decision-cvar">—</strong>
+                <span class="decision-kpi-context">Perte moyenne dans la queue</span>
+              </article>
+              <article class="decision-kpi-card">
+                <span class="decision-kpi-label">Turnover annualisé</span>
+                <strong class="decision-kpi-value" id="decision-turnover">—</strong>
+                <span class="decision-kpi-context" id="decision-costs">Frais cumulés —</span>
+              </article>
             </div>
 
-            <!-- 2. Tableau des 5 KPIs Rois : Portefeuille vs Benchmark -->
-            <div class="kpi-comparison-card">
+            <details class="kpi-comparison-card decision-details">
+              <summary>Comparer les métriques au benchmark</summary>
               <div class="card-header-flex">
                 <div>
                   <h3>Indicateurs Clés de Décision (Portefeuille vs Benchmark)</h3>
@@ -392,7 +401,7 @@
                   </tbody>
                 </table>
               </div>
-            </div>
+            </details>
 
             <!-- 3. Graphique 1 : NAV Base 100 vs Benchmark -->
             <div class="chart-card">
