@@ -90,6 +90,9 @@ def test_studio_has_shared_visibility_and_accessible_status_styles() -> None:
     assert ".analysis-error" in response.text
     assert ":focus-visible" in response.text
 
+    index_response = client.get("/")
+    assert 'id="view-assets" class="view-panel hidden"' not in index_response.text
+
 
 def test_presets_endpoint() -> None:
     client = TestClient(app)
