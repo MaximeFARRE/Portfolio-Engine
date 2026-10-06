@@ -224,6 +224,7 @@ class PortfolioStudioApp {
 
     // Macro Terminal Elements
     this.macroActiveRegimeName = document.getElementById('macro-active-regime-name');
+    this.macroLatestDate = document.getElementById('macro-latest-date');
     this.macroScorecards = {
       t10y2y: {
         val: document.getElementById('macro-t10y2y-val'),
@@ -2055,6 +2056,7 @@ class PortfolioStudioApp {
         this.macroActiveRegimeName.textContent = 'Indisponible';
         this.macroActiveRegimeName.style.color = '#DC2626';
       }
+      if (this.macroLatestDate) this.macroLatestDate.textContent = 'Indisponible';
     }
   }
 
@@ -2065,6 +2067,10 @@ class PortfolioStudioApp {
     if (this.macroActiveRegimeName) {
       this.macroActiveRegimeName.textContent = data.quadrant_label;
       this.macroActiveRegimeName.style.color = '#2563EB';
+    }
+    if (this.macroLatestDate) {
+      const dates = (data.indicators || []).map((indicator) => indicator.latest_date).filter(Boolean);
+      this.macroLatestDate.textContent = dates.length ? dates.sort().at(-1) : '—';
     }
 
     // 2. Scorecards
@@ -2096,7 +2102,7 @@ class PortfolioStudioApp {
 
     if (this.macroScorecards.cpi.val) {
       const v = data.cpi_inflation_yoy;
-      this.macroScorecards.cpi.val.textContent = `+${v.toFixed(2)}%`;
+      this.macroScorecards.cpi.val.textContent = `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`;
       this.macroScorecards.cpi.val.style.color = v > 3.2 ? '#D97706' : '#059669';
       this.macroScorecards.cpi.status.textContent = data.inflation_status;
       this.macroScorecards.cpi.status.style.color = v > 3.2 ? '#D97706' : '#059669';
