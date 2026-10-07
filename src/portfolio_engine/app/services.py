@@ -624,66 +624,22 @@ def compute_kpis(nav: pd.Series[float]) -> KeyPerformanceIndicators:
 
 def optimize_portfolio(request: OptimizationRequest) -> OptimizationResponse:
     """Execute mathematical portfolio optimization according to specified parameters."""
-    _validate_asset_contract_support(request)
-    prices = load_aligned_prices(request.tickers, request.start_date, request.end_date)
-    returns = pd.DataFrame(
+    risky_tickers = _risky_tickers(request)
+    prices = load_aligned_prices(risky_tickers, request.start_date, request.end_date)
+    risky_returns = pd.DataFrame(
         {symbol: simple_returns(prices[symbol]) for symbol in prices.columns},
         index=prices.index,
     ).dropna()
-
-    expected_returns = pd.Series(
-        {
-            asset: annualized_arithmetic_return(
-                returns[asset], periods_per_year=PERIODS_PER_YEAR
-            )
-            for asset in returns.columns
-        },
-        dtype=float,
+    returns, expected_returns, covariance = _cash_aware_estimates(
+        request, risky_returns, request.risk_free_rate
     )
-    covariance = sample_covariance(returns, periods_per_year=PERIODS_PER_YEAR)
-
-    strategy = request.strategy
-    weights_series: pd.Series[float]
-
-    if strategy == "equal_weight":
-        weights_series = equal_weight(returns.columns)
-    elif strategy == "minimum_variance":
-        weights_series = minimum_variance(covariance)
-    elif strategy == "equal_risk_contribution":
-        weights_series = equal_risk_contribution(covariance)
-    elif strategy == "maximum_diversification":
-        weights_series = maximum_diversification(covariance)
-    elif strategy == "maximum_sharpe":
-        weights_series = maximum_sharpe(
-            expected_returns, covariance, risk_free_rate=request.risk_free_rate
-        )
-    elif strategy == "hierarchical_risk_parity":
-        weights_series = hierarchical_risk_parity(covariance)
-    elif strategy == "minimum_cvar":
-        weights_series = minimum_cvar(returns, confidence_level=request.cvar_confidence)
-    elif strategy == "mean_variance":
-        weights_series = mean_variance(
-            expected_returns, covariance, risk_aversion=request.risk_aversion
-        )
-    else:
-        weights_series = equal_risk_contribution(covariance)
-
-    risk_contrib_series = component_risk_contribution(weights_series, covariance)
-    total_risk_contrib = float(risk_contrib_series.sum())
-    risk_shares = (
-        (risk_contrib_series / total_risk_contrib)
-        if total_risk_contrib > 0
-        else pd.Series(1.0 / len(weights_series), index=weights_series.index)
+    weights_series = _solve_optimization(
+        request, returns, expected_returns, covariance
     )
-    marginal_risks = marginal_risk_contribution(weights_series, covariance)
 
     weights_dict = {
         ticker: float(weights_series[ticker]) for ticker in weights_series.index
     }
-    risk_contrib_dict = {
-        ticker: float(risk_shares[ticker]) for ticker in risk_shares.index
-    }
-
     exp_port_return = float(
         np.dot(
             expected_returns.to_numpy(dtype=float),
@@ -697,6 +653,16 @@ def optimize_portfolio(request: OptimizationRequest) -> OptimizationResponse:
             @ weights_series.to_numpy()
         )
     )
+    if port_vol > 0.0:
+        marginal_risks = marginal_risk_contribution(weights_series, covariance)
+        risk_contrib_series = component_risk_contribution(weights_series, covariance)
+        risk_shares = risk_contrib_series / float(risk_contrib_series.sum())
+    else:
+        marginal_risks = pd.Series(0.0, index=weights_series.index)
+        risk_shares = pd.Series(0.0, index=weights_series.index)
+    risk_contrib_dict = {
+        ticker: float(risk_shares[ticker]) for ticker in risk_shares.index
+    }
     port_sharpe = (
         float((exp_port_return - request.risk_free_rate) / port_vol)
         if port_vol > 0
@@ -715,8 +681,8 @@ def optimize_portfolio(request: OptimizationRequest) -> OptimizationResponse:
     ]
 
     return OptimizationResponse(
-        strategy=strategy,
-        strategy_label=STRATEGY_LABELS.get(strategy, strategy),
+        strategy=request.strategy,
+        strategy_label=STRATEGY_LABELS.get(request.strategy, request.strategy),
         tickers=list(weights_series.index),
         weights=weights_dict,
         risk_contributions=risk_contrib_dict,
