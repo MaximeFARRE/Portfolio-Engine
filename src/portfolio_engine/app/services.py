@@ -259,22 +259,6 @@ def _solve_optimization(
     return _validate_solved_weights(weights, lower, upper)
 
 
-def _validate_asset_contract_support(
-    request: AssetUniverseRequest,
-    *,
-    fixed_weights: bool = False,
-) -> None:
-    """Reject contract features that require the phase-2 calculation engine."""
-    assets = request.assets or []
-    if any(asset.ticker == "CASH" for asset in assets):
-        raise ValueError("CASH requires cash-aware portfolio accounting")
-    has_bounds = any(
-        asset.min_weight > 0.0 or asset.max_weight < 1.0 for asset in assets
-    )
-    if has_bounds and not fixed_weights:
-        raise ValueError("asset weight bounds require constrained optimization")
-
-
 @dataclass(frozen=True, slots=True)
 class StudioAnalysisRun:
     """Immutable NAV series retained for a Studio export during this process."""
@@ -882,44 +866,33 @@ def compute_validation_simulation(
     request: ValidationSimulationRequest,
 ) -> ValidationSimulationResponse:
     """Run forward Monte Carlo trajectories and cost sensitivity analysis."""
-    _validate_asset_contract_support(
-        request,
-        fixed_weights=request.weights is not None,
-    )
     unique_tickers = list(dict.fromkeys(request.tickers))
     if len(unique_tickers) < 2:
         raise ValueError("Validation simulation requires at least 2 distinct tickers")
 
+    risky_tickers = _risky_tickers(request)
     market_prices, total_return_prices = load_aligned_market_and_total_return_prices(
-        unique_tickers, request.start_date, request.end_date
+        risky_tickers, request.start_date, request.end_date
     )
-    returns = pd.DataFrame(
+    risky_returns = pd.DataFrame(
         {
             symbol: simple_returns(total_return_prices[symbol])
             for symbol in total_return_prices.columns
         },
         index=total_return_prices.index,
     ).dropna()
-    if len(returns) < 20:
+    if len(risky_returns) < 20:
         raise ValueError(
             "Insufficient history for validation simulation (need >= 20 days)"
         )
+    returns, _, _ = _cash_aware_estimates(request, risky_returns, 0.0)
 
     # 1. Resolve weights
     if request.weights is not None and len(request.weights) > 0:
-        raw_w = {t: float(request.weights.get(t, 0.0)) for t in unique_tickers}
-        tot_w = sum(raw_w.values())
-        if tot_w <= 0:
-            weights_series = pd.Series(
-                1.0 / len(unique_tickers), index=unique_tickers, dtype=float
-            )
-        else:
-            weights_series = pd.Series(
-                {t: raw_w[t] / tot_w for t in unique_tickers}, dtype=float
-            )
+        weights_series = pd.Series(request.weights, index=unique_tickers, dtype=float)
     else:
         opt_req = OptimizationRequest(
-            tickers=unique_tickers,
+            assets=request.assets,
             strategy=request.strategy,  # type: ignore[arg-type]
             start_date=request.start_date,
             end_date=request.end_date,
