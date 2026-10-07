@@ -247,6 +247,29 @@ class ValidationSimulationRequest(AssetUniverseRequest):
     horizon_years: int = Field(default=3, ge=1, le=10)
     num_simulations: int = Field(default=500, ge=100, le=2000)
 
+    @model_validator(mode="after")
+    def validate_weights(self) -> ValidationSimulationRequest:
+        """Require fixed simulation weights to be complete and constrained."""
+        if self.weights is None:
+            return self
+        if set(self.weights) != set(self.tickers):
+            raise ValueError("weights must contain exactly the requested tickers")
+        if any(
+            not isfinite(weight) or weight < 0.0 for weight in self.weights.values()
+        ):
+            raise ValueError("weights must be finite and non-negative")
+        if not isclose(sum(self.weights.values()), 1.0, abs_tol=1e-12):
+            raise ValueError("weights must sum to one")
+        constraints = {asset.ticker: asset for asset in self.assets or []}
+        if any(
+            not constraints[ticker].min_weight
+            <= weight
+            <= constraints[ticker].max_weight
+            for ticker, weight in self.weights.items()
+        ):
+            raise ValueError("weights must respect asset weight bounds")
+        return self
+
 
 class ValidationSimulationResponse(BaseModel):
     """Response payload containing forward Monte Carlo paths and cost drag."""
