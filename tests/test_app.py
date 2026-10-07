@@ -69,7 +69,7 @@ def test_studio_identifies_results_as_in_sample_analysis() -> None:
 
     assert response.status_code == 200
     assert "IN-SAMPLE · pas un backtest OOS" in response.text
-    assert "Lancer l'analyse" in response.text
+    assert "Analyser le portefeuille" in response.text
     assert "Optimiser & Backtester" not in response.text
     assert "Évaluation Hors Échantillon (OOS)" in response.text
     assert 'value="2020-01-01"' in response.text
@@ -77,6 +77,11 @@ def test_studio_identifies_results_as_in_sample_analysis() -> None:
     assert 'id="slippage-input"' in response.text
     assert 'id="risk-free-input"' in response.text
     assert 'id="preset-select"' in response.text
+    assert 'id="construction-mode-control"' in response.text
+    assert 'id="asset-table-body"' in response.text
+    assert 'data-analysis-state="empty"' in response.text
+    assert "Actifs et règles de poids" in response.text
+    assert '<nav class="studio-subnav hidden"' in response.text
     assert "2020-01-01 ➔ 2025-01-01" in response.text
 
 
