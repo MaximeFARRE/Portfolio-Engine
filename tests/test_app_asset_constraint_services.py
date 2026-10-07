@@ -66,6 +66,25 @@ def test_minimum_variance_treats_cash_as_zero_volatility(market_prices: None) ->
     assert response.json()["weights"]["CASH"] == pytest.approx(0.4)
 
 
+def test_risk_parity_requires_cash_to_be_fixed(market_prices: None) -> None:
+    response = TestClient(app).post(
+        "/api/optimize",
+        json={
+            "strategy": "equal_risk_contribution",
+            "assets": [
+                {"ticker": "SPY"},
+                {"ticker": "TLT"},
+                {"ticker": "CASH"},
+            ],
+        },
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == (
+        "equal_risk_contribution requires Cash to have a fixed weight"
+    )
+
+
 def test_analysis_accounts_for_explicit_cash_target(market_prices: None) -> None:
     response = TestClient(app).post(
         "/api/analyze",
