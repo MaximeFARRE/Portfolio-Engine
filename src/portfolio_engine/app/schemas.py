@@ -5,7 +5,7 @@ from __future__ import annotations
 from math import isclose, isfinite
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class AssetInfo(BaseModel):
@@ -30,6 +30,83 @@ class AssetWeight(BaseModel):
     )
 
 
+class PortfolioAssetConfig(BaseModel):
+    """One long-only portfolio row with optional target and weight bounds."""
+
+    ticker: str = Field(..., min_length=1)
+    target_weight: float | None = Field(default=None, ge=0.0, le=1.0)
+    min_weight: float = Field(default=0.0, ge=0.0, le=1.0)
+    max_weight: float = Field(default=1.0, ge=0.0, le=1.0)
+
+    @field_validator("ticker")
+    @classmethod
+    def normalize_ticker(cls, value: str) -> str:
+        """Use one canonical symbol for validation and downstream alignment."""
+        normalized = value.strip().upper()
+        if not normalized:
+            raise ValueError("ticker must not be blank")
+        return normalized
+
+    @model_validator(mode="after")
+    def validate_weights(self) -> PortfolioAssetConfig:
+        """Validate the row interval and an optional manual target."""
+        if self.min_weight > self.max_weight:
+            raise ValueError("min_weight must not exceed max_weight")
+        if self.target_weight is not None and not (
+            self.min_weight <= self.target_weight <= self.max_weight
+        ):
+            raise ValueError("target_weight must respect its weight bounds")
+        return self
+
+
+class AssetUniverseRequest(BaseModel):
+    """Backward-compatible request base normalized to portfolio asset rows."""
+
+    tickers: list[str] = Field(default_factory=list)
+    assets: list[PortfolioAssetConfig] | None = None
+
+    @model_validator(mode="after")
+    def normalize_asset_universe(self) -> AssetUniverseRequest:
+        """Normalize legacy tickers and reject infeasible long-only bounds."""
+        legacy_assets = [PortfolioAssetConfig(ticker=ticker) for ticker in self.tickers]
+        configs = self.assets if self.assets is not None else legacy_assets
+        symbols = [asset.ticker for asset in configs]
+
+        if self.assets is not None and self.tickers:
+            if [asset.ticker for asset in legacy_assets] != symbols:
+                raise ValueError("tickers and assets must describe the same universe")
+        if len(symbols) != len(set(symbols)):
+            raise ValueError("portfolio asset tickers must be unique")
+        risky_assets = [symbol for symbol in symbols if symbol != "CASH"]
+        if len(risky_assets) < 2:
+            raise ValueError("portfolio requires at least two distinct risky assets")
+        if sum(asset.min_weight for asset in configs) > 1.0 + 1e-12:
+            raise ValueError("sum of minimum weights must not exceed one")
+        if sum(asset.max_weight for asset in configs) < 1.0 - 1e-12:
+            raise ValueError("sum of maximum weights must reach at least one")
+
+        targets = [asset.target_weight for asset in configs]
+        if any(target is not None for target in targets):
+            if any(target is None for target in targets):
+                raise ValueError("target weights must be provided for every asset")
+            target_total = sum(target for target in targets if target is not None)
+            if not isclose(target_total, 1.0):
+                raise ValueError("target weights must sum to one")
+
+        self.tickers = symbols
+        self.assets = configs
+        return self
+
+    def configured_target_weights(self) -> dict[str, float] | None:
+        """Return complete manual targets when the request provides them."""
+        targets = {
+            asset.ticker: asset.target_weight
+            for asset in self.assets or []
+            if asset.target_weight is not None
+        }
+        return targets or None
+
+
 class PresetPortfolio(BaseModel):
     """Preconfigured portfolio strategy template."""
 
@@ -42,12 +119,9 @@ class PresetPortfolio(BaseModel):
     tags: list[str] = Field(default_factory=list)
 
 
-class OptimizationRequest(BaseModel):
+class OptimizationRequest(AssetUniverseRequest):
     """Request payload to optimize portfolio weights."""
 
-    tickers: list[str] = Field(
-        ..., min_length=2, description="List of asset ticker symbols"
-    )
     strategy: Literal[
         "equal_weight",
         "minimum_variance",
@@ -63,6 +137,12 @@ class OptimizationRequest(BaseModel):
     risk_aversion: float = Field(default=3.0, ge=0.1, le=20.0)
     risk_free_rate: float = Field(default=0.0, ge=0.0, le=0.20)
     cvar_confidence: float = Field(default=0.95, ge=0.80, le=0.99)
+
+    @model_validator(mode="after")
+    def reject_manual_targets(self) -> OptimizationRequest:
+        if self.configured_target_weights() is not None:
+            raise ValueError("target weights are not valid for an optimization request")
+        return self
 
 
 class OptimizationResponse(BaseModel):
@@ -98,14 +178,19 @@ class FrontierAssetPoint(BaseModel):
     sharpe_ratio: float
 
 
-class OptimizationLabRequest(BaseModel):
+class OptimizationLabRequest(AssetUniverseRequest):
     """Request payload for Markowitz Frontier and multi-strategy comparison."""
 
-    tickers: list[str] = Field(..., min_length=2)
     start_date: str = "2015-01-01"
     end_date: str = "2025-01-01"
     risk_free_rate: float = Field(default=0.0, ge=0.0, le=0.20)
     num_frontier_points: int = Field(default=30, ge=10, le=100)
+
+    @model_validator(mode="after")
+    def reject_manual_targets(self) -> OptimizationLabRequest:
+        if self.configured_target_weights() is not None:
+            raise ValueError("target weights are not valid for an optimization lab")
+        return self
 
 
 class OptimizationLabResponse(BaseModel):
@@ -151,10 +236,9 @@ class CostSensitivityPoint(BaseModel):
     annual_volatility: float
 
 
-class ValidationSimulationRequest(BaseModel):
+class ValidationSimulationRequest(AssetUniverseRequest):
     """Request payload for Monte Carlo fan chart and cost sensitivity validation."""
 
-    tickers: list[str] = Field(..., min_length=2)
     weights: dict[str, float] | None = None
     strategy: str = "equal_risk_contribution"
     start_date: str = "2015-01-01"
@@ -214,10 +298,9 @@ class MacroRegimeAnalysis(BaseModel):
     indicators: list[MacroIndicatorSeries]
 
 
-class BacktestRequest(BaseModel):
+class BacktestRequest(AssetUniverseRequest):
     """Request payload for the current in-sample portfolio analysis."""
 
-    tickers: list[str] = Field(..., min_length=2)
     evaluation_mode: Literal["in_sample", "out_of_sample"] = "in_sample"
     train_end_date: str | None = None
     strategy: str = "equal_risk_contribution"
@@ -238,6 +321,14 @@ class BacktestRequest(BaseModel):
     @model_validator(mode="after")
     def validate_custom_weights(self) -> BacktestRequest:
         """Require explicit custom allocations to be complete long-only weights."""
+        configured_targets = self.configured_target_weights()
+        if configured_targets is not None:
+            if (
+                self.custom_weights is not None
+                and self.custom_weights != configured_targets
+            ):
+                raise ValueError("custom_weights and asset target weights must match")
+            self.custom_weights = configured_targets
         if self.custom_weights is None:
             return self
         if set(self.custom_weights) != set(self.tickers):
@@ -251,6 +342,14 @@ class BacktestRequest(BaseModel):
             raise ValueError("custom_weights must be finite and non-negative")
         if not isclose(sum(self.custom_weights.values()), 1.0, abs_tol=1e-12):
             raise ValueError("custom_weights must sum to one")
+        constraints = {asset.ticker: asset for asset in self.assets or []}
+        if any(
+            not constraints[ticker].min_weight
+            <= weight
+            <= constraints[ticker].max_weight
+            for ticker, weight in self.custom_weights.items()
+        ):
+            raise ValueError("custom_weights must respect asset weight bounds")
         return self
 
 
