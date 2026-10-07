@@ -81,9 +81,9 @@ def test_financing_charges_cash_and_short_borrowing_from_start_prices() -> None:
     assert elapsed.cash == pytest.approx(-110.0)
 
 
-def test_financing_accrues_positive_cash_without_market_prices() -> None:
+def test_financing_accrues_positive_cash_once_per_trading_period() -> None:
     portfolio = Portfolio(cash=1_000.0)
-    config = ExecutionConfig(annual_cash_rate=0.21)
+    config = ExecutionConfig(annual_cash_rate=0.21, periods_per_year=2.0)
 
     financed = apply_financing(portfolio, {}, config, elapsed_days=182.5)
 
