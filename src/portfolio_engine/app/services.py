@@ -808,8 +808,11 @@ def compute_optimization_lab(
         pass
 
     # Equal Weight
-    w_ew = _solve_lab_strategy("equal_weight")
-    portfolios.append(_build_portfolio_response("equal_weight", w_ew))
+    try:
+        w_ew = _solve_lab_strategy("equal_weight")
+        portfolios.append(_build_portfolio_response("equal_weight", w_ew))
+    except (ValueError, RuntimeError):
+        pass
 
     # Hierarchical Risk Parity
     try:
