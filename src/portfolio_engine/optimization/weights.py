@@ -29,8 +29,9 @@ def minimum_variance(
     matrix = _validate_covariance(covariance)
     lower, upper = _validate_bounds(covariance.index, lower_bounds, upper_bounds)
     initial_weights = _initial_weights(lower, upper)
+    objective_scale = max(float(np.max(np.abs(matrix))), 1e-16)
     solution = minimize(
-        lambda weights: float(weights @ matrix @ weights),
+        lambda weights: float(weights @ matrix @ weights / objective_scale),
         initial_weights,
         method="SLSQP",
         bounds=list(zip(lower, upper, strict=True)),
