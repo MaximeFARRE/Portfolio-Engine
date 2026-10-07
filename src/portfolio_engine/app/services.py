@@ -26,6 +26,7 @@ from portfolio_engine import (
     equal_risk_contribution,
     equal_weight,
     evaluate_cost_sensitivity,
+    feasible_return_range,
     generate_tearsheet,
     hierarchical_risk_parity,
     historical_cvar,
@@ -697,29 +698,22 @@ def compute_optimization_lab(
     request: OptimizationLabRequest,
 ) -> OptimizationLabResponse:
     """Compute Markowitz Efficient Frontier curve and benchmark strategic portfolios."""
-    _validate_asset_contract_support(request)
     unique_tickers = list(dict.fromkeys(request.tickers))
     if len(unique_tickers) < 2:
         raise ValueError("Optimization lab requires at least 2 distinct tickers")
 
-    prices = load_aligned_prices(unique_tickers, request.start_date, request.end_date)
-    returns = pd.DataFrame(
+    risky_tickers = _risky_tickers(request)
+    prices = load_aligned_prices(risky_tickers, request.start_date, request.end_date)
+    risky_returns = pd.DataFrame(
         {symbol: simple_returns(prices[symbol]) for symbol in prices.columns},
         index=prices.index,
     ).dropna()
-    if len(returns) < 5:
+    if len(risky_returns) < 5:
         raise ValueError("Insufficient observation history for optimization lab")
-
-    expected_returns = pd.Series(
-        {
-            asset: annualized_arithmetic_return(
-                returns[asset], periods_per_year=PERIODS_PER_YEAR
-            )
-            for asset in returns.columns
-        },
-        dtype=float,
+    returns, expected_returns, covariance = _cash_aware_estimates(
+        request, risky_returns, request.risk_free_rate
     )
-    covariance = sample_covariance(returns, periods_per_year=PERIODS_PER_YEAR)
+    lower, upper = _asset_bounds(request, expected_returns.index)
 
     # 1. Individual Assets
     individual_assets: list[FrontierAssetPoint] = []
@@ -745,19 +739,18 @@ def compute_optimization_lab(
     def _build_portfolio_response(
         strategy_name: str, weights_s: pd.Series[float]
     ) -> OptimizationResponse:
-        risk_contrib_s = component_risk_contribution(weights_s, covariance)
-        tot_rc = float(risk_contrib_s.sum())
-        rc_shares = (
-            (risk_contrib_s / tot_rc)
-            if tot_rc > 0
-            else pd.Series(1.0 / len(weights_s), index=weights_s.index)
-        )
-        marg_risk = marginal_risk_contribution(weights_s, covariance)
         w_dict = {t: float(weights_s[t]) for t in weights_s.index}
-        rc_dict = {t: float(rc_shares[t]) for t in rc_shares.index}
         w_arr = weights_s.to_numpy(dtype=float)
         exp_ret = float(np.dot(expected_returns.to_numpy(dtype=float), w_arr))
         vol = float(np.sqrt(w_arr @ covariance.to_numpy(dtype=float) @ w_arr))
+        if vol > 0.0:
+            risk_contrib_s = component_risk_contribution(weights_s, covariance)
+            rc_shares = risk_contrib_s / float(risk_contrib_s.sum())
+            marg_risk = marginal_risk_contribution(weights_s, covariance)
+        else:
+            rc_shares = pd.Series(0.0, index=weights_s.index)
+            marg_risk = pd.Series(0.0, index=weights_s.index)
+        rc_dict = {t: float(rc_shares[t]) for t in rc_shares.index}
         sr = float((exp_ret - request.risk_free_rate) / vol) if vol > 0 else 0.0
         breakdown = [
             AssetWeight(
@@ -784,40 +777,50 @@ def compute_optimization_lab(
     # 2. Key Portfolios
     portfolios: list[OptimizationResponse] = []
 
+    def _solve_lab_strategy(strategy: str) -> pd.Series[float]:
+        optimization_request = OptimizationRequest(
+            assets=request.assets,
+            strategy=cast(Any, strategy),
+            start_date=request.start_date,
+            end_date=request.end_date,
+            risk_free_rate=request.risk_free_rate,
+        )
+        return _solve_optimization(
+            optimization_request, returns, expected_returns, covariance
+        )
+
     # Max Sharpe
     try:
-        w_max_sharpe = maximum_sharpe(
-            expected_returns, covariance, risk_free_rate=request.risk_free_rate
-        )
+        w_max_sharpe = _solve_lab_strategy("maximum_sharpe")
         portfolios.append(_build_portfolio_response("maximum_sharpe", w_max_sharpe))
     except Exception:
         pass
 
     # Min Variance
-    w_min_var = minimum_variance(covariance)
+    w_min_var = _solve_lab_strategy("minimum_variance")
     portfolios.append(_build_portfolio_response("minimum_variance", w_min_var))
 
     # Equal Risk Contribution
     try:
-        w_erc = equal_risk_contribution(covariance)
+        w_erc = _solve_lab_strategy("equal_risk_contribution")
         portfolios.append(_build_portfolio_response("equal_risk_contribution", w_erc))
     except Exception:
         pass
 
     # Equal Weight
-    w_ew = equal_weight(returns.columns)
+    w_ew = _solve_lab_strategy("equal_weight")
     portfolios.append(_build_portfolio_response("equal_weight", w_ew))
 
     # Hierarchical Risk Parity
     try:
-        w_hrp = hierarchical_risk_parity(covariance)
+        w_hrp = _solve_lab_strategy("hierarchical_risk_parity")
         portfolios.append(_build_portfolio_response("hierarchical_risk_parity", w_hrp))
     except Exception:
         pass
 
     # Maximum Diversification
     try:
-        w_max_div = maximum_diversification(covariance)
+        w_max_div = _solve_lab_strategy("maximum_diversification")
         portfolios.append(
             _build_portfolio_response("maximum_diversification", w_max_div)
         )
@@ -828,7 +831,9 @@ def compute_optimization_lab(
     min_ret = float(
         w_min_var.to_numpy(dtype=float) @ expected_returns.to_numpy(dtype=float)
     )
-    max_ret = float(expected_returns.max())
+    _, max_ret = feasible_return_range(
+        expected_returns, lower_bounds=lower, upper_bounds=upper
+    )
 
     frontier_curve: list[FrontierPoint] = []
     if max_ret > min_ret:
@@ -839,6 +844,8 @@ def compute_optimization_lab(
                     expected_returns,
                     covariance,
                     target_return=float(r_target),
+                    lower_bounds=lower,
+                    upper_bounds=upper,
                 )
                 w_arr = w_mv.to_numpy(dtype=float)
                 v = float(np.sqrt(w_arr @ covariance.to_numpy(dtype=float) @ w_arr))
