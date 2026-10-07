@@ -122,3 +122,18 @@ def test_simulation_rejects_fixed_weights_outside_asset_bounds() -> None:
 
     assert response.status_code == 422
     assert "weights must respect asset weight bounds" in response.text
+
+
+def test_kpis_apply_risk_free_rate_and_handle_undefined_ratios() -> None:
+    index = pd.date_range("2024-01-01", periods=5, freq="B")
+    variable_nav = pd.Series([100.0, 102.0, 101.0, 103.0, 102.5], index=index)
+
+    zero_rate = services.compute_kpis(variable_nav, risk_free_rate=0.0)
+    positive_rate = services.compute_kpis(variable_nav, risk_free_rate=0.05)
+    flat = services.compute_kpis(pd.Series(100.0, index=index), risk_free_rate=0.0)
+
+    assert positive_rate.sharpe_ratio < zero_rate.sharpe_ratio
+    assert positive_rate.sortino_ratio < zero_rate.sortino_ratio
+    assert flat.sharpe_ratio == 0.0
+    assert flat.sortino_ratio == 0.0
+    assert flat.calmar_ratio == 0.0
