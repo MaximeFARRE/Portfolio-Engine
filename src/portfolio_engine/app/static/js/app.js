@@ -374,6 +374,7 @@ class PortfolioStudioApp {
     
     const groups = {};
     this.assetCatalog.forEach((item) => {
+      if (item.ticker === 'CASH') return;
       const groupName = item.asset_class || 'Autres Actifs';
       if (!groups[groupName]) groups[groupName] = [];
       groups[groupName].push(item);
@@ -700,25 +701,25 @@ class PortfolioStudioApp {
   updateBenchmarkOptions() {
     if (!this.benchmarkSelect) return;
     const current = this.state.benchmark;
-    const riskyTickers = this.state.tickers.filter((ticker) => ticker !== 'CASH');
+    const benchmarkAssets = this.assetCatalog.filter((asset) => asset.ticker !== 'CASH');
     this.benchmarkSelect.innerHTML = '';
 
-    riskyTickers.forEach((ticker) => {
+    benchmarkAssets.forEach((asset) => {
       const opt = document.createElement('option');
-      opt.value = ticker;
-      opt.textContent = `${this.getAssetName(ticker)} (${ticker})`;
+      opt.value = asset.ticker;
+      opt.textContent = `${asset.name} (${asset.ticker})`;
       this.benchmarkSelect.appendChild(opt);
     });
 
-    if (riskyTickers.includes(current)) {
+    if (benchmarkAssets.some((asset) => asset.ticker === current)) {
       this.benchmarkSelect.value = current;
       this.state.benchmark = current;
-    } else if (riskyTickers.includes('SPY')) {
+    } else if (benchmarkAssets.some((asset) => asset.ticker === 'SPY')) {
       this.benchmarkSelect.value = 'SPY';
       this.state.benchmark = 'SPY';
-    } else if (riskyTickers.length > 0) {
-      this.benchmarkSelect.value = riskyTickers[0];
-      this.state.benchmark = riskyTickers[0];
+    } else if (benchmarkAssets.length > 0) {
+      this.benchmarkSelect.value = benchmarkAssets[0].ticker;
+      this.state.benchmark = benchmarkAssets[0].ticker;
     }
   }
 
