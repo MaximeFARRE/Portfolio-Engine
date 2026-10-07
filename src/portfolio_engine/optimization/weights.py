@@ -124,6 +124,29 @@ def mean_variance(
     return weights
 
 
+def feasible_return_range(
+    expected_returns: pd.Series[float],
+    *,
+    lower_bounds: float | pd.Series[float] = 0.0,
+    upper_bounds: float | pd.Series[float] = 1.0,
+) -> tuple[float, float]:
+    """Return the attainable expected-return interval under supplied bounds."""
+    if not isinstance(expected_returns, pd.Series) or expected_returns.empty:
+        raise ValueError("expected_returns must be a non-empty pandas Series")
+    if expected_returns.index.has_duplicates:
+        raise ValueError("expected_returns asset labels must be unique")
+    means = expected_returns.to_numpy(dtype=float)
+    if not np.isfinite(means).all():
+        raise ValueError("expected_returns must be finite")
+    lower, upper = _validate_bounds(
+        expected_returns.index, lower_bounds, upper_bounds
+    )
+    return (
+        _bounded_extreme_return(means, lower, upper, maximize=False),
+        _bounded_extreme_return(means, lower, upper, maximize=True),
+    )
+
+
 def maximum_sharpe(
     expected_returns: pd.Series[float],
     covariance: pd.DataFrame,

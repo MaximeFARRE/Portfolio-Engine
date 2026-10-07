@@ -3,6 +3,7 @@
 from portfolio_engine.optimization.weights import (
     equal_risk_contribution,
     equal_weight,
+    feasible_return_range,
     hierarchical_risk_parity,
     maximum_diversification,
     maximum_sharpe,
@@ -14,6 +15,7 @@ from portfolio_engine.optimization.weights import (
 __all__ = [
     "equal_risk_contribution",
     "equal_weight",
+    "feasible_return_range",
     "hierarchical_risk_parity",
     "maximum_diversification",
     "maximum_sharpe",

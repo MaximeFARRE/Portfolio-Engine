@@ -64,6 +64,7 @@ from portfolio_engine.factors import (
 from portfolio_engine.optimization import (
     equal_risk_contribution,
     equal_weight,
+    feasible_return_range,
     hierarchical_risk_parity,
     maximum_diversification,
     maximum_sharpe,
@@ -184,6 +185,7 @@ __all__ = [
     "drawdown_series",
     "equal_risk_contribution",
     "equal_weight",
+    "feasible_return_range",
     "equilibrium_returns",
     "evaluate_cost_sensitivity",
     "ewma_covariance",
