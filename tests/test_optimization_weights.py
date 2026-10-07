@@ -36,6 +36,19 @@ def test_minimum_variance_matches_diagonal_analytic_solution() -> None:
     assert weights.sum() == pytest.approx(1.0)
 
 
+def test_minimum_variance_respects_per_asset_bounds() -> None:
+    covariance = pd.DataFrame(
+        [[0.04, 0.0], [0.0, 0.09]], index=["A", "B"], columns=["A", "B"]
+    )
+
+    weights = minimum_variance(
+        covariance,
+        upper_bounds=pd.Series([0.60, 1.0], index=["A", "B"]),
+    )
+
+    assert weights.tolist() == pytest.approx([0.60, 0.40], abs=1e-8)
+
+
 def test_mean_variance_matches_analytic_quadratic_utility_solution() -> None:
     covariance = pd.DataFrame(
         [[0.04, 0.0], [0.0, 0.09]], index=["A", "B"], columns=["A", "B"]
