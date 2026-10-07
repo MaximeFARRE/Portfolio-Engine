@@ -19,21 +19,27 @@ def equal_weight(assets: pd.Index) -> pd.Series[float]:
     return pd.Series(1.0 / len(assets), index=assets, dtype=float)
 
 
-def minimum_variance(covariance: pd.DataFrame) -> pd.Series[float]:
-    """Minimize long-only portfolio variance under a full-investment constraint."""
+def minimum_variance(
+    covariance: pd.DataFrame,
+    *,
+    lower_bounds: float | pd.Series[float] = 0.0,
+    upper_bounds: float | pd.Series[float] = 1.0,
+) -> pd.Series[float]:
+    """Minimize portfolio variance under full investment and supplied bounds."""
     matrix = _validate_covariance(covariance)
-    initial_weights = np.full(len(covariance), 1.0 / len(covariance))
+    lower, upper = _validate_bounds(covariance.index, lower_bounds, upper_bounds)
+    initial_weights = _initial_weights(lower, upper)
     solution = minimize(
         lambda weights: float(weights @ matrix @ weights),
         initial_weights,
         method="SLSQP",
-        bounds=[(0.0, 1.0)] * len(covariance),
+        bounds=list(zip(lower, upper, strict=True)),
         constraints={"type": "eq", "fun": lambda weights: weights.sum() - 1.0},
         options={"ftol": 1e-12, "maxiter": 1_000},
     )
     if not solution.success:
         raise RuntimeError(f"minimum-variance optimization failed: {solution.message}")
-    return _as_weights(solution.x, covariance.index)
+    return _as_bounded_weights(solution.x, covariance.index, lower, upper)
 
 
 def mean_variance(
