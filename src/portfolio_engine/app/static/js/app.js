@@ -18,6 +18,7 @@ const ASSET_COLORS = [
 ];
 
 const DEFAULT_ASSET_CATALOG = [
+  { ticker: 'CASH', name: 'Liquidités USD', asset_class: 'Liquidités' },
   { ticker: 'SPY', name: 'SPDR S&P 500 ETF Trust', asset_class: 'Actions US Large Cap' },
   { ticker: 'QQQ', name: 'Invesco QQQ Trust (Nasdaq 100)', asset_class: 'Actions US Tech' },
   { ticker: 'IWM', name: 'iShares Russell 2000 ETF', asset_class: 'Actions US Small Cap' },
@@ -52,7 +53,16 @@ class PortfolioStudioApp {
     this.assetNamesMap = new Map(this.assetCatalog.map((a) => [a.ticker, a.name]));
 
     this.state = {
-      tickers: ['SPY', 'TLT', 'IEF', 'GLD', 'DBC'],
+      constructionMode: 'preset',
+      assetRows: [
+        { ticker: 'SPY', targetWeight: 0.30, minWeight: 0, maxWeight: 1 },
+        { ticker: 'TLT', targetWeight: 0.40, minWeight: 0, maxWeight: 1 },
+        { ticker: 'IEF', targetWeight: 0.15, minWeight: 0, maxWeight: 1 },
+        { ticker: 'GLD', targetWeight: 0.075, minWeight: 0, maxWeight: 1 },
+        { ticker: 'DBC', targetWeight: 0.075, minWeight: 0, maxWeight: 1 },
+        { ticker: 'CASH', targetWeight: 0, minWeight: 0, maxWeight: 1 },
+      ],
+      tickers: ['SPY', 'TLT', 'IEF', 'GLD', 'DBC', 'CASH'],
       strategy: 'equal_risk_contribution',
       startDate: '2020-01-01',
       endDate: '2025-01-01',
@@ -64,7 +74,7 @@ class PortfolioStudioApp {
       slippageBps: 2.0,
       riskFreeRate: 0.0,
       capital: 10000.0,
-      customWeights: null,
+      customWeights: { SPY: 0.30, TLT: 0.40, IEF: 0.15, GLD: 0.075, DBC: 0.075, CASH: 0 },
       chartMode: 'nav', // 'nav' | 'rolling_vol' | 'rolling_sharpe'
       chartScale: 'linear', // 'linear' | 'log'
       activeSubtab: 'overview',
@@ -77,6 +87,7 @@ class PortfolioStudioApp {
         name: 'Ray Dalio All-Weather',
         tickers: ['SPY', 'TLT', 'IEF', 'GLD', 'DBC'],
         strategy: 'equal_risk_contribution',
+        customWeights: { SPY: 0.30, TLT: 0.40, IEF: 0.15, GLD: 0.075, DBC: 0.075 },
       },
       classic_60_40: {
         name: 'Classique 60/40 (SPY / TLT)',
@@ -88,11 +99,13 @@ class PortfolioStudioApp {
         name: 'Harry Browne Permanent',
         tickers: ['SPY', 'TLT', 'GLD', 'SHY'],
         strategy: 'equal_weight',
+        customWeights: { SPY: 0.25, TLT: 0.25, GLD: 0.25, SHY: 0.25 },
       },
       core_growth_diversified: {
         name: 'Global Growth & Multi-Asset',
         tickers: ['SPY', 'QQQ', 'EEM', 'TLT', 'GLD', 'VNQ'],
         strategy: 'hierarchical_risk_parity',
+        customWeights: { SPY: 0.35, QQQ: 0.20, EEM: 0.10, TLT: 0.15, GLD: 0.10, VNQ: 0.10 },
       },
     };
 
@@ -113,8 +126,15 @@ class PortfolioStudioApp {
     this.presetSelect = document.getElementById('preset-select');
     this.catalogAssetSelect = document.getElementById('catalog-asset-select');
     this.btnAddCatalogAsset = document.getElementById('btn-add-catalog-asset');
-    this.tickersContainer = document.getElementById('tickers-container');
-    this.selectedAssetsCount = document.getElementById('selected-assets-count');
+    this.assetTableBody = document.getElementById('asset-table-body');
+    this.assetTotals = document.getElementById('asset-totals');
+    this.assetValidationSummary = document.getElementById('asset-validation-summary');
+    this.constructionModeButtons = document.querySelectorAll('.segment-btn');
+    this.presetControlGroup = document.getElementById('preset-control-group');
+    this.strategyControlGroup = document.getElementById('strategy-control-group');
+    this.btnEqualizeWeights = document.getElementById('btn-equalize-weights');
+    this.btnResetBounds = document.getElementById('btn-reset-bounds');
+    this.btnClearAssets = document.getElementById('btn-clear-assets');
     this.addTickerInput = document.getElementById('add-ticker-input');
     this.btnAddTicker = document.getElementById('btn-add-ticker');
     this.strategySelect = document.getElementById('strategy-select');
@@ -473,9 +493,8 @@ class PortfolioStudioApp {
       const val = e.target.value;
       if (this.presets[val]) {
         const p = this.presets[val];
-        this.state.tickers = [...p.tickers];
+        this.setAssetRows(p.tickers, p.customWeights);
         this.state.strategy = p.strategy;
-        this.state.customWeights = p.customWeights ? { ...p.customWeights } : null;
         this.strategySelect.value = p.strategy;
         this.portfolioTitle.textContent = p.name;
         this.renderTickerTags();
@@ -640,60 +659,74 @@ class PortfolioStudioApp {
   updateBenchmarkOptions() {
     if (!this.benchmarkSelect) return;
     const current = this.state.benchmark;
+    const riskyTickers = this.state.tickers.filter((ticker) => ticker !== 'CASH');
     this.benchmarkSelect.innerHTML = '';
 
-    this.state.tickers.forEach((ticker) => {
+    riskyTickers.forEach((ticker) => {
       const opt = document.createElement('option');
       opt.value = ticker;
       opt.textContent = `${this.getAssetName(ticker)} (${ticker})`;
       this.benchmarkSelect.appendChild(opt);
     });
 
-    if (this.state.tickers.includes(current)) {
+    if (riskyTickers.includes(current)) {
       this.benchmarkSelect.value = current;
       this.state.benchmark = current;
-    } else if (this.state.tickers.includes('SPY')) {
+    } else if (riskyTickers.includes('SPY')) {
       this.benchmarkSelect.value = 'SPY';
       this.state.benchmark = 'SPY';
-    } else if (this.state.tickers.length > 0) {
-      this.benchmarkSelect.value = this.state.tickers[0];
-      this.state.benchmark = this.state.tickers[0];
+    } else if (riskyTickers.length > 0) {
+      this.benchmarkSelect.value = riskyTickers[0];
+      this.state.benchmark = riskyTickers[0];
     }
   }
 
-  renderTickerTags() {
-    this.tickersContainer.innerHTML = '';
-    if (this.selectedAssetsCount) {
-      this.selectedAssetsCount.textContent = this.state.tickers.length;
-    }
-    if (this.configUniverseSummary) {
-      this.configUniverseSummary.textContent = `${this.state.tickers.length} actifs`;
-    }
-
-    this.state.tickers.forEach((ticker) => {
-      const fullName = this.getAssetName(ticker);
-      const tag = document.createElement('div');
-      tag.className = 'ticker-tag';
-      tag.title = fullName;
-      tag.innerHTML = `
-        <span class="tag-asset-name">${fullName}</span>
-        <span class="tag-asset-code">${ticker}</span>
-        <button type="button" data-remove="${ticker}" title="Supprimer ${fullName} (${ticker})">✕</button>
-      `;
-      tag.querySelector('button').addEventListener('click', (e) => {
-        e.stopPropagation();
-        if (this.state.tickers.length > 2) {
-          this.state.tickers = this.state.tickers.filter((t) => t !== ticker);
-          this.state.customWeights = null;
-          this.presetSelect.value = 'custom';
-          this.portfolioTitle.textContent = 'Allocation Personnalisée';
-          this.renderTickerTags();
-        } else {
-          alert('Le portefeuille doit contenir au moins 2 actifs.');
-        }
-      });
-      this.tickersContainer.appendChild(tag);
+  setAssetRows(tickers, targetWeights = null) {
+    this.state.assetRows = tickers.map((ticker) => ({
+      ticker,
+      targetWeight: targetWeights ? targetWeights[ticker] : null,
+      minWeight: 0,
+      maxWeight: 1,
+    }));
+    this.state.assetRows.push({
+      ticker: 'CASH',
+      targetWeight: targetWeights ? 0 : null,
+      minWeight: 0,
+      maxWeight: 1,
     });
+    this.state.customWeights = targetWeights
+      ? { ...targetWeights, CASH: 0 }
+      : null;
+  }
+
+  renderTickerTags() {
+    const isOptimization = this.state.constructionMode === 'optimization';
+    this.state.tickers = this.state.assetRows.map((asset) => asset.ticker);
+    if (this.configUniverseSummary) {
+      const riskyCount = this.state.tickers.filter((ticker) => ticker !== 'CASH').length;
+      this.configUniverseSummary.textContent = `${riskyCount} actifs + Cash`;
+    }
+    this.assetTableBody.innerHTML = this.state.assetRows.map((asset) => {
+      const isCash = asset.ticker === 'CASH';
+      const targetValue = asset.targetWeight === null ? '' : asset.targetWeight * 100;
+      const weightCell = isOptimization
+        ? '<span class="cash-lock">Calculé par le moteur</span>'
+        : `<label class="weight-input-wrap"><input type="number" data-field="targetWeight" data-ticker="${asset.ticker}" value="${targetValue}" min="0" max="100" step="0.1" aria-label="Poids cible ${asset.ticker}"><span>%</span></label>`;
+      const boundInput = (field, value, placeholder) => `
+        <label class="weight-input-wrap">
+          <input type="number" data-field="${field}" data-ticker="${asset.ticker}" value="${value}" min="0" max="100" step="0.1" placeholder="${placeholder}" aria-label="${field === 'minWeight' ? 'Poids minimum' : 'Poids maximum'} ${asset.ticker}">
+          <span>%</span>
+        </label>`;
+      return `
+        <tr class="${isCash ? 'cash-row' : ''}" data-asset-row="${asset.ticker}">
+          <td><div class="asset-identity"><span class="asset-symbol">${asset.ticker}</span><span class="asset-name">${this.getAssetName(asset.ticker)}</span></div></td>
+          <td><span class="asset-data-status ${isCash ? 'synthetic' : ''}">${isCash ? 'Synthétique · USD' : 'Yahoo · ajusté'}</span></td>
+          <td class="text-right">${weightCell}</td>
+          <td class="text-right">${boundInput('minWeight', asset.minWeight === 0 ? '' : asset.minWeight * 100, 'Auto')}</td>
+          <td class="text-right">${boundInput('maxWeight', asset.maxWeight === 1 ? '' : asset.maxWeight * 100, 'Auto')}</td>
+          <td class="text-right">${isCash ? '<span class="cash-lock">Épinglé</span>' : `<button type="button" class="asset-action-btn" data-remove="${asset.ticker}">Retirer</button>`}</td>
+        </tr>`;
+    }).join('');
 
     this.updateBenchmarkOptions();
   }
