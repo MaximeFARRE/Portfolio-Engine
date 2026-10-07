@@ -25,6 +25,11 @@ def market_prices(monkeypatch: pytest.MonkeyPatch) -> None:
         "load_aligned_prices",
         lambda tickers, _start, _end: prices[tickers],
     )
+    monkeypatch.setattr(
+        services,
+        "load_aligned_market_and_total_return_prices",
+        lambda tickers, _start, _end: (prices[tickers], prices[tickers]),
+    )
 
 
 def test_optimize_applies_asset_bounds(market_prices: None) -> None:
@@ -61,22 +66,27 @@ def test_minimum_variance_treats_cash_as_zero_volatility(market_prices: None) ->
     assert response.json()["weights"]["CASH"] == pytest.approx(0.4)
 
 
-def test_analysis_rejects_cash_until_accounting_is_connected() -> None:
+def test_analysis_accounts_for_explicit_cash_target(market_prices: None) -> None:
     response = TestClient(app).post(
         "/api/analyze",
         json={
+            "risk_free_rate": 0.03,
+            "transaction_cost_bps": 0.0,
+            "slippage_bps": 0.0,
             "assets": [
-                {"ticker": "SPY"},
-                {"ticker": "TLT"},
-                {"ticker": "CASH"},
+                {"ticker": "SPY", "target_weight": 0.3},
+                {"ticker": "TLT", "target_weight": 0.3},
+                {"ticker": "CASH", "target_weight": 0.4},
             ]
         },
     )
 
-    assert response.status_code == 400
-    assert response.json()["detail"] == (
-        "CASH requires cash-aware portfolio accounting"
+    assert response.status_code == 200
+    assert response.json()["weights"] == {"SPY": 0.3, "TLT": 0.3, "CASH": 0.4}
+    cash = next(
+        row for row in response.json()["assets_breakdown"] if row["ticker"] == "CASH"
     )
+    assert cash["risk_contribution"] == 0.0
 
 
 def test_simulation_rejects_fixed_weights_outside_asset_bounds() -> None:
