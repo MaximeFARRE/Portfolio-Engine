@@ -160,6 +160,104 @@ def _cash_aware_estimates(
     return returns, expected_returns, cash_covariance
 
 
+def _validate_solved_weights(
+    weights: pd.Series[float],
+    lower: pd.Series[float],
+    upper: pd.Series[float],
+) -> pd.Series[float]:
+    """Reject strategy outputs that do not honor the configured contract."""
+    ordered = weights.reindex(lower.index)
+    if ordered.isna().any() or not np.isclose(float(ordered.sum()), 1.0, atol=1e-8):
+        raise RuntimeError("optimizer returned invalid fully invested weights")
+    if ((ordered < lower - 1e-8) | (ordered > upper + 1e-8)).any():
+        raise ValueError("selected strategy cannot satisfy the asset weight bounds")
+    return ordered.clip(lower=0.0)
+
+
+def _solve_optimization(
+    request: OptimizationRequest,
+    returns: pd.DataFrame,
+    expected_returns: pd.Series[float],
+    covariance: pd.DataFrame,
+) -> pd.Series[float]:
+    """Solve one optimization request with explicit bounds and Cash rules."""
+    assets = expected_returns.index
+    lower, upper = _asset_bounds(request, assets)
+    strategy = request.strategy
+
+    if strategy == "equal_weight":
+        return _validate_solved_weights(equal_weight(assets), lower, upper)
+    if strategy == "minimum_variance":
+        return minimum_variance(covariance, lower_bounds=lower, upper_bounds=upper)
+    if strategy == "maximum_sharpe":
+        return maximum_sharpe(
+            expected_returns,
+            covariance,
+            risk_free_rate=request.risk_free_rate,
+            lower_bounds=lower,
+            upper_bounds=upper,
+        )
+    if strategy == "minimum_cvar":
+        return minimum_cvar(
+            returns,
+            confidence_level=request.cvar_confidence,
+            lower_bounds=lower,
+            upper_bounds=upper,
+        )
+    if strategy == "mean_variance":
+        return mean_variance(
+            expected_returns,
+            covariance,
+            risk_aversion=request.risk_aversion,
+            lower_bounds=lower,
+            upper_bounds=upper,
+        )
+
+    risk_only_strategies = {
+        "equal_risk_contribution",
+        "maximum_diversification",
+        "hierarchical_risk_parity",
+    }
+    if strategy not in risk_only_strategies:
+        raise ValueError(f"unsupported optimization strategy: {strategy}")
+
+    cash_weight = 0.0
+    risky_assets = assets
+    if CASH_TICKER in assets:
+        if not np.isclose(lower[CASH_TICKER], upper[CASH_TICKER]):
+            raise ValueError(f"{strategy} requires Cash to have a fixed weight")
+        cash_weight = float(lower[CASH_TICKER])
+        risky_assets = assets[assets != CASH_TICKER]
+    sleeve_weight = 1.0 - cash_weight
+    if sleeve_weight <= 1e-12:
+        return pd.Series(
+            {ticker: float(ticker == CASH_TICKER) for ticker in assets}, dtype=float
+        )
+
+    risky_covariance = covariance.loc[risky_assets, risky_assets]
+    risky_lower = lower[risky_assets] / sleeve_weight
+    risky_upper = upper[risky_assets] / sleeve_weight
+    if strategy == "equal_risk_contribution":
+        risky_weights = equal_risk_contribution(
+            risky_covariance,
+            lower_bounds=risky_lower,
+            upper_bounds=risky_upper,
+        )
+    elif strategy == "maximum_diversification":
+        risky_weights = maximum_diversification(
+            risky_covariance,
+            lower_bounds=risky_lower,
+            upper_bounds=risky_upper,
+        )
+    else:
+        risky_weights = hierarchical_risk_parity(risky_covariance)
+
+    weights = (risky_weights * sleeve_weight).reindex(assets, fill_value=0.0)
+    if CASH_TICKER in assets:
+        weights.loc[CASH_TICKER] = cash_weight
+    return _validate_solved_weights(weights, lower, upper)
+
+
 def _validate_asset_contract_support(
     request: AssetUniverseRequest,
     *,
