@@ -81,6 +81,15 @@ def test_financing_charges_cash_and_short_borrowing_from_start_prices() -> None:
     assert elapsed.cash == pytest.approx(-110.0)
 
 
+def test_financing_accrues_positive_cash_without_market_prices() -> None:
+    portfolio = Portfolio(cash=1_000.0)
+    config = ExecutionConfig(annual_cash_rate=0.21)
+
+    financed = apply_financing(portfolio, {}, config, elapsed_days=182.5)
+
+    assert financed.cash == pytest.approx(1_100.0)
+
+
 def test_execution_config_rejects_invalid_rates() -> None:
     with pytest.raises(ValueError, match="rates"):
         ExecutionConfig(transaction_cost_rate=-0.01)
