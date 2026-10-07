@@ -435,6 +435,27 @@ def test_validation_simulation_endpoint(
     assert t0["p5"] <= t0["p50"] <= t0["p95"]
 
 
+def test_validation_simulation_supports_fixed_cash_weight(
+    mock_aligned_prices: pd.DataFrame,
+) -> None:
+    response = TestClient(app).post(
+        "/api/validation-simulation",
+        json={
+            "assets": [
+                {"ticker": "SPY"},
+                {"ticker": "TLT"},
+                {"ticker": "CASH"},
+            ],
+            "weights": {"SPY": 0.4, "TLT": 0.3, "CASH": 0.3},
+            "horizon_years": 1,
+            "num_simulations": 100,
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["trajectories"]
+
+
 def test_macro_regimes_endpoint() -> None:
     client = TestClient(app)
     response = client.get("/api/macro-regimes")
