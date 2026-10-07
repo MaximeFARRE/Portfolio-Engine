@@ -113,9 +113,18 @@
           <div class="config-grid-layout">
             <!-- Row 1: Strategy, Preset, Timeline & Mode -->
             <div class="config-primary-row">
+              <fieldset class="form-group construction-mode-group">
+                <legend class="form-label">Mode de construction</legend>
+                <div class="segmented-control" id="construction-mode-control">
+                  <button type="button" class="segment-btn" data-mode="manual">Manuel</button>
+                  <button type="button" class="segment-btn active" data-mode="preset">Preset</button>
+                  <button type="button" class="segment-btn" data-mode="optimization">Optimisation</button>
+                </div>
+              </fieldset>
+
               <!-- Preset Model -->
-              <div class="form-group flex-1">
-                <label class="form-label" for="preset-select">Modèle Prédéfini</label>
+              <div class="form-group flex-1" id="preset-control-group">
+                <label class="form-label" for="preset-select">Portefeuille prédéfini</label>
                 <select id="preset-select" class="form-select">
                   <option value="all_weather">Ray Dalio All-Weather</option>
                   <option value="classic_60_40">Classique 60/40 (SPY / TLT)</option>
@@ -126,8 +135,8 @@
               </div>
 
               <!-- Strategy Optimization -->
-              <div class="form-group flex-1 advanced-only">
-                <label class="form-label" for="strategy-select">Algorithme d'Optimisation</label>
+              <div class="form-group flex-1 hidden" id="strategy-control-group">
+                <label class="form-label" for="strategy-select">Objectif d'optimisation</label>
                 <select id="strategy-select" class="form-select">
                   <option value="equal_risk_contribution" selected>Equal Risk Contribution (Risk Parity)</option>
                   <option value="hierarchical_risk_parity">Hierarchical Risk Parity (HRP)</option>
@@ -180,7 +189,7 @@
             </div>
 
             <!-- Row 2: Asset Universe Selection with Full Names -->
-            <div id="advanced-config" class="config-assets-row advanced-only">
+            <div id="advanced-config" class="config-assets-row">
               <div class="assets-picker-bar">
                 <div class="picker-column">
                   <label class="form-label" for="catalog-asset-select">Actifs disponibles en base</label>
@@ -201,14 +210,36 @@
                 </div>
               </div>
 
-              <!-- Selected Assets Chips List with Full Names -->
-              <div class="selected-assets-wrapper">
-                <div class="selected-assets-header">
-                  <span class="form-label">Actifs sélectionnés dans le portefeuille (<span id="selected-assets-count">0</span>)</span>
-                  <span class="sub-hint">Cliquez sur la croix d'un actif pour le retirer</span>
+              <div class="portfolio-builder">
+                <div class="portfolio-builder-header">
+                  <div>
+                    <h3>Actifs et règles de poids</h3>
+                    <p>Le Cash USD est synthétique, sans volatilité, et reste toujours disponible.</p>
+                  </div>
+                  <div class="builder-actions">
+                    <button type="button" id="btn-equalize-weights" class="btn-ghost-sm">Équipondérer</button>
+                    <button type="button" id="btn-reset-bounds" class="btn-ghost-sm">Réinitialiser les bornes</button>
+                    <button type="button" id="btn-clear-assets" class="btn-ghost-sm danger">Vider les actifs</button>
+                  </div>
                 </div>
-                <div class="tags-container" id="tickers-container">
-                  <!-- Dynamically populated with full asset name + ticker tag -->
+                <div class="asset-table-scroll">
+                  <table class="asset-builder-table" aria-describedby="asset-validation-summary">
+                    <thead>
+                      <tr>
+                        <th>Actif</th>
+                        <th>Données</th>
+                        <th class="text-right">Poids</th>
+                        <th class="text-right">Minimum</th>
+                        <th class="text-right">Maximum</th>
+                        <th class="text-right">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody id="asset-table-body"></tbody>
+                  </table>
+                </div>
+                <div class="asset-table-footer">
+                  <div class="asset-totals" id="asset-totals"></div>
+                  <div id="asset-validation-summary" class="asset-validation-summary" role="status" aria-live="polite"></div>
                 </div>
               </div>
             </div>
