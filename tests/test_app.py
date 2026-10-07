@@ -376,6 +376,36 @@ def test_optimization_lab_endpoint(mock_aligned_prices: pd.DataFrame) -> None:
     assert spy_asset["annual_volatility"] > 0
 
 
+def test_optimization_lab_frontier_respects_bounds_and_cash(
+    mock_aligned_prices: pd.DataFrame,
+) -> None:
+    response = TestClient(app).post(
+        "/api/optimization-lab",
+        json={
+            "assets": [
+                {"ticker": "SPY", "min_weight": 0.2, "max_weight": 0.5},
+                {"ticker": "TLT", "max_weight": 0.6},
+                {"ticker": "GLD", "max_weight": 0.6},
+                {"ticker": "CASH", "max_weight": 0.3},
+            ],
+            "risk_free_rate": 0.02,
+            "num_frontier_points": 12,
+        },
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert len(data["frontier_curve"]) == 12
+    for point in data["frontier_curve"]:
+        assert 0.2 - 1e-8 <= point["weights"]["SPY"] <= 0.5 + 1e-8
+        assert point["weights"]["CASH"] <= 0.3 + 1e-8
+        assert sum(point["weights"].values()) == pytest.approx(1.0)
+    cash_asset = next(
+        asset for asset in data["individual_assets"] if asset["ticker"] == "CASH"
+    )
+    assert cash_asset["annual_volatility"] == 0.0
+
+
 def test_validation_simulation_endpoint(
     mock_aligned_prices: pd.DataFrame,
 ) -> None:
