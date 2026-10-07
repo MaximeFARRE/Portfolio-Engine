@@ -116,6 +116,12 @@ def test_assets_endpoint() -> None:
     spy = next(a for a in assets if a["ticker"] == "SPY")
     assert spy["name"] == "SPDR S&P 500 ETF Trust"
     assert "Actions" in spy["asset_class"]
+    cash = next(a for a in assets if a["ticker"] == "CASH")
+    assert cash == {
+        "ticker": "CASH",
+        "name": "Liquidités USD",
+        "asset_class": "Liquidités",
+    }
 
 
 def test_optimize_service_and_endpoint(mock_aligned_prices: pd.DataFrame) -> None:
