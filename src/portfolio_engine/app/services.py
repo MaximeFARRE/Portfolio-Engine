@@ -53,6 +53,7 @@ from portfolio_engine.app.schemas import (
     AddHubAssetRequest,
     AnalysisAssumptions,
     AssetInfo,
+    AssetUniverseRequest,
     AssetWeight,
     BacktestRequest,
     BacktestResponse,
@@ -103,6 +104,22 @@ from portfolio_engine.validation.simulation import (
 )
 
 PERIODS_PER_YEAR = 252.0
+
+
+def _validate_asset_contract_support(
+    request: AssetUniverseRequest,
+    *,
+    fixed_weights: bool = False,
+) -> None:
+    """Reject contract features that require the phase-2 calculation engine."""
+    assets = request.assets or []
+    if any(asset.ticker == "CASH" for asset in assets):
+        raise ValueError("CASH requires cash-aware portfolio accounting")
+    has_bounds = any(
+        asset.min_weight > 0.0 or asset.max_weight < 1.0 for asset in assets
+    )
+    if has_bounds and not fixed_weights:
+        raise ValueError("asset weight bounds require constrained optimization")
 
 
 @dataclass(frozen=True, slots=True)
@@ -455,6 +472,7 @@ def compute_kpis(nav: pd.Series[float]) -> KeyPerformanceIndicators:
 
 def optimize_portfolio(request: OptimizationRequest) -> OptimizationResponse:
     """Execute mathematical portfolio optimization according to specified parameters."""
+    _validate_asset_contract_support(request)
     prices = load_aligned_prices(request.tickers, request.start_date, request.end_date)
     returns = pd.DataFrame(
         {symbol: simple_returns(prices[symbol]) for symbol in prices.columns},
@@ -561,6 +579,7 @@ def compute_optimization_lab(
     request: OptimizationLabRequest,
 ) -> OptimizationLabResponse:
     """Compute Markowitz Efficient Frontier curve and benchmark strategic portfolios."""
+    _validate_asset_contract_support(request)
     unique_tickers = list(dict.fromkeys(request.tickers))
     if len(unique_tickers) < 2:
         raise ValueError("Optimization lab requires at least 2 distinct tickers")
@@ -730,6 +749,10 @@ def compute_validation_simulation(
     request: ValidationSimulationRequest,
 ) -> ValidationSimulationResponse:
     """Run forward Monte Carlo trajectories and cost sensitivity analysis."""
+    _validate_asset_contract_support(
+        request,
+        fixed_weights=request.weights is not None,
+    )
     unique_tickers = list(dict.fromkeys(request.tickers))
     if len(unique_tickers) < 2:
         raise ValueError("Validation simulation requires at least 2 distinct tickers")
@@ -938,6 +961,10 @@ def run_studio_analysis(request: BacktestRequest) -> BacktestResponse:
     This service estimates optimizer inputs and evaluates the resulting allocation
     over the same requested window. It is not an out-of-sample backtest.
     """
+    _validate_asset_contract_support(
+        request,
+        fixed_weights=request.custom_weights is not None,
+    )
     all_tickers = list(request.tickers)
     if request.benchmark and request.benchmark not in all_tickers:
         all_tickers.append(request.benchmark)
