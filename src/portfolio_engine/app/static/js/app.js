@@ -113,8 +113,7 @@ class PortfolioStudioApp {
     this.loadCatalogFromApi();
     this.populateCatalogSelect();
     this.bindEvents();
-    this.renderTickerTags();
-    this.validateAssetRows();
+    this.setConstructionMode('preset');
     this.loadHubAssets();
   }
 
@@ -594,6 +593,7 @@ class PortfolioStudioApp {
     // Strategy select
     this.strategySelect.addEventListener('change', (e) => {
       this.state.strategy = e.target.value;
+      this.validateAssetRows();
     });
 
     // Benchmark select
@@ -728,6 +728,9 @@ class PortfolioStudioApp {
     });
     this.presetControlGroup.classList.toggle('hidden', mode !== 'preset');
     this.strategyControlGroup.classList.toggle('hidden', mode !== 'optimization');
+    this.btnRunAnalysis.querySelector('span').textContent = mode === 'optimization'
+      ? 'Optimiser et analyser'
+      : 'Analyser le portefeuille';
     if (mode === 'manual' && this.state.assetRows.some((asset) => asset.targetWeight === null)) {
       const weight = 1 / this.state.assetRows.length;
       this.state.assetRows.forEach((asset) => { asset.targetWeight = weight; });
@@ -795,8 +798,21 @@ class PortfolioStudioApp {
     return errors;
   }
 
+  assetPayload(includeTargets = false) {
+    return this.state.assetRows.map((asset) => {
+      const row = {
+        ticker: asset.ticker,
+        min_weight: asset.minWeight,
+        max_weight: asset.maxWeight,
+      };
+      if (includeTargets) row.target_weight = asset.targetWeight;
+      return row;
+    });
+  }
+
   setAssetRows(tickers, targetWeights = null) {
-    this.state.assetRows = tickers.map((ticker) => ({
+    const riskyTickers = tickers.filter((ticker) => ticker !== 'CASH');
+    this.state.assetRows = riskyTickers.map((ticker) => ({
       ticker,
       targetWeight: targetWeights ? targetWeights[ticker] : null,
       minWeight: 0,
@@ -804,7 +820,7 @@ class PortfolioStudioApp {
     }));
     this.state.assetRows.push({
       ticker: 'CASH',
-      targetWeight: targetWeights ? 0 : null,
+      targetWeight: targetWeights ? (targetWeights.CASH || 0) : null,
       minWeight: 0,
       maxWeight: 1,
     });
@@ -847,6 +863,12 @@ class PortfolioStudioApp {
 
   async runAnalysis() {
     if (this.state.isLoading) return;
+    const validationErrors = this.validateAssetRows();
+    if (validationErrors.length > 0) {
+      this.analysisError.textContent = `Configuration invalide : ${validationErrors[0]}`;
+      this.analysisError.classList.remove('hidden');
+      return;
+    }
     this.state.isLoading = true;
     this.btnRunAnalysis.disabled = true;
     this.btnRunAnalysis.setAttribute('aria-busy', 'true');
@@ -871,7 +893,7 @@ class PortfolioStudioApp {
     this.state.capital = readNumber(this.capitalInput, 10000.0);
 
     const payload = {
-      tickers: this.state.tickers,
+      assets: this.assetPayload(this.state.constructionMode !== 'optimization'),
       strategy: this.state.strategy,
       evaluation_mode: this.state.evaluationMode,
       benchmark: this.state.benchmark,
@@ -883,9 +905,6 @@ class PortfolioStudioApp {
       slippage_bps: this.state.slippageBps,
       risk_free_rate: this.state.riskFreeRate,
     };
-    if (this.state.customWeights) {
-      payload.custom_weights = this.state.customWeights;
-    }
     if (this.state.evaluationMode === 'out_of_sample') {
       payload.train_end_date = this.state.trainEndDate;
     }
@@ -919,7 +938,9 @@ class PortfolioStudioApp {
       this.state.isLoading = false;
       this.btnRunAnalysis.disabled = false;
       this.btnRunAnalysis.removeAttribute('aria-busy');
-      this.btnRunAnalysis.querySelector('span').textContent = "Lancer l'analyse";
+      this.btnRunAnalysis.querySelector('span').textContent = this.state.constructionMode === 'optimization'
+        ? 'Optimiser et analyser'
+        : 'Analyser le portefeuille';
       this.loadingOverlay.classList.add('hidden');
     }
   }
@@ -930,7 +951,7 @@ class PortfolioStudioApp {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          tickers: this.state.tickers,
+          assets: this.assetPayload(false),
           start_date: this.state.startDate,
           end_date: this.state.endDate,
           risk_free_rate: this.state.riskFreeRate,
@@ -1913,20 +1934,12 @@ class PortfolioStudioApp {
 
       const applyBtn = tr.querySelector('.btn-apply-strategy');
       applyBtn.addEventListener('click', () => {
-        this.state.customWeights = { ...p.weights };
+        this.setAssetRows(Object.keys(p.weights), p.weights);
+        this.setConstructionMode('manual');
         this.presetSelect.value = 'custom';
         this.strategySelect.value = p.strategy;
         this.portfolioTitle.textContent = p.strategy_label;
         
-        // Switch to overview tab
-        this.subnavTabs.forEach((t) => t.classList.remove('active'));
-        const ovTab = document.querySelector('.subnav-tab[data-subtab="overview"]');
-        if (ovTab) ovTab.classList.add('active');
-
-        this.subtabPanes.forEach((pane) => pane.classList.remove('active'));
-        const ovPane = document.getElementById('subtab-overview');
-        if (ovPane) ovPane.classList.add('active');
-
         this.runAnalysis();
       });
 
@@ -1937,7 +1950,7 @@ class PortfolioStudioApp {
   async fetchValidationSimulation() {
     try {
       const simPayload = {
-        tickers: this.state.tickers,
+        assets: this.assetPayload(false),
         strategy: this.state.strategy,
         start_date: this.state.startDate,
         end_date: this.state.endDate,
@@ -1945,9 +1958,7 @@ class PortfolioStudioApp {
         horizon_years: this.state.simulationHorizon || 3,
         num_simulations: 500,
       };
-      if (this.state.customWeights) {
-        simPayload.weights = this.state.customWeights;
-      }
+      if (this.state.currentResult?.weights) simPayload.weights = this.state.currentResult.weights;
       const res = await fetch('/api/validation-simulation', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -3068,9 +3079,8 @@ class PortfolioStudioApp {
 
     // Set universe tickers if inputs available
     if (this.currentTournamentExperiment && Array.isArray(this.currentTournamentExperiment.universe)) {
-      this.state.tickers = [...this.currentTournamentExperiment.universe];
-      this.state.customWeights = null;
-      this.renderTickerTags();
+      this.setAssetRows(this.currentTournamentExperiment.universe);
+      this.setConstructionMode('optimization');
     }
 
     // Set dates from experiment
