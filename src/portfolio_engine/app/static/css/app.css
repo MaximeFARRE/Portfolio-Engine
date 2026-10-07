@@ -739,6 +739,8 @@ html, body {
   text-align: right;
 }
 
+.asset-validation-summary.valid { color: #166534; }
+
 .btn-compact {
   height: 36px;
   padding: 0 14px;
@@ -918,6 +920,64 @@ select:focus-visible {
   position: relative;
 }
 
+.dashboard-content[data-analysis-state="empty"] > :not(.analysis-empty),
+.dashboard-content[data-analysis-state="loading"] > :not(#loading-overlay),
+.dashboard-content[data-analysis-state="error"] > :not(#analysis-error) {
+  display: none !important;
+}
+
+.dashboard-content[data-analysis-state="content"] > .analysis-empty {
+  display: none;
+}
+
+.dashboard-content[data-analysis-state="loading"] {
+  min-height: 360px;
+}
+
+.analysis-empty {
+  min-height: 360px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 48px 24px;
+  border: 1px dashed var(--border-light);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  text-align: center;
+}
+
+.empty-state-icon {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  margin-bottom: 14px;
+  border-radius: 12px;
+  color: var(--accent-primary);
+  background: var(--accent-primary-subtle);
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.analysis-empty h2 {
+  margin: 0 0 8px;
+  color: var(--text-primary);
+  font: 700 19px var(--font-heading);
+}
+
+.analysis-empty p {
+  max-width: 560px;
+  margin: 0 0 6px;
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+
+.analysis-empty span {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
 /* Studio Subnav Tabs */
 .studio-subnav {
   display: flex;
@@ -972,6 +1032,15 @@ select:focus-visible {
 }
 .subtab-pane.active {
   display: flex;
+}
+
+.dashboard-content[data-analysis-state="content"] .subtab-pane {
+  display: flex;
+}
+
+.dashboard-content[data-analysis-state="content"] .subtab-pane + .subtab-pane {
+  padding-top: 20px;
+  border-top: 1px solid var(--border-subtle);
 }
 
 /* Overview 4 Header Summary Cards */
@@ -2449,6 +2518,12 @@ select:focus-visible {
   .decision-kpi-grid {
     grid-template-columns: repeat(3, 1fr);
   }
+  .portfolio-builder-header,
+  .asset-table-footer {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .asset-validation-summary { text-align: left; }
   .factors-layout, .tailrisk-grid {
     grid-template-columns: repeat(2, 1fr);
   }

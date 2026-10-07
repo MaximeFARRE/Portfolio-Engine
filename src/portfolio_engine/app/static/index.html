@@ -299,7 +299,14 @@
         </section>
 
         <!-- DASHBOARD DISPLAY AREA -->
-        <section class="dashboard-content" aria-label="Résultats d'analyse">
+        <section class="dashboard-content" data-analysis-state="empty" aria-label="Résultats d'analyse">
+
+          <div id="analysis-empty" class="analysis-empty">
+            <div class="empty-state-icon" aria-hidden="true">↗</div>
+            <h2>Construisez votre portefeuille</h2>
+            <p>Ajoutez au moins deux actifs, définissez les poids ou les contraintes, puis lancez l’analyse.</p>
+            <span>Les résultats de rendement, risque, coûts et robustesse apparaîtront ici.</span>
+          </div>
 
           <!-- Header Summary -->
           <header class="studio-header">
@@ -342,7 +349,7 @@
           <div id="analysis-error" class="analysis-error hidden" role="alert"></div>
 
           <!-- ANALYTICAL SUBNAV TABS (Dashboard V1) -->
-          <nav class="studio-subnav" aria-label="Sections d'analyse quantitative">
+          <nav class="studio-subnav hidden" aria-label="Sections d'analyse quantitative">
             <button type="button" class="subnav-tab active" data-subtab="overview">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9"></rect><rect x="14" y="3" width="7" height="5"></rect><rect x="14" y="12" width="7" height="9"></rect><rect x="3" y="16" width="7" height="5"></rect></svg>
               <span>Synthèse</span>

@@ -156,6 +156,7 @@ class PortfolioStudioApp {
     this.configUniverseSummary = document.getElementById('config-universe-summary');
     this.loadingOverlay = document.getElementById('loading-overlay');
     this.analysisError = document.getElementById('analysis-error');
+    this.dashboardContent = document.querySelector('.dashboard-content');
 
     // Subnav tabs
     this.subnavTabs = document.querySelectorAll('.subnav-tab');
@@ -867,6 +868,7 @@ class PortfolioStudioApp {
     if (validationErrors.length > 0) {
       this.analysisError.textContent = `Configuration invalide : ${validationErrors[0]}`;
       this.analysisError.classList.remove('hidden');
+      this.dashboardContent.dataset.analysisState = 'error';
       return;
     }
     this.state.isLoading = true;
@@ -875,6 +877,7 @@ class PortfolioStudioApp {
     this.btnRunAnalysis.querySelector('span').textContent = 'Analyse en cours…';
     this.loadingOverlay.classList.remove('hidden');
     this.analysisError.classList.add('hidden');
+    this.dashboardContent.dataset.analysisState = 'loading';
 
     this.state.startDate = this.startDateInput.value;
     this.state.endDate = this.endDateInput.value;
@@ -924,6 +927,7 @@ class PortfolioStudioApp {
       const data = await response.json();
       this.state.currentResult = data;
       this.renderResults(data);
+      this.dashboardContent.dataset.analysisState = 'content';
       this.topConfigPanel.classList.remove('advanced-open');
       this.btnToggleAdvanced.setAttribute('aria-expanded', 'false');
       this.btnToggleAdvanced.textContent = 'Options avancées';
@@ -934,6 +938,7 @@ class PortfolioStudioApp {
       console.error(err);
       this.analysisError.textContent = `Analyse impossible : ${err.message}`;
       this.analysisError.classList.remove('hidden');
+      this.dashboardContent.dataset.analysisState = 'error';
     } finally {
       this.state.isLoading = false;
       this.btnRunAnalysis.disabled = false;
