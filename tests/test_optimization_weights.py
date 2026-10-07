@@ -8,6 +8,7 @@ import pytest
 from portfolio_engine.optimization import (
     equal_risk_contribution,
     equal_weight,
+    feasible_return_range,
     hierarchical_risk_parity,
     maximum_diversification,
     maximum_sharpe,
@@ -90,6 +91,19 @@ def test_mean_variance_respects_per_asset_bounds() -> None:
     )
 
     assert weights.tolist() == pytest.approx([0.60, 0.40], abs=1e-8)
+
+
+def test_feasible_return_range_respects_bounds() -> None:
+    expected_returns = pd.Series([0.10, 0.04, 0.02], index=["A", "B", "C"])
+
+    minimum, maximum = feasible_return_range(
+        expected_returns,
+        lower_bounds=pd.Series([0.20, 0.00, 0.10], index=expected_returns.index),
+        upper_bounds=pd.Series([0.50, 0.70, 0.80], index=expected_returns.index),
+    )
+
+    assert minimum == pytest.approx(0.036)
+    assert maximum == pytest.approx(0.068)
 
 
 def test_mean_variance_supports_fully_fixed_feasible_bounds() -> None:
