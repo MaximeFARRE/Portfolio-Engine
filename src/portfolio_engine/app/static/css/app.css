@@ -412,9 +412,41 @@ html, body {
 /* Primary Row: Model, Strategy, Mode, Dates */
 .config-primary-row {
   display: grid;
-  grid-template-columns: 1.1fr 1.3fr 1.1fr 1.5fr;
+  grid-template-columns: 1.2fr 1.1fr 1.1fr 1fr 1.5fr;
   gap: 12px;
   align-items: flex-end;
+}
+
+.construction-mode-group {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.segmented-control {
+  display: flex;
+  height: 36px;
+  padding: 3px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+}
+
+.segment-btn {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: 600 11px var(--font-sans);
+  cursor: pointer;
+}
+
+.segment-btn.active {
+  color: var(--accent-primary);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
 }
 
 .form-group {
@@ -532,6 +564,77 @@ html, body {
 .picker-input-group {
   display: flex;
   gap: 6px;
+}
+
+.portfolio-builder {
+  overflow: hidden;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+}
+
+.portfolio-builder-header,
+.asset-table-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 14px;
+  background: var(--bg-subtle);
+}
+
+.portfolio-builder-header h3 {
+  margin: 0 0 3px;
+  font: 700 13px var(--font-heading);
+  color: var(--text-primary);
+}
+
+.portfolio-builder-header p {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.builder-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.btn-ghost-sm.danger:hover {
+  color: var(--accent-rose);
+  border-color: var(--accent-rose);
+  background: var(--accent-rose-bg);
+}
+
+.asset-table-scroll {
+  overflow-x: auto;
+}
+
+.asset-builder-table {
+  width: 100%;
+  min-width: 760px;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.asset-builder-table th {
+  padding: 8px 14px;
+  color: var(--text-muted);
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .35px;
+  text-transform: uppercase;
+  text-align: left;
+}
+
+.asset-builder-table td {
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--border-subtle);
+  vertical-align: middle;
 }
 
 .btn-compact {
