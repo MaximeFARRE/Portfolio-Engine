@@ -516,8 +516,13 @@ def studio_rebalance_signals(
 ) -> dict[pd.Timestamp, Allocation]:
     """Create explicit close signals for next-observation target execution."""
     instruments = {ticker: Instrument(ticker) for ticker in prices.columns}
+    risky_weights = {
+        instruments[ticker]: float(weights[ticker]) for ticker in prices.columns
+    }
+    cash_weight = float(weights.get(CASH_TICKER, 1.0 - sum(risky_weights.values())))
     allocation = Allocation(
-        {instruments[ticker]: float(weights[ticker]) for ticker in prices.columns}
+        risky_weights,
+        cash_weight=cash_weight,
     )
     index = pd.DatetimeIndex(prices.index)
     signal_dates = {pd.Timestamp(index[0])}
