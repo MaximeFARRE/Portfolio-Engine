@@ -104,6 +104,60 @@ from portfolio_engine.validation.simulation import (
 )
 
 PERIODS_PER_YEAR = 252.0
+CASH_TICKER = "CASH"
+
+
+def _risky_tickers(request: AssetUniverseRequest) -> list[str]:
+    """Return the market-priced subset of a configured universe."""
+    return [ticker for ticker in request.tickers if ticker != CASH_TICKER]
+
+
+def _asset_bounds(
+    request: AssetUniverseRequest, assets: pd.Index
+) -> tuple[pd.Series[float], pd.Series[float]]:
+    """Return labeled lower and upper bounds in calculation order."""
+    configurations = {asset.ticker: asset for asset in request.assets or []}
+    lower = pd.Series(
+        {ticker: configurations[ticker].min_weight for ticker in assets}, dtype=float
+    )
+    upper = pd.Series(
+        {ticker: configurations[ticker].max_weight for ticker in assets}, dtype=float
+    )
+    return lower, upper
+
+
+def _cash_aware_estimates(
+    request: AssetUniverseRequest,
+    risky_returns: pd.DataFrame,
+    risk_free_rate: float,
+) -> tuple[pd.DataFrame, pd.Series[float], pd.DataFrame]:
+    """Build ordered estimates, using synthetic risk-free Cash returns."""
+    expected_returns = pd.Series(
+        {
+            asset: annualized_arithmetic_return(
+                risky_returns[asset], periods_per_year=PERIODS_PER_YEAR
+            )
+            for asset in risky_returns.columns
+        },
+        dtype=float,
+    )
+    covariance = sample_covariance(
+        risky_returns, periods_per_year=PERIODS_PER_YEAR
+    )
+    if CASH_TICKER not in request.tickers:
+        return risky_returns, expected_returns, covariance
+
+    periodic_cash_return = (1.0 + risk_free_rate) ** (1.0 / PERIODS_PER_YEAR) - 1.0
+    returns = risky_returns.assign(**{CASH_TICKER: periodic_cash_return})[
+        request.tickers
+    ]
+    expected_returns.loc[CASH_TICKER] = risk_free_rate
+    expected_returns = expected_returns[request.tickers]
+    cash_covariance = pd.DataFrame(
+        0.0, index=request.tickers, columns=request.tickers, dtype=float
+    )
+    cash_covariance.loc[risky_returns.columns, risky_returns.columns] = covariance
+    return returns, expected_returns, cash_covariance
 
 
 def _validate_asset_contract_support(
