@@ -139,9 +139,7 @@ def feasible_return_range(
     means = expected_returns.to_numpy(dtype=float)
     if not np.isfinite(means).all():
         raise ValueError("expected_returns must be finite")
-    lower, upper = _validate_bounds(
-        expected_returns.index, lower_bounds, upper_bounds
-    )
+    lower, upper = _validate_bounds(expected_returns.index, lower_bounds, upper_bounds)
     return (
         _bounded_extreme_return(means, lower, upper, maximize=False),
         _bounded_extreme_return(means, lower, upper, maximize=True),

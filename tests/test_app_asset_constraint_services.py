@@ -40,7 +40,7 @@ def test_optimize_applies_asset_bounds(market_prices: None) -> None:
             "assets": [
                 {"ticker": "SPY", "min_weight": 0.7},
                 {"ticker": "TLT", "max_weight": 0.3},
-            ]
+            ],
         },
     )
 
@@ -96,7 +96,7 @@ def test_analysis_accounts_for_explicit_cash_target(market_prices: None) -> None
                 {"ticker": "SPY", "target_weight": 0.3},
                 {"ticker": "TLT", "target_weight": 0.3},
                 {"ticker": "CASH", "target_weight": 0.4},
-            ]
+            ],
         },
     )
 

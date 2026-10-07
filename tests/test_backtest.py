@@ -90,8 +90,7 @@ def test_execution_summary_matches_manual_turnover_and_costs() -> None:
     )
 
     traded_notional = abs(
-        result.fills[0].fill.order.quantity
-        * result.fills[0].fill.execution_price
+        result.fills[0].fill.order.quantity * result.fills[0].fill.execution_price
     )
     expected = (traded_notional / 2.0) / (float(result.nav.mean()) * 0.1)
     assert annualized_turnover(result) == pytest.approx(expected)

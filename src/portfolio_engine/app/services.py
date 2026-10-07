@@ -142,9 +142,7 @@ def _cash_aware_estimates(
         },
         dtype=float,
     )
-    covariance = sample_covariance(
-        risky_returns, periods_per_year=PERIODS_PER_YEAR
-    )
+    covariance = sample_covariance(risky_returns, periods_per_year=PERIODS_PER_YEAR)
     if CASH_TICKER not in request.tickers:
         return risky_returns, expected_returns, covariance
 
@@ -643,9 +641,7 @@ def optimize_portfolio(request: OptimizationRequest) -> OptimizationResponse:
     returns, expected_returns, covariance = _cash_aware_estimates(
         request, risky_returns, request.risk_free_rate
     )
-    weights_series = _solve_optimization(
-        request, returns, expected_returns, covariance
-    )
+    weights_series = _solve_optimization(request, returns, expected_returns, covariance)
 
     weights_dict = {
         ticker: float(weights_series[ticker]) for ticker in weights_series.index
@@ -1464,9 +1460,7 @@ def run_studio_analysis(request: BacktestRequest) -> BacktestResponse:
         trading_summary=TradingSummary(
             fill_count=len(portfolio_result.fills),
             total_transaction_cost=total_transaction_cost(portfolio_result),
-            annualized_turnover=annualized_turnover(
-                portfolio_result, PERIODS_PER_YEAR
-            ),
+            annualized_turnover=annualized_turnover(portfolio_result, PERIODS_PER_YEAR),
         ),
         strategy=request.strategy,
         strategy_label=strategy_label,
@@ -1904,18 +1898,14 @@ ASSET_METADATA_REGISTRY: dict[str, dict[str, Any]] = {
     "SPY": _hub_metadata(
         "US78462F1030", "États-Unis", "Actions US Large Cap", "NYSE Arca"
     ),
-    "QQQ": _hub_metadata(
-        "US46090E1038", "États-Unis", "Actions US Tech", "NASDAQ"
-    ),
+    "QQQ": _hub_metadata("US46090E1038", "États-Unis", "Actions US Tech", "NASDAQ"),
     "IWM": _hub_metadata(
         "US4642876555", "États-Unis", "Actions US Small Cap", "NYSE Arca"
     ),
     "VTI": _hub_metadata(
         "US9229087690", "États-Unis", "Actions US Large/Mid/Small", "NYSE Arca"
     ),
-    "VGK": _hub_metadata(
-        "US9220428745", "Europe", "Actions Europe", "NYSE Arca"
-    ),
+    "VGK": _hub_metadata("US9220428745", "Europe", "Actions Europe", "NYSE Arca"),
     "EEM": _hub_metadata(
         "US4642872349", "Marchés Émergents", "Actions Émergentes", "NYSE Arca"
     ),
@@ -1970,9 +1960,7 @@ ASSET_METADATA_REGISTRY: dict[str, dict[str, Any]] = {
     "META": _hub_metadata(
         "US30303M1027", "États-Unis", "Tech / Réseaux Sociaux", "NASDAQ"
     ),
-    "BRK-B": _hub_metadata(
-        "US0846707026", "États-Unis", "Finance / Assurance", "NYSE"
-    ),
+    "BRK-B": _hub_metadata("US0846707026", "États-Unis", "Finance / Assurance", "NYSE"),
     "BTC-USD": _hub_metadata(None, "Global", "Crypto-actifs", "CCXT / Crypto"),
     "ETH-USD": _hub_metadata(None, "Global", "Crypto-actifs", "CCXT / Crypto"),
 }
@@ -2005,7 +1993,6 @@ def list_hub_assets_service(data_store: Any | None = None) -> list[HubAssetItem]
             )
         if records_to_insert:
             store.insert_instruments(records_to_insert)
-
 
     # 2. Query all instruments and their bar statistics
     query = """
@@ -2198,9 +2185,7 @@ def refresh_hub_asset_service(
     from portfolio_engine.data.store import get_default_datastore
 
     store = data_store or get_default_datastore()
-    target_sym = (
-        request.symbol.strip().upper() if request and request.symbol else None
-    )
+    target_sym = request.symbol.strip().upper() if request and request.symbol else None
 
     if target_sym:
         symbols = [target_sym]
