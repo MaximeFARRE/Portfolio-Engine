@@ -180,11 +180,7 @@ def apply_financing(
         for position in portfolio.positions
         if position.quantity < 0.0
     )
-    cash_income_rate = (
-        config.periodic_rate(config.annual_cash_rate)
-        if elapsed_days is None
-        else config.elapsed_days_rate(config.annual_cash_rate, elapsed_days)
-    )
+    cash_income_rate = config.periodic_rate(config.annual_cash_rate)
     cash_borrow_rate = (
         config.periodic_rate(config.annual_cash_borrow_rate)
         if elapsed_days is None
