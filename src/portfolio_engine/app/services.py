@@ -1094,11 +1094,8 @@ def run_studio_analysis(request: BacktestRequest) -> BacktestResponse:
     This service estimates optimizer inputs and evaluates the resulting allocation
     over the same requested window. It is not an out-of-sample backtest.
     """
-    _validate_asset_contract_support(
-        request,
-        fixed_weights=request.custom_weights is not None,
-    )
-    all_tickers = list(request.tickers)
+    risky_tickers = _risky_tickers(request)
+    all_tickers = list(risky_tickers)
     if request.benchmark and request.benchmark not in all_tickers:
         all_tickers.append(request.benchmark)
 
@@ -1131,8 +1128,8 @@ def run_studio_analysis(request: BacktestRequest) -> BacktestResponse:
             "%Y-%m-%d"
         )
 
-    asset_market_prices = evaluation_market_prices[request.tickers]
-    asset_total_return_prices = evaluation_total_return_prices[request.tickers]
+    asset_market_prices = evaluation_market_prices[risky_tickers]
+    asset_total_return_prices = evaluation_total_return_prices[risky_tickers]
 
     if request.custom_weights:
         weights_dict = request.custom_weights
@@ -1145,7 +1142,7 @@ def run_studio_analysis(request: BacktestRequest) -> BacktestResponse:
             else "equal_risk_contribution"
         )
         opt_req = OptimizationRequest(
-            tickers=request.tickers,
+            assets=request.assets,
             strategy=cast(Any, chosen_strat),
             start_date=request.start_date,
             end_date=optimization_end_date,
@@ -1165,6 +1162,7 @@ def run_studio_analysis(request: BacktestRequest) -> BacktestResponse:
         execution_config=ExecutionConfig(
             transaction_cost_rate=request.transaction_cost_bps / 10_000.0,
             slippage_rate=request.slippage_bps / 10_000.0,
+            annual_cash_rate=request.risk_free_rate,
         ),
         total_return_prices=asset_total_return_prices,
     )
@@ -1306,22 +1304,28 @@ def run_studio_analysis(request: BacktestRequest) -> BacktestResponse:
             )
         )
 
-    returns = pd.DataFrame(
+    risky_returns = pd.DataFrame(
         {
             symbol: simple_returns(asset_total_return_prices[symbol])
             for symbol in asset_total_return_prices.columns
         },
         index=asset_total_return_prices.index,
     ).dropna()
-    covariance = sample_covariance(returns, periods_per_year=PERIODS_PER_YEAR)
-    risk_contrib_series = component_risk_contribution(weights_series, covariance)
-    total_risk_contrib = float(risk_contrib_series.sum())
-    risk_shares = (
-        (risk_contrib_series / total_risk_contrib)
-        if total_risk_contrib > 0
-        else pd.Series(1.0 / len(weights_series), index=weights_series.index)
+    _, _, covariance = _cash_aware_estimates(
+        request, risky_returns, request.risk_free_rate
     )
-    marginal_risks = marginal_risk_contribution(weights_series, covariance)
+    portfolio_variance = float(
+        weights_series.to_numpy(dtype=float)
+        @ covariance.to_numpy(dtype=float)
+        @ weights_series.to_numpy(dtype=float)
+    )
+    if portfolio_variance > 0.0:
+        risk_contrib_series = component_risk_contribution(weights_series, covariance)
+        risk_shares = risk_contrib_series / float(risk_contrib_series.sum())
+        marginal_risks = marginal_risk_contribution(weights_series, covariance)
+    else:
+        risk_shares = pd.Series(0.0, index=weights_series.index)
+        marginal_risks = pd.Series(0.0, index=weights_series.index)
 
     assets_breakdown = [
         AssetWeight(
