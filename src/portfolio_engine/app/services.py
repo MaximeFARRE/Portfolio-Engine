@@ -546,7 +546,9 @@ def _portfolio_weights_at_last_mark(
     } | {"CASH": float(final_quantities["CASH"] / final_nav)}
 
 
-def compute_kpis(nav: pd.Series[float]) -> KeyPerformanceIndicators:
+def compute_kpis(
+    nav: pd.Series[float], risk_free_rate: float = 0.0
+) -> KeyPerformanceIndicators:
     """Calculate tearsheet performance and tail risk metrics from a NAV series."""
     returns = simple_returns(nav).dropna()
     t_obs = len(returns)
@@ -559,10 +561,27 @@ def compute_kpis(nav: pd.Series[float]) -> KeyPerformanceIndicators:
         else 0.0
     )
     vol_val = annualized_volatility(returns, PERIODS_PER_YEAR) if t_obs > 1 else 0.0
-    sharpe_val = sharpe_ratio(returns, PERIODS_PER_YEAR) if t_obs > 1 else 0.0
-    sortino_val = sortino_ratio(returns, PERIODS_PER_YEAR) if t_obs > 1 else 0.0
-    calmar_val = calmar_ratio(returns, PERIODS_PER_YEAR) if t_obs > 1 else 0.0
     mdd_val = maximum_drawdown(returns) if t_obs > 1 else 0.0
+    try:
+        sharpe_val = (
+            sharpe_ratio(returns, PERIODS_PER_YEAR, risk_free_rate)
+            if t_obs > 1
+            else 0.0
+        )
+    except ValueError:
+        sharpe_val = 0.0
+    try:
+        sortino_val = (
+            sortino_ratio(returns, PERIODS_PER_YEAR, risk_free_rate)
+            if t_obs > 1
+            else 0.0
+        )
+    except ValueError:
+        sortino_val = 0.0
+    try:
+        calmar_val = calmar_ratio(returns, PERIODS_PER_YEAR) if t_obs > 1 else 0.0
+    except ValueError:
+        calmar_val = 0.0
 
     ret_arr = returns.to_numpy(dtype=float)
     win_rate = float(np.mean(ret_arr > 0.0)) if t_obs > 0 else 0.0
@@ -1141,7 +1160,7 @@ def run_studio_analysis(request: BacktestRequest) -> BacktestResponse:
     )
     portfolio_nav = portfolio_result.nav
 
-    port_kpis = compute_kpis(portfolio_nav)
+    port_kpis = compute_kpis(portfolio_nav, request.risk_free_rate)
     port_dd = drawdown_series(simple_returns(portfolio_nav).dropna())
 
     # Rolling 60-day stats
@@ -1174,7 +1193,7 @@ def run_studio_analysis(request: BacktestRequest) -> BacktestResponse:
             initial_cash=request.initial_capital,
             total_return_prices=benchmark_total_return_prices,
         ).nav
-        bench_kpis = compute_kpis(bench_nav)
+        bench_kpis = compute_kpis(bench_nav, request.risk_free_rate)
         bench_dd = drawdown_series(simple_returns(bench_nav).dropna())
 
         # Full Benchmark Comparison
