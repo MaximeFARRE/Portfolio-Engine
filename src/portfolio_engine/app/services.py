@@ -270,6 +270,7 @@ class StudioAnalysisRun:
 STUDIO_ANALYSIS_RUNS: dict[str, StudioAnalysisRun] = {}
 
 ASSET_DATABASE: list[AssetInfo] = [
+    AssetInfo(ticker="CASH", name="Liquidités USD", asset_class="Liquidités"),
     AssetInfo(
         ticker="SPY", name="SPDR S&P 500 ETF Trust", asset_class="Actions US Large Cap"
     ),
