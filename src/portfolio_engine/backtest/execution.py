@@ -17,6 +17,7 @@ class ExecutionConfig:
 
     transaction_cost_rate: float = 0.0
     slippage_rate: float = 0.0
+    annual_cash_rate: float = 0.0
     annual_cash_borrow_rate: float = 0.0
     annual_short_borrow_rate: float = 0.0
     periods_per_year: float = 252.0
@@ -26,6 +27,7 @@ class ExecutionConfig:
         rates = (
             self.transaction_cost_rate,
             self.slippage_rate,
+            self.annual_cash_rate,
             self.annual_cash_borrow_rate,
             self.annual_short_borrow_rate,
         )
@@ -166,18 +168,24 @@ def apply_financing(
     *,
     elapsed_days: float | None = None,
 ) -> Portfolio:
-    """Deduct one period of cash-borrow and short-borrow financing costs.
+    """Accrue cash interest and deduct borrowing costs for one period.
 
     The supplied prices must be prices available at the start of the financed
-    period. Positive cash receives no interest in this initial model.
+    period.
     """
+    positive_cash = max(portfolio.cash, 0.0)
     cash_borrowing = max(-portfolio.cash, 0.0)
     short_market_value = sum(
         -position.quantity * _price_for(position.instrument, prices)
         for position in portfolio.positions
         if position.quantity < 0.0
     )
-    cash_rate = (
+    cash_income_rate = (
+        config.periodic_rate(config.annual_cash_rate)
+        if elapsed_days is None
+        else config.elapsed_days_rate(config.annual_cash_rate, elapsed_days)
+    )
+    cash_borrow_rate = (
         config.periodic_rate(config.annual_cash_borrow_rate)
         if elapsed_days is None
         else config.elapsed_days_rate(config.annual_cash_borrow_rate, elapsed_days)
@@ -187,9 +195,12 @@ def apply_financing(
         if elapsed_days is None
         else config.elapsed_days_rate(config.annual_short_borrow_rate, elapsed_days)
     )
-    financing_cost = cash_borrowing * cash_rate + short_market_value * short_rate
+    cash_income = positive_cash * cash_income_rate
+    financing_cost = cash_borrowing * cash_borrow_rate + short_market_value * short_rate
     return Portfolio(
-        portfolio.positions, portfolio.cash - financing_cost, portfolio.base_currency
+        portfolio.positions,
+        portfolio.cash + cash_income - financing_cost,
+        portfolio.base_currency,
     )
 
 
