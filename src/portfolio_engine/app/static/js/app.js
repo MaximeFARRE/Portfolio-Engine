@@ -114,6 +114,7 @@ class PortfolioStudioApp {
     this.populateCatalogSelect();
     this.bindEvents();
     this.renderTickerTags();
+    this.validateAssetRows();
     this.loadHubAssets();
   }
 
@@ -404,6 +405,53 @@ class PortfolioStudioApp {
         : 'Options avancées';
     });
 
+    this.constructionModeButtons.forEach((button) => {
+      button.addEventListener('click', () => this.setConstructionMode(button.dataset.mode));
+    });
+
+    this.assetTableBody.addEventListener('input', (event) => {
+      const input = event.target.closest('input[data-field]');
+      if (!input) return;
+      const asset = this.state.assetRows.find((row) => row.ticker === input.dataset.ticker);
+      if (!asset) return;
+      const fallback = input.dataset.field === 'maxWeight' ? 1 : 0;
+      const rawValue = input.value === '' ? fallback : Number.parseFloat(input.value) / 100;
+      asset[input.dataset.field] = Number.isFinite(rawValue) ? rawValue : fallback;
+      this.state.customWeights = null;
+      this.validateAssetRows();
+    });
+
+    this.assetTableBody.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-remove]');
+      if (!button) return;
+      this.state.assetRows = this.state.assetRows.filter((row) => row.ticker !== button.dataset.remove);
+      this.state.customWeights = null;
+      this.presetSelect.value = 'custom';
+      this.portfolioTitle.textContent = 'Allocation Personnalisée';
+      this.renderTickerTags();
+      this.validateAssetRows();
+    });
+
+    this.btnEqualizeWeights.addEventListener('click', () => {
+      const weight = 1 / this.state.assetRows.length;
+      this.state.assetRows.forEach((asset) => { asset.targetWeight = weight; });
+      this.state.customWeights = null;
+      this.setConstructionMode('manual');
+    });
+    this.btnResetBounds.addEventListener('click', () => {
+      this.state.assetRows.forEach((asset) => {
+        asset.minWeight = 0;
+        asset.maxWeight = 1;
+      });
+      this.renderTickerTags();
+      this.validateAssetRows();
+    });
+    this.btnClearAssets.addEventListener('click', () => {
+      this.state.assetRows = this.state.assetRows.filter((asset) => asset.ticker === 'CASH');
+      this.state.customWeights = null;
+      this.setConstructionMode('manual');
+    });
+
     // Top Navbar switching
     this.navTabButtons.forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -504,12 +552,8 @@ class PortfolioStudioApp {
     // Add asset from database catalogue
     const handleAddCatalogAsset = () => {
       const ticker = this.catalogAssetSelect.value;
-      if (ticker && !this.state.tickers.includes(ticker)) {
-        this.state.tickers.push(ticker);
-        this.state.customWeights = null;
-        this.presetSelect.value = 'custom';
-        this.portfolioTitle.textContent = 'Allocation Personnalisée';
-        this.renderTickerTags();
+      if (ticker) {
+        this.addAsset(ticker);
         this.catalogAssetSelect.value = '';
       }
     };
@@ -523,13 +567,9 @@ class PortfolioStudioApp {
     // Add custom ticker
     const handleAddCustomTicker = () => {
       const raw = this.addTickerInput.value.trim().toUpperCase();
-      if (raw && !this.state.tickers.includes(raw)) {
-        this.state.tickers.push(raw);
-        this.state.customWeights = null;
+      if (raw) {
+        this.addAsset(raw);
         this.addTickerInput.value = '';
-        this.presetSelect.value = 'custom';
-        this.portfolioTitle.textContent = 'Allocation Personnalisée';
-        this.renderTickerTags();
       }
     };
     this.btnAddTicker.addEventListener('click', handleAddCustomTicker);
@@ -679,6 +719,80 @@ class PortfolioStudioApp {
       this.benchmarkSelect.value = riskyTickers[0];
       this.state.benchmark = riskyTickers[0];
     }
+  }
+
+  setConstructionMode(mode) {
+    this.state.constructionMode = mode;
+    this.constructionModeButtons.forEach((button) => {
+      button.classList.toggle('active', button.dataset.mode === mode);
+    });
+    this.presetControlGroup.classList.toggle('hidden', mode !== 'preset');
+    this.strategyControlGroup.classList.toggle('hidden', mode !== 'optimization');
+    if (mode === 'manual' && this.state.assetRows.some((asset) => asset.targetWeight === null)) {
+      const weight = 1 / this.state.assetRows.length;
+      this.state.assetRows.forEach((asset) => { asset.targetWeight = weight; });
+    }
+    if (mode === 'optimization') this.state.customWeights = null;
+    this.renderTickerTags();
+    this.validateAssetRows();
+  }
+
+  addAsset(ticker) {
+    if (ticker === 'CASH' || this.state.assetRows.some((asset) => asset.ticker === ticker)) return;
+    const cashIndex = this.state.assetRows.findIndex((asset) => asset.ticker === 'CASH');
+    const asset = { ticker, targetWeight: 0, minWeight: 0, maxWeight: 1 };
+    this.state.assetRows.splice(cashIndex < 0 ? this.state.assetRows.length : cashIndex, 0, asset);
+    this.state.customWeights = null;
+    this.presetSelect.value = 'custom';
+    this.portfolioTitle.textContent = 'Allocation Personnalisée';
+    this.renderTickerTags();
+    this.validateAssetRows();
+  }
+
+  validateAssetRows() {
+    const errors = [];
+    const manualWeights = this.state.constructionMode !== 'optimization';
+    const riskyAssets = this.state.assetRows.filter((asset) => asset.ticker !== 'CASH');
+    const minTotal = this.state.assetRows.reduce((sum, asset) => sum + asset.minWeight, 0);
+    const maxTotal = this.state.assetRows.reduce((sum, asset) => sum + asset.maxWeight, 0);
+    const targetTotal = this.state.assetRows.reduce((sum, asset) => sum + (asset.targetWeight || 0), 0);
+
+    if (riskyAssets.length < 2) errors.push('Ajoutez au moins deux actifs risqués.');
+    this.state.assetRows.forEach((asset) => {
+      const invalidBounds = asset.minWeight < 0 || asset.maxWeight > 1 || asset.minWeight > asset.maxWeight;
+      const invalidTarget = manualWeights && (
+        asset.targetWeight === null
+        || asset.targetWeight < asset.minWeight
+        || asset.targetWeight > asset.maxWeight
+      );
+      const row = this.assetTableBody.querySelector(`[data-asset-row="${asset.ticker}"]`);
+      row?.classList.toggle('asset-row-error', invalidBounds || invalidTarget);
+      if (invalidBounds) errors.push(`${asset.ticker} : minimum et maximum incohérents.`);
+      if (invalidTarget) errors.push(`${asset.ticker} : poids cible hors limites.`);
+    });
+    if (minTotal > 1 + 1e-9) errors.push('La somme des minima dépasse 100 %.');
+    if (maxTotal < 1 - 1e-9) errors.push('La capacité maximale est inférieure à 100 %.');
+    if (manualWeights && Math.abs(targetTotal - 1) > 1e-6) {
+      errors.push('La somme des poids cibles doit être égale à 100 %.');
+    }
+    const cash = this.state.assetRows.find((asset) => asset.ticker === 'CASH');
+    const fixedCashStrategies = ['equal_risk_contribution', 'hierarchical_risk_parity', 'maximum_diversification'];
+    if (
+      this.state.constructionMode === 'optimization'
+      && fixedCashStrategies.includes(this.state.strategy)
+      && cash
+      && Math.abs(cash.minWeight - cash.maxWeight) > 1e-9
+    ) {
+      errors.push('Avec cet optimiseur, le poids Cash doit être fixé (minimum = maximum).');
+    }
+
+    this.assetTotals.innerHTML = `
+      <span>Poids : ${(targetTotal * 100).toFixed(1)} %</span>
+      <span>Minima : ${(minTotal * 100).toFixed(1)} %</span>
+      <span>Capacité : ${(maxTotal * 100).toFixed(1)} %</span>`;
+    this.assetValidationSummary.textContent = errors[0] || 'Contraintes cohérentes · portefeuille investi à 100 %';
+    this.assetValidationSummary.classList.toggle('valid', errors.length === 0);
+    return errors;
   }
 
   setAssetRows(tickers, targetWeights = null) {
