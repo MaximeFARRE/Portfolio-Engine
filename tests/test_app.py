@@ -81,7 +81,7 @@ def test_studio_identifies_results_as_in_sample_analysis() -> None:
     assert 'id="asset-table-body"' in response.text
     assert 'data-analysis-state="empty"' in response.text
     assert "Actifs et règles de poids" in response.text
-    assert '<nav class="studio-subnav hidden"' in response.text
+    assert 'class="studio-subnav"' not in response.text
     assert "2020-01-01 ➔ 2025-01-01" in response.text
 
 
