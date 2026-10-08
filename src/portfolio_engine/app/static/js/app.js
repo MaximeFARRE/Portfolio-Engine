@@ -77,7 +77,6 @@ class PortfolioStudioApp {
       customWeights: { SPY: 0.30, TLT: 0.40, IEF: 0.15, GLD: 0.075, DBC: 0.075, CASH: 0 },
       chartMode: 'nav', // 'nav' | 'rolling_vol' | 'rolling_sharpe'
       chartScale: 'linear', // 'linear' | 'log'
-      activeSubtab: 'overview',
       currentResult: null,
       isLoading: false,
     };
@@ -158,9 +157,6 @@ class PortfolioStudioApp {
     this.analysisError = document.getElementById('analysis-error');
     this.dashboardContent = document.querySelector('.dashboard-content');
 
-    // Subnav tabs
-    this.subnavTabs = document.querySelectorAll('.subnav-tab');
-    this.subtabPanes = document.querySelectorAll('.subtab-pane');
 
     // Dashboard Header
     this.portfolioTitle = document.getElementById('portfolio-title');
@@ -524,19 +520,6 @@ class PortfolioStudioApp {
           }
         });
       }
-    });
-
-    // Subnav analytical tabs switching
-    this.subnavTabs.forEach((tab) => {
-      tab.addEventListener('click', () => {
-        const subtab = tab.dataset.subtab;
-        this.subnavTabs.forEach((t) => t.classList.remove('active'));
-        tab.classList.add('active');
-
-        this.subtabPanes.forEach((p) => p.classList.remove('active'));
-        const target = document.getElementById(`subtab-${subtab}`);
-        if (target) target.classList.add('active');
-      });
     });
 
     // Preset selector
