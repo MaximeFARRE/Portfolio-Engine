@@ -98,6 +98,11 @@ def test_studio_has_shared_visibility_and_accessible_status_styles() -> None:
     index_response = client.get("/")
     assert 'id="view-assets" class="view-panel hidden"' not in index_response.text
 
+    script_response = client.get("/js/app.js")
+    assert script_response.status_code == 200
+    assert "assets: this.assetPayload" in script_response.text
+    assert "Black-Litterman n’est pas appliqué" in script_response.text
+
 
 def test_presets_endpoint() -> None:
     client = TestClient(app)
