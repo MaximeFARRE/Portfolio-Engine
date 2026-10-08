@@ -113,7 +113,6 @@ class PortfolioStudioApp {
     this.populateCatalogSelect();
     this.bindEvents();
     this.setConstructionMode('preset');
-    this.loadHubAssets();
   }
 
   initElements() {
