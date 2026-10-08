@@ -1691,7 +1691,6 @@ class PortfolioStudioApp {
     const curve = labData.frontier_curve || [];
     const assets = labData.individual_assets || [];
     const ports = labData.portfolios || [];
-    const currentRes = this.state.currentResult;
 
     const width = 960;
     const height = 380;
@@ -1704,13 +1703,6 @@ class PortfolioStudioApp {
     assets.forEach((a) => allPoints.push({ x: a.annual_volatility * 100, y: a.expected_annual_return * 100 }));
     ports.forEach((pr) => allPoints.push({ x: pr.annual_volatility * 100, y: pr.expected_annual_return * 100 }));
 
-    if (currentRes && currentRes.kpis) {
-      allPoints.push({
-        x: currentRes.kpis.annual_volatility * 100,
-        y: currentRes.kpis.cagr * 100,
-      });
-    }
-
     if (!allPoints.length) {
       this.svgFrontierChart.innerHTML = '<text x="480" y="190" text-anchor="middle" fill="#64748B">Données d\'optimisation insuffisantes</text>';
       return;
@@ -1719,10 +1711,14 @@ class PortfolioStudioApp {
     const xVals = allPoints.map((p) => p.x);
     const yVals = allPoints.map((p) => p.y);
 
+    const riskFreeRate = (labData.risk_free_rate || 0.0) * 100;
     const xMin = 0.0;
-    const xMax = Math.max(25.0, Math.max(...xVals) * 1.18);
-    const yMin = Math.min(0.0, Math.min(...yVals) * 1.15);
-    const yMax = Math.max(15.0, Math.max(...yVals) * 1.18);
+    const xMax = Math.max(1.0, Math.max(...xVals) * 1.12);
+    const rawYMin = Math.min(riskFreeRate, ...yVals);
+    const rawYMax = Math.max(riskFreeRate, ...yVals);
+    const yRange = Math.max(rawYMax - rawYMin, 2.0);
+    const yMin = rawYMin - yRange * 0.12;
+    const yMax = rawYMax + yRange * 0.12;
 
     const xScale = (val) => padding.left + ((val - xMin) / (xMax - xMin)) * plotW;
     const yScale = (val) => padding.top + plotH - ((val - yMin) / (yMax - yMin)) * plotH;
@@ -1770,14 +1766,13 @@ class PortfolioStudioApp {
     let calSvg = '';
     const maxSharpePort = ports.find((p) => p.strategy === 'maximum_sharpe');
     if (maxSharpePort && maxSharpePort.annual_volatility > 0) {
-      const rf = (labData.risk_free_rate || 0.0) * 100;
       const msX = maxSharpePort.annual_volatility * 100;
       const msY = maxSharpePort.expected_annual_return * 100;
-      const slope = (msY - rf) / msX;
-      const endX = xMax;
-      const endY = rf + slope * endX;
+      const slope = (msY - riskFreeRate) / msX;
+      const endX = slope > 0 ? Math.min(xMax, (yMax - riskFreeRate) / slope) : xMax;
+      const endY = riskFreeRate + slope * endX;
       calSvg = `
-        <line x1="${xScale(0)}" y1="${yScale(rf)}" x2="${xScale(endX)}" y2="${yScale(endY)}" stroke="#2563EB" stroke-width="1.5" stroke-dasharray="4,4" opacity="0.65" />
+        <line x1="${xScale(0)}" y1="${yScale(riskFreeRate)}" x2="${xScale(endX)}" y2="${yScale(endY)}" stroke="#2563EB" stroke-width="1.5" stroke-dasharray="4,4" opacity="0.65" />
         <text x="${xScale(endX) - 10}" y="${yScale(endY) - 8}" fill="#2563EB" font-size="9.5" font-family="JetBrains Mono" text-anchor="end">CAL (Sharpe max)</text>
       `;
     }
@@ -1824,29 +1819,12 @@ class PortfolioStudioApp {
       `;
     });
 
-    // 5. Current Portfolio Marker
-    let currentPortSvg = '';
-    if (currentRes && currentRes.kpis) {
-      const cVol = currentRes.kpis.annual_volatility * 100;
-      const cRet = currentRes.kpis.cagr * 100;
-      const cx = xScale(cVol);
-      const cy = yScale(cRet);
-      currentPortSvg = `
-        <g class="frontier-node" data-title="Portefeuille Actuel (${this.portfolioTitle.textContent})" data-ret="${cRet.toFixed(2)}%" data-vol="${cVol.toFixed(2)}%" data-sharpe="${currentRes.kpis.sharpe_ratio.toFixed(2)}">
-          <circle cx="${cx}" cy="${cy}" r="9.5" fill="none" stroke="#DC2626" stroke-width="2.5" stroke-dasharray="3,2" />
-          <circle cx="${cx}" cy="${cy}" r="5" fill="#DC2626" stroke="#FFFFFF" stroke-width="1.5" />
-          <text x="${cx}" y="${cy + 22}" fill="#DC2626" font-size="10" font-weight="800" font-family="JetBrains Mono" text-anchor="middle">Actuel</text>
-        </g>
-      `;
-    }
-
     this.svgFrontierChart.innerHTML = `
       ${gridSvg}
       ${calSvg}
       ${curvePathD ? `<path d="${curvePathD}" fill="none" stroke="#2563EB" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />` : ''}
       ${assetsSvg}
       ${portsSvg}
-      ${currentPortSvg}
     `;
 
     // Tooltips
