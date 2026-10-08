@@ -987,7 +987,7 @@ class PortfolioStudioApp {
     this.badgeMethodology.textContent = data.evaluation_mode === 'out_of_sample'
       ? 'OOS · poids estimés avant évaluation'
       : 'IN-SAMPLE · pas un backtest OOS';
-    this.analysisProvenance.textContent = ` Données ${data.data_start_date}–${data.data_end_date} : ${data.data_source}. Exécution : ${data.execution_price_convention}. Rendement : ${data.total_return_convention}. Hypothèses : ${data.assumptions.transaction_cost_bps} bps de frais, ${data.assumptions.slippage_bps} bps de slippage et ${data.assumptions.periods_per_year} séances/an.`;
+    this.analysisProvenance.textContent = ` Données ${data.data_start_date}–${data.data_end_date} : ${data.data_source}. Exécution : ${data.execution_price_convention}. Rendement : ${data.total_return_convention}. Hypothèses : ${data.assumptions.transaction_cost_bps} bps de frais, ${data.assumptions.slippage_bps} bps de slippage et ${data.assumptions.periods_per_year} séances/an. Cash USD rémunéré à ${(data.assumptions.risk_free_rate * 100).toFixed(2)} %, sans volatilité ni coût d’exécution. Rendements espérés historiques ; Black-Litterman n’est pas appliqué à ce run.`;
     this.badgeObs.textContent = `${kpi.total_observations} séances (${kpi.calendar_years.toFixed(1)} ans)`;
     
     this.benchLabelBinds.forEach((el) => {
