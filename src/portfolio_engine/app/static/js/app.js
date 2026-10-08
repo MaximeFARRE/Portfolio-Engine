@@ -421,6 +421,9 @@ class PortfolioStudioApp {
       this.state.customWeights = null;
       this.validateAssetRows();
     });
+    this.assetTableBody.addEventListener('change', () => {
+      if (this.state.constructionMode === 'preset') this.setConstructionMode('manual');
+    });
 
     this.assetTableBody.addEventListener('click', (event) => {
       const button = event.target.closest('[data-remove]');
@@ -429,8 +432,7 @@ class PortfolioStudioApp {
       this.state.customWeights = null;
       this.presetSelect.value = 'custom';
       this.portfolioTitle.textContent = 'Allocation Personnalisée';
-      this.renderTickerTags();
-      this.validateAssetRows();
+      this.setConstructionMode('manual');
     });
 
     this.btnEqualizeWeights.addEventListener('click', () => {
@@ -546,7 +548,7 @@ class PortfolioStudioApp {
         this.state.strategy = p.strategy;
         this.strategySelect.value = p.strategy;
         this.portfolioTitle.textContent = p.name;
-        this.renderTickerTags();
+        this.setConstructionMode('preset');
       }
     });
 
@@ -724,6 +726,13 @@ class PortfolioStudioApp {
   }
 
   setConstructionMode(mode) {
+    if (mode === 'preset' && this.presets[this.presetSelect.value]) {
+      const preset = this.presets[this.presetSelect.value];
+      this.setAssetRows(preset.tickers, preset.customWeights);
+      this.state.strategy = preset.strategy;
+      this.strategySelect.value = preset.strategy;
+      this.portfolioTitle.textContent = preset.name;
+    }
     this.state.constructionMode = mode;
     this.constructionModeButtons.forEach((button) => {
       button.classList.toggle('active', button.dataset.mode === mode);
@@ -750,8 +759,7 @@ class PortfolioStudioApp {
     this.state.customWeights = null;
     this.presetSelect.value = 'custom';
     this.portfolioTitle.textContent = 'Allocation Personnalisée';
-    this.renderTickerTags();
-    this.validateAssetRows();
+    this.setConstructionMode('manual');
   }
 
   validateAssetRows() {
