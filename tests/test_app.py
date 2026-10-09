@@ -222,6 +222,15 @@ def test_analysis_service_and_endpoint(mock_aligned_prices: pd.DataFrame) -> Non
     assert factor["adjusted_r_squared"] <= factor["r_squared"]
     assert factor["alpha_p_value"] >= 0.0
     assert "Brinson indisponible" in factor["attribution_status"]
+    assert res["annual_returns"]
+    annual = res["annual_returns"][0]
+    assert annual["benchmark_return"] is not None
+    assert annual["active_return"] == pytest.approx(
+        annual["portfolio_return"] - annual["benchmark_return"]
+    )
+    allocation = res["assets_breakdown"]
+    assert all(row["final_weight"] is not None for row in allocation)
+    assert all(row["weight_drift"] is not None for row in allocation)
 
 
 def test_analysis_rejects_incomplete_custom_weights() -> None:
