@@ -28,6 +28,12 @@ class AssetWeight(BaseModel):
     marginal_risk: float = Field(
         default=0.0, description="Marginal contribution to total risk"
     )
+    final_weight: float | None = Field(
+        default=None, description="Final marked portfolio weight after market moves"
+    )
+    weight_drift: float | None = Field(
+        default=None, description="Final weight minus target portfolio weight"
+    )
 
 
 class PortfolioAssetConfig(BaseModel):
@@ -508,6 +514,15 @@ class TimeseriesPoint(BaseModel):
     benchmark_drawdown: float | None = None
 
 
+class AnnualReturn(BaseModel):
+    """One calendar-year return and active return against the benchmark."""
+
+    year: int
+    portfolio_return: float
+    benchmark_return: float | None = None
+    active_return: float | None = None
+
+
 class StressScenarioResult(BaseModel):
     """Impact of historical or hypothetical stress shock."""
 
@@ -606,6 +621,7 @@ class BacktestResponse(BaseModel):
     benchmark_kpis: KeyPerformanceIndicators | None = None
     benchmark_comparison: BenchmarkComparisonResult | None = None
     timeseries: list[TimeseriesPoint]
+    annual_returns: list[AnnualReturn] = Field(default_factory=list)
     stress_scenarios: list[StressScenarioResult]
     factor_decomposition: FactorRiskResult | None = None
     monitoring_alerts: list[MonitoringAlertResult]

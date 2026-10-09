@@ -56,6 +56,7 @@ from portfolio_engine import (
 from portfolio_engine.app.schemas import (
     AddHubAssetRequest,
     AnalysisAssumptions,
+    AnnualReturn,
     AssetInfo,
     AssetUniverseRequest,
     AssetWeight,
@@ -1227,6 +1228,9 @@ def run_studio_analysis(request: BacktestRequest) -> BacktestResponse:
         total_return_prices=asset_total_return_prices,
     )
     portfolio_nav = portfolio_result.nav
+    final_weights = _portfolio_weights_at_last_mark(
+        portfolio_result.holdings, asset_market_prices, portfolio_nav
+    )
 
     port_kpis = compute_kpis(portfolio_nav, request.risk_free_rate)
     port_dd = drawdown_series(simple_returns(portfolio_nav).dropna())
@@ -1293,6 +1297,38 @@ def run_studio_analysis(request: BacktestRequest) -> BacktestResponse:
                 tracking_error=te,
                 information_ratio=ir,
             )
+
+    portfolio_annual = port_returns.resample("YE").apply(
+        lambda returns: float(np.prod(1.0 + returns) - 1.0)
+    )
+    benchmark_annual = (
+        simple_returns(bench_nav)
+        .dropna()
+        .resample("YE")
+        .apply(lambda returns: float(np.prod(1.0 + returns) - 1.0))
+        if bench_nav is not None
+        else pd.Series(dtype=float)
+    )
+    annual_returns: list[AnnualReturn] = []
+    for timestamp_raw, portfolio_return in portfolio_annual.items():
+        timestamp = pd.Timestamp(cast(Any, timestamp_raw))
+        benchmark_return = (
+            float(cast(Any, benchmark_annual.loc[timestamp]))
+            if timestamp in benchmark_annual.index
+            else None
+        )
+        annual_returns.append(
+            AnnualReturn(
+                year=int(timestamp.year),
+                portfolio_return=float(portfolio_return),
+                benchmark_return=benchmark_return,
+                active_return=(
+                    float(portfolio_return - benchmark_return)
+                    if benchmark_return is not None
+                    else None
+                ),
+            )
+        )
 
     timeseries: list[TimeseriesPoint] = []
     sample_step = max(1, len(portfolio_nav) // 800)
@@ -1394,6 +1430,8 @@ def run_studio_analysis(request: BacktestRequest) -> BacktestResponse:
             weight=float(weights_series[ticker]),
             risk_contribution=float(risk_shares[ticker]),
             marginal_risk=float(marginal_risks[ticker]),
+            final_weight=final_weights.get(ticker, 0.0),
+            weight_drift=final_weights.get(ticker, 0.0) - float(weights_series[ticker]),
         )
         for ticker in weights_series.index
     ]
@@ -1565,6 +1603,7 @@ def run_studio_analysis(request: BacktestRequest) -> BacktestResponse:
         benchmark_kpis=bench_kpis,
         benchmark_comparison=bench_comparison,
         timeseries=timeseries,
+        annual_returns=annual_returns,
         stress_scenarios=stress_scenarios,
         factor_decomposition=factor_decomp,
         monitoring_alerts=monitoring_results,
