@@ -1524,6 +1524,54 @@
             style="width: 100%; text-transform: uppercase; font-weight: 600; font-family: monospace;"
           />
         </div>
+
+        <!-- Live Asset Preview Card -->
+        <div id="asset-lookup-container" class="hidden" style="border: 1px solid var(--border-color, #334155); background: var(--bg-surface-secondary, rgba(30, 41, 59, 0.5)); border-radius: 8px; padding: 0.9rem; font-size: 0.85rem; display: flex; flex-direction: column; gap: 0.6rem;">
+          <div id="asset-lookup-loading" class="hidden" style="color: var(--text-muted); font-size: 0.8rem; display: flex; align-items: center; gap: 0.5rem;">
+            <span class="spinner" style="display: inline-block; width: 14px; height: 14px; border: 2px solid #3b82f6; border-top-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite;"></span>
+            <span>Recherche des métadonnées de l'actif...</span>
+          </div>
+
+          <div id="asset-lookup-result" class="hidden">
+            <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0.5rem;">
+              <div>
+                <div id="preview-asset-name" style="font-weight: 700; font-size: 0.95rem; color: var(--text-primary, #f8fafc); line-height: 1.2;">Microsoft Corporation</div>
+                <div style="font-size: 0.75rem; color: var(--text-muted); margin-top: 0.2rem;">
+                  <span id="preview-asset-exchange">NASDAQ</span> • <span id="preview-asset-currency">USD</span> • <span id="preview-asset-type" style="text-transform: uppercase;">Actions</span>
+                </div>
+              </div>
+              <span id="preview-badge-status" class="badge" style="background: rgba(16, 185, 129, 0.15); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.3); font-size: 0.7rem; padding: 0.2rem 0.5rem; border-radius: 999px; font-weight: 600;">✓ Actif vérifié</span>
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; background: rgba(0,0,0,0.2); padding: 0.6rem 0.75rem; border-radius: 6px; font-size: 0.8rem;">
+              <div>
+                <div style="color: var(--text-muted); font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.05em;">Symbole Ticker</div>
+                <div id="preview-asset-ticker" style="font-weight: 700; font-family: monospace; color: #38bdf8;">MSFT</div>
+              </div>
+              <div>
+                <div style="color: var(--text-muted); font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.05em;">Code ISIN</div>
+                <div id="preview-asset-isin" style="font-weight: 700; font-family: monospace; color: #a78bfa;">US5949181045</div>
+              </div>
+              <div style="grid-column: 1 / -1; border-top: 1px solid rgba(255,255,255,0.06); padding-top: 0.4rem; display: flex; align-items: center; justify-content: space-between;">
+                <span style="color: var(--text-muted); font-size: 0.72rem;">Source de données :</span>
+                <span id="preview-asset-source" style="font-weight: 600; color: #10b981; display: inline-flex; align-items: center; gap: 0.3rem;">
+                  <span style="width: 6px; height: 6px; border-radius: 50%; background: #10b981; display: inline-block;"></span>
+                  Yahoo Finance
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div id="asset-lookup-suggestion" class="hidden" style="background: rgba(245, 158, 11, 0.1); border: 1px solid rgba(245, 158, 11, 0.3); border-radius: 6px; padding: 0.6rem 0.8rem; font-size: 0.8rem; color: #fbbf24; display: flex; justify-content: space-between; align-items: center; gap: 0.5rem;">
+            <span id="preview-suggestion-text" style="line-height: 1.3;">Actif introuvable.</span>
+            <button type="button" id="btn-apply-suggestion" style="background: #f59e0b; color: #000; border: none; border-radius: 4px; padding: 0.25rem 0.6rem; font-size: 0.75rem; font-weight: 700; cursor: pointer; white-space: nowrap;">Appliquer</button>
+          </div>
+
+          <div id="asset-lookup-notfound" class="hidden" style="color: var(--text-muted); font-size: 0.8rem; text-align: center; padding: 0.4rem 0;">
+            <span id="preview-notfound-text">Aucun actif boursier trouvé pour cette recherche.</span>
+          </div>
+        </div>
+
         <div id="add-asset-error" class="hidden" style="color: #ef4444; font-size: 0.82rem; background: rgba(239,68,68,0.1); padding: 0.6rem 0.8rem; border-radius: 6px;"></div>
         <div class="modal-footer-actions" style="display: flex; justify-content: flex-end; gap: 0.75rem; margin-top: 0.5rem;">
           <button type="button" class="btn-secondary" id="btn-cancel-add-asset">Annuler</button>

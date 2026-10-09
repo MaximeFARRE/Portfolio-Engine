@@ -58,6 +58,7 @@ from portfolio_engine.app.schemas import (
     AnalysisAssumptions,
     AnnualReturn,
     AssetInfo,
+    AssetLookupResponse,
     AssetUniverseRequest,
     AssetWeight,
     BacktestRequest,
@@ -2262,6 +2263,13 @@ def add_hub_asset_service(
             currency = info.get("currency") or currency
             exchange = info.get("exchange") or exchange
             isin_val = info.get("isin")
+            if not isin_val or isin_val == "-":
+                try:
+                    isin_val = getattr(t, "isin", None)
+                except Exception:
+                    isin_val = None
+            if not isin_val or isin_val == "-":
+                isin_val = ASSET_METADATA_REGISTRY.get(symbol, {}).get("isin")
             quote_type = (info.get("quoteType") or "").lower()
             if "etf" in quote_type:
                 asset_class = "etf"
@@ -2361,4 +2369,225 @@ def delete_hub_asset_service(
         status="success",
         symbol=clean_sym,
         message=f"Instrument '{clean_sym}' and its market history were deleted.",
+    )
+
+
+def lookup_hub_asset_service(
+    query: str,
+    data_store: Any | None = None,
+) -> AssetLookupResponse:
+    """Resolve an asset's full name, ISIN, exchange, and provider by ticker or ISIN."""
+    import difflib
+    import re
+
+    from portfolio_engine.data.resolver import InstrumentResolver
+    from portfolio_engine.data.store import get_default_datastore
+
+    clean = query.strip()
+    if not clean:
+        return AssetLookupResponse(
+            found=False,
+            query="",
+            message="Veuillez saisir un symbole ticker ou un code ISIN.",
+        )
+
+    store = data_store or get_default_datastore()
+    is_isin = bool(re.match(r"^[A-Z]{2}[A-Z0-9]{9}\d$", clean.upper()))
+
+    if is_isin:
+        clean_isin = clean.upper()
+        # 1. Check local DuckDB instruments table
+        try:
+            row = store._conn.execute(
+                "SELECT symbol, name, asset_class, currency, exchange "
+                "FROM instruments WHERE UPPER(isin) = ?",
+                [clean_isin],
+            ).fetchone()
+            if row:
+                return AssetLookupResponse(
+                    found=True,
+                    query=clean,
+                    symbol=row[0].upper(),
+                    name=row[1] or _get_asset_name(row[0]),
+                    isin=clean_isin,
+                    currency=row[3] or "USD",
+                    exchange=row[4] or "UNKNOWN",
+                    asset_class=row[2] or "equity",
+                    data_source="Yahoo Finance",
+                )
+        except Exception:
+            pass
+
+        # 2. Check local ASSET_METADATA_REGISTRY
+        for sym, meta in ASSET_METADATA_REGISTRY.items():
+            if meta.get("isin") == clean_isin:
+                return AssetLookupResponse(
+                    found=True,
+                    query=clean,
+                    symbol=sym,
+                    name=_get_asset_name(sym),
+                    isin=clean_isin,
+                    currency=meta.get("currency", "USD"),
+                    exchange=meta.get("exchange", "UNKNOWN"),
+                    asset_class=(
+                        "etf"
+                        if "Obligations" in meta.get("sector_type", "")
+                        or "ETF" in meta.get("sector_type", "")
+                        else "equity"
+                    ),
+                    data_source="Yahoo Finance",
+                )
+
+        # 3. Resolve via InstrumentResolver (yfinance Search/ISIN resolution)
+        try:
+            resolver = InstrumentResolver()
+            listing = resolver.resolve_isin(clean_isin)
+            return AssetLookupResponse(
+                found=True,
+                query=clean,
+                symbol=listing.symbol.upper(),
+                name=listing.name,
+                isin=clean_isin,
+                currency=listing.currency,
+                exchange=listing.exchange,
+                asset_class=listing.asset_class,
+                data_source="Yahoo Finance",
+            )
+        except Exception as exc:
+            return AssetLookupResponse(
+                found=False,
+                query=clean,
+                message=f"Le code ISIN '{clean_isin}' n'a pas pu être résolu : {exc}",
+            )
+
+    # It's a ticker or symbol text
+    symbol = clean.upper()
+
+    # 1. Check DuckDB instruments table
+    try:
+        row = store._conn.execute(
+            "SELECT symbol, name, asset_class, currency, exchange, isin "
+            "FROM instruments WHERE UPPER(symbol) = ?",
+            [symbol],
+        ).fetchone()
+        if row and row[1]:
+            isin_val = row[5] or ASSET_METADATA_REGISTRY.get(symbol, {}).get("isin")
+            return AssetLookupResponse(
+                found=True,
+                query=clean,
+                symbol=row[0].upper(),
+                name=row[1],
+                isin=isin_val,
+                currency=row[3] or "USD",
+                exchange=row[4] or "UNKNOWN",
+                asset_class=row[2] or "equity",
+                data_source="Yahoo Finance",
+            )
+    except Exception:
+        pass
+
+    # 2. Check ASSET_METADATA_REGISTRY & ASSET_DATABASE
+    if symbol in ASSET_METADATA_REGISTRY:
+        meta = ASSET_METADATA_REGISTRY[symbol]
+        return AssetLookupResponse(
+            found=True,
+            query=clean,
+            symbol=symbol,
+            name=_get_asset_name(symbol),
+            isin=meta.get("isin"),
+            currency=meta.get("currency", "USD"),
+            exchange=meta.get("exchange", "UNKNOWN"),
+            asset_class="equity" if meta.get("isin") else "etf",
+            data_source="Yahoo Finance",
+        )
+
+    # 3. Query yfinance for live info
+    try:
+        import yfinance as yf
+
+        t = yf.Ticker(symbol)
+        info = t.info or {}
+        long_name = info.get("longName") or info.get("shortName")
+        if long_name:
+            curr = info.get("currency", "USD")
+            exch = info.get("exchange", "UNKNOWN")
+            isin_val = info.get("isin")
+            if not isin_val or isin_val == "-":
+                try:
+                    isin_val = getattr(t, "isin", None)
+                except Exception:
+                    isin_val = None
+            if not isin_val or isin_val == "-":
+                isin_val = ASSET_METADATA_REGISTRY.get(symbol, {}).get("isin")
+            quote_type = (info.get("quoteType") or "").lower()
+            asset_class = (
+                "etf"
+                if "etf" in quote_type
+                else "crypto"
+                if "crypto" in quote_type
+                else "equity"
+            )
+            return AssetLookupResponse(
+                found=True,
+                query=clean,
+                symbol=symbol,
+                name=str(long_name).strip(),
+                isin=isin_val,
+                currency=str(curr).upper(),
+                exchange=str(exch).upper(),
+                asset_class=asset_class,
+                data_source="Yahoo Finance",
+            )
+    except Exception:
+        pass
+
+    # 4. If not found, look for typo suggestions (e.g. MFST -> MSFT)
+    known_symbols = list(ASSET_METADATA_REGISTRY.keys())
+    try:
+        db_symbols = [
+            r[0].upper()
+            for r in store._conn.execute(
+                "SELECT symbol FROM instruments"
+            ).fetchall()
+        ]
+        known_symbols = list(dict.fromkeys(known_symbols + db_symbols))
+    except Exception:
+        pass
+
+    matches = difflib.get_close_matches(symbol, known_symbols, n=1, cutoff=0.55)
+    suggestion = matches[0] if matches else None
+    suggestion_name = _get_asset_name(suggestion) if suggestion else None
+
+    # Check yfinance Search as well
+    if not suggestion:
+        try:
+            import yfinance as yf
+
+            s = yf.Search(clean)
+            quotes = getattr(s, "quotes", [])
+            if quotes and isinstance(quotes, list):
+                top_q = quotes[0]
+                top_sym = (top_q.get("symbol") or "").upper()
+                top_name = top_q.get("longname") or top_q.get("shortname")
+                if top_sym and top_sym != symbol:
+                    suggestion = top_sym
+                    suggestion_name = top_name
+        except Exception:
+            pass
+
+    if suggestion and suggestion_name:
+        msg = (
+            f"Actif '{symbol}' introuvable. "
+            f"Vouliez-vous dire {suggestion} ({suggestion_name}) ?"
+        )
+    elif suggestion:
+        msg = f"Actif '{symbol}' introuvable. Suggestion : {suggestion}."
+    else:
+        msg = f"Aucun actif boursier trouvé pour '{clean}'."
+
+    return AssetLookupResponse(
+        found=False,
+        query=clean,
+        message=msg,
+        suggestion=suggestion,
     )

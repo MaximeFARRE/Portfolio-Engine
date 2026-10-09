@@ -770,3 +770,19 @@ class DeleteHubAssetResponse(BaseModel):
     status: str
     symbol: str
     message: str
+
+
+class AssetLookupResponse(BaseModel):
+    """Result of looking up an asset's full metadata before adding it to the hub."""
+
+    found: bool
+    query: str
+    symbol: str | None = None
+    name: str | None = None
+    isin: str | None = None
+    currency: str = "USD"
+    exchange: str | None = None
+    asset_class: str = "equity"
+    data_source: str = "Yahoo Finance"
+    message: str | None = None
+    suggestion: str | None = None

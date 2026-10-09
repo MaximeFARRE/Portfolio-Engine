@@ -344,6 +344,23 @@ class PortfolioStudioApp {
     this.addAssetError = document.getElementById('add-asset-error');
     this.btnSubmitAddAsset = document.getElementById('btn-submit-add-asset');
 
+    this.assetLookupContainer = document.getElementById('asset-lookup-container');
+    this.assetLookupLoading = document.getElementById('asset-lookup-loading');
+    this.assetLookupResult = document.getElementById('asset-lookup-result');
+    this.previewAssetName = document.getElementById('preview-asset-name');
+    this.previewAssetExchange = document.getElementById('preview-asset-exchange');
+    this.previewAssetCurrency = document.getElementById('preview-asset-currency');
+    this.previewAssetType = document.getElementById('preview-asset-type');
+    this.previewAssetTicker = document.getElementById('preview-asset-ticker');
+    this.previewAssetIsin = document.getElementById('preview-asset-isin');
+    this.previewAssetSource = document.getElementById('preview-asset-source');
+    this.assetLookupSuggestion = document.getElementById('asset-lookup-suggestion');
+    this.previewSuggestionText = document.getElementById('preview-suggestion-text');
+    this.btnApplySuggestion = document.getElementById('btn-apply-suggestion');
+    this.assetLookupNotfound = document.getElementById('asset-lookup-notfound');
+    this.previewNotfoundText = document.getElementById('preview-notfound-text');
+    this.assetLookupTimeout = null;
+
     this.hubAssets = [];
     this.hubFilterText = '';
 
@@ -516,6 +533,24 @@ class PortfolioStudioApp {
       this.formAddAsset.addEventListener('submit', (e) => {
         e.preventDefault();
         this.submitAddAsset();
+      });
+    }
+    if (this.inputAssetIdentifier) {
+      this.inputAssetIdentifier.addEventListener('input', () => {
+        if (this.assetLookupTimeout) clearTimeout(this.assetLookupTimeout);
+        const query = this.inputAssetIdentifier.value.trim();
+        this.assetLookupTimeout = setTimeout(() => {
+          this.lookupAssetMetadata(query);
+        }, 300);
+      });
+    }
+    if (this.btnApplySuggestion) {
+      this.btnApplySuggestion.addEventListener('click', () => {
+        const sym = this.btnApplySuggestion.dataset.symbol;
+        if (sym && this.inputAssetIdentifier) {
+          this.inputAssetIdentifier.value = sym;
+          this.lookupAssetMetadata(sym);
+        }
       });
     }
 
@@ -3293,6 +3328,84 @@ class PortfolioStudioApp {
     });
   }
 
+  resetAssetLookupPreview() {
+    if (this.assetLookupTimeout) {
+      clearTimeout(this.assetLookupTimeout);
+      this.assetLookupTimeout = null;
+    }
+    if (this.assetLookupContainer) this.assetLookupContainer.classList.add('hidden');
+    if (this.assetLookupLoading) this.assetLookupLoading.classList.add('hidden');
+    if (this.assetLookupResult) this.assetLookupResult.classList.add('hidden');
+    if (this.assetLookupSuggestion) this.assetLookupSuggestion.classList.add('hidden');
+    if (this.assetLookupNotfound) this.assetLookupNotfound.classList.add('hidden');
+    if (this.btnApplySuggestion) delete this.btnApplySuggestion.dataset.symbol;
+  }
+
+  async lookupAssetMetadata(query) {
+    if (!query || query.length < 2) {
+      this.resetAssetLookupPreview();
+      return;
+    }
+
+    if (this.assetLookupContainer) this.assetLookupContainer.classList.remove('hidden');
+    if (this.assetLookupLoading) this.assetLookupLoading.classList.remove('hidden');
+    if (this.assetLookupResult) this.assetLookupResult.classList.add('hidden');
+    if (this.assetLookupSuggestion) this.assetLookupSuggestion.classList.add('hidden');
+    if (this.assetLookupNotfound) this.assetLookupNotfound.classList.add('hidden');
+
+    try {
+      const res = await fetch(`/api/hub/assets/lookup?query=${encodeURIComponent(query)}`);
+      if (!res.ok) {
+        throw new Error('Erreur lors de la recherche des métadonnées');
+      }
+      const data = await res.json();
+
+      if (this.assetLookupLoading) this.assetLookupLoading.classList.add('hidden');
+
+      if (data.found) {
+        if (this.previewAssetName) this.previewAssetName.textContent = data.name || data.symbol;
+        if (this.previewAssetTicker) this.previewAssetTicker.textContent = data.symbol || '-';
+        if (this.previewAssetIsin) this.previewAssetIsin.textContent = data.isin || 'Non renseigné';
+        if (this.previewAssetExchange) this.previewAssetExchange.textContent = data.exchange || 'Bourse';
+        if (this.previewAssetCurrency) this.previewAssetCurrency.textContent = data.currency || 'USD';
+        if (this.previewAssetType) {
+          const typeLabels = {
+            equity: 'Actions',
+            etf: 'ETF / Tracker',
+            crypto: 'Crypto',
+            index: 'Indice',
+            commodity: 'Matières premières',
+          };
+          this.previewAssetType.textContent = typeLabels[data.asset_class] || data.asset_class || 'Actions';
+        }
+        if (this.previewAssetSource) {
+          this.previewAssetSource.innerHTML = `
+            <span style="width: 6px; height: 6px; border-radius: 50%; background: #10b981; display: inline-block;"></span>
+            ${data.data_source || 'Yahoo Finance'}
+          `;
+        }
+        if (this.assetLookupResult) this.assetLookupResult.classList.remove('hidden');
+      } else if (data.suggestion) {
+        if (this.previewSuggestionText) {
+          this.previewSuggestionText.textContent = data.message || `Actif introuvable. Suggestion : ${data.suggestion}`;
+        }
+        if (this.btnApplySuggestion) {
+          this.btnApplySuggestion.dataset.symbol = data.suggestion;
+          this.btnApplySuggestion.textContent = `Utiliser ${data.suggestion}`;
+        }
+        if (this.assetLookupSuggestion) this.assetLookupSuggestion.classList.remove('hidden');
+      } else {
+        if (this.previewNotfoundText) {
+          this.previewNotfoundText.textContent = data.message || `Aucun actif trouvé pour "${query}".`;
+        }
+        if (this.assetLookupNotfound) this.assetLookupNotfound.classList.remove('hidden');
+      }
+    } catch (err) {
+      console.warn('Erreur lookup actif:', err);
+      if (this.assetLookupLoading) this.assetLookupLoading.classList.add('hidden');
+    }
+  }
+
   openAddAssetModal() {
     if (this.modalAddAsset) {
       if (this.inputAssetIdentifier) this.inputAssetIdentifier.value = '';
@@ -3300,6 +3413,7 @@ class PortfolioStudioApp {
         this.addAssetError.textContent = '';
         this.addAssetError.classList.add('hidden');
       }
+      this.resetAssetLookupPreview();
       this.modalAddAsset.classList.remove('hidden');
       if (this.inputAssetIdentifier) this.inputAssetIdentifier.focus();
     }
@@ -3308,6 +3422,7 @@ class PortfolioStudioApp {
   closeAddAssetModal() {
     if (this.modalAddAsset) {
       this.modalAddAsset.classList.add('hidden');
+      this.resetAssetLookupPreview();
     }
   }
 

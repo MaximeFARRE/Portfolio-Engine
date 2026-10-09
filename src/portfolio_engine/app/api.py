@@ -14,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from portfolio_engine.app.schemas import (
     AddHubAssetRequest,
     AssetInfo,
+    AssetLookupResponse,
     BacktestRequest,
     BacktestResponse,
     DeleteHubAssetResponse,
@@ -47,6 +48,7 @@ from portfolio_engine.app.services import (
     get_experiment_service,
     list_experiments_service,
     list_hub_assets_service,
+    lookup_hub_asset_service,
     optimize_portfolio,
     refresh_hub_asset_service,
     reveal_holdout_service,
@@ -261,6 +263,15 @@ async def api_mcp_invoke(request: McpInvokeRequest) -> dict[str, Any]:
                             pass
                 return {"content": [getattr(c, "text", str(c)) for c in res.content]}
         return {"status": "ok"}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/hub/assets/lookup", response_model=AssetLookupResponse)
+def api_lookup_hub_asset(query: str) -> AssetLookupResponse:
+    """Preview instrument metadata (name, ISIN, exchange, source) by ticker or ISIN."""
+    try:
+        return lookup_hub_asset_service(query)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

@@ -140,3 +140,105 @@ def test_hub_api_endpoints(
     # 4. DELETE nonexistent
     resp_del_err = client.delete("/api/hub/assets/SPY")
     assert resp_del_err.status_code == 404
+
+
+def test_lookup_hub_asset_service_ticker(memory_store: DataStore) -> None:
+    from portfolio_engine.app.services import lookup_hub_asset_service
+
+    # 1. Known ticker MSFT
+    res_msft = lookup_hub_asset_service("MSFT", data_store=memory_store)
+    assert res_msft.found is True
+    assert res_msft.symbol == "MSFT"
+    assert res_msft.name == "Microsoft Corporation"
+    assert res_msft.isin == "US5949181045"
+    assert "Yahoo" in res_msft.data_source
+
+    # 2. Known ticker AAPL
+    res_aapl = lookup_hub_asset_service("AAPL", data_store=memory_store)
+    assert res_aapl.found is True
+    assert res_aapl.symbol == "AAPL"
+    assert "Apple" in res_aapl.name
+    assert res_aapl.isin == "US0378331005"
+    assert "Yahoo" in res_aapl.data_source
+
+    # 3. SPY in memory store
+    res_spy = lookup_hub_asset_service("SPY", data_store=memory_store)
+    assert res_spy.found is True
+    assert res_spy.symbol == "SPY"
+    assert res_spy.isin == "US78462F1030"
+
+
+def test_lookup_hub_asset_service_isin(memory_store: DataStore) -> None:
+    from portfolio_engine.app.services import lookup_hub_asset_service
+
+    # 1. MSFT ISIN
+    res_msft = lookup_hub_asset_service("US5949181045", data_store=memory_store)
+    assert res_msft.found is True
+    assert res_msft.symbol == "MSFT"
+    assert res_msft.isin == "US5949181045"
+    assert res_msft.name == "Microsoft Corporation"
+
+    # 2. AAPL ISIN
+    res_aapl = lookup_hub_asset_service("US0378331005", data_store=memory_store)
+    assert res_aapl.found is True
+    assert res_aapl.symbol == "AAPL"
+    assert res_aapl.isin == "US0378331005"
+    assert "Apple" in res_aapl.name
+
+    # 3. SPY ISIN from memory store
+    res_spy = lookup_hub_asset_service("US78462F1030", data_store=memory_store)
+    assert res_spy.found is True
+    assert res_spy.symbol == "SPY"
+    assert res_spy.isin == "US78462F1030"
+
+
+def test_lookup_hub_asset_service_suggestions(memory_store: DataStore) -> None:
+    from portfolio_engine.app.services import lookup_hub_asset_service
+
+    # Typo MFST -> suggestion MSFT
+    res = lookup_hub_asset_service("MFST", data_store=memory_store)
+    assert res.found is False
+    assert res.suggestion == "MSFT"
+    assert "MSFT" in (res.message or "")
+
+    # Empty query
+    res_empty = lookup_hub_asset_service("   ", data_store=memory_store)
+    assert res_empty.found is False
+
+
+def test_lookup_api_endpoint(
+    monkeypatch: pytest.MonkeyPatch,
+    memory_store: DataStore,
+) -> None:
+    monkeypatch.setattr(
+        "portfolio_engine.data.store.get_default_datastore",
+        lambda *a, **kw: memory_store,
+    )
+    client = TestClient(app)
+
+    # 1. Lookup AAPL
+    resp = client.get("/api/hub/assets/lookup?query=AAPL")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["found"] is True
+    assert data["symbol"] == "AAPL"
+    assert "Apple" in data["name"]
+    assert data["isin"] == "US0378331005"
+    assert "Yahoo" in data["data_source"]
+
+    # 2. Lookup ISIN US5949181045 (MSFT)
+    resp_isin = client.get("/api/hub/assets/lookup?query=US5949181045")
+    assert resp_isin.status_code == 200
+    data_isin = resp_isin.json()
+    assert data_isin["found"] is True
+    assert data_isin["symbol"] == "MSFT"
+    assert data_isin["isin"] == "US5949181045"
+    assert "Microsoft" in data_isin["name"]
+
+    # 3. Lookup typo MFST
+    resp_typo = client.get("/api/hub/assets/lookup?query=MFST")
+    assert resp_typo.status_code == 200
+    data_typo = resp_typo.json()
+    assert data_typo["found"] is False
+    assert data_typo["suggestion"] == "MSFT"
+
