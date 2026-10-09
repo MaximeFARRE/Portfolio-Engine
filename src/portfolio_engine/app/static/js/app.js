@@ -1632,11 +1632,18 @@ class PortfolioStudioApp {
       return;
     }
 
+    const systematicShare = factor.total_risk > 0
+      ? (factor.systematic_risk / factor.total_risk) * 100
+      : 0;
     const items = [
       { lbl: `Alpha Annualisé vs ${factor.benchmark}`, val: `${(factor.alpha_annualized * 100).toFixed(2)}%` },
       { lbl: `Bêta au Marché (β)`, val: factor.beta.toFixed(2) },
-      { lbl: `Coefficient R²`, val: `${(factor.r_squared * 100).toFixed(1)}%` },
-      { lbl: 'Part Risque Systématique', val: `${((factor.systematic_risk / factor.total_risk) * 100).toFixed(1)}%` },
+      { lbl: 'R² ajusté', val: `${(factor.adjusted_r_squared * 100).toFixed(1)}%` },
+      { lbl: 'Part de risque systématique', val: `${systematicShare.toFixed(1)}%` },
+      { lbl: 'Alpha · significativité', val: `t ${factor.alpha_t_stat.toFixed(2)} · p ${factor.alpha_p_value.toFixed(3)}` },
+      { lbl: 'Bêta · significativité', val: `t ${factor.beta_t_stat.toFixed(2)} · p ${factor.beta_p_value.toFixed(3)}` },
+      { lbl: 'Risque spécifique annualisé', val: `${(factor.idiosyncratic_risk * 100).toFixed(2)}%` },
+      { lbl: 'Observations communes', val: String(factor.observations) },
     ];
 
     items.forEach((it) => {
@@ -1648,6 +1655,10 @@ class PortfolioStudioApp {
       `;
       this.factorsContainer.appendChild(card);
     });
+    const note = document.createElement('p');
+    note.className = 'factor-attribution-note';
+    note.textContent = factor.attribution_status;
+    this.factorsContainer.appendChild(note);
   }
 
   renderMonthlyMatrix(monthlyData) {

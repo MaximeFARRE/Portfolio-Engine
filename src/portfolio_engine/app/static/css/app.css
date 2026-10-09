@@ -1952,6 +1952,16 @@ select:focus-visible {
   font-weight: 700;
   color: var(--accent-primary);
 }
+.factor-attribution-note {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 10px 12px;
+  border-left: 3px solid var(--accent-amber);
+  background: var(--accent-amber-bg);
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+}
 .tailrisk-card .sub {
   font-size: 10.5px;
   color: var(--text-muted);
