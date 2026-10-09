@@ -16,6 +16,7 @@ from portfolio_engine import (
     Instrument,
     annualized_arithmetic_return,
     annualized_volatility,
+    black_litterman_posterior,
     bootstrap_portfolio_metrics,
     cagr,
     calmar_ratio,
@@ -25,6 +26,7 @@ from portfolio_engine import (
     drawdown_series,
     equal_risk_contribution,
     equal_weight,
+    equilibrium_returns,
     evaluate_cost_sensitivity,
     feasible_return_range,
     generate_tearsheet,
@@ -49,6 +51,7 @@ from portfolio_engine import (
     tearsheet_to_html,
     tearsheet_to_json,
     tearsheet_to_markdown,
+    view_uncertainty_from_confidences,
 )
 from portfolio_engine.app.schemas import (
     AddHubAssetRequest,
@@ -157,6 +160,61 @@ def _cash_aware_estimates(
     )
     cash_covariance.loc[risky_returns.columns, risky_returns.columns] = covariance
     return returns, expected_returns, cash_covariance
+
+
+def _apply_return_estimation(
+    request: AssetUniverseRequest,
+    expected_returns: pd.Series[float],
+    covariance: pd.DataFrame,
+    risk_free_rate: float,
+) -> tuple[pd.Series[float], pd.DataFrame]:
+    """Apply an explicit return-estimation model without treating Cash as risky."""
+    if request.return_estimation == "historical":
+        return expected_returns, covariance
+
+    risky_assets = expected_returns.index[expected_returns.index != CASH_TICKER]
+    risky_covariance = covariance.loc[risky_assets, risky_assets]
+    reference = pd.Series(
+        request.black_litterman_reference_weights, index=risky_assets, dtype=float
+    )
+    prior_excess_returns = equilibrium_returns(
+        risky_covariance, reference, request.black_litterman_risk_aversion
+    )
+    if not request.black_litterman_views:
+        posterior_excess_returns = prior_excess_returns
+        posterior_covariance = risky_covariance
+    else:
+        labels = [
+            f"view_{index + 1}" for index in range(len(request.black_litterman_views))
+        ]
+        view_matrix = pd.DataFrame(0.0, index=labels, columns=risky_assets)
+        view_returns = pd.Series(0.0, index=labels, dtype=float)
+        confidences = pd.Series(0.0, index=labels, dtype=float)
+        for label, view in zip(labels, request.black_litterman_views, strict=True):
+            view_matrix.loc[label, view.ticker] = 1.0
+            if view.relative_to is not None:
+                view_matrix.loc[label, view.relative_to] = -1.0
+            view_returns.loc[label] = view.expected_excess_return
+            confidences.loc[label] = view.confidence
+        uncertainty = view_uncertainty_from_confidences(
+            view_matrix, risky_covariance, confidences, request.black_litterman_tau
+        )
+        posterior = black_litterman_posterior(
+            prior_excess_returns,
+            risky_covariance,
+            view_matrix,
+            view_returns,
+            uncertainty,
+            request.black_litterman_tau,
+        )
+        posterior_excess_returns = posterior.posterior_returns
+        posterior_covariance = posterior.posterior_return_covariance
+
+    estimated_returns = expected_returns.copy()
+    estimated_returns.loc[risky_assets] = posterior_excess_returns + risk_free_rate
+    estimated_covariance = covariance.copy()
+    estimated_covariance.loc[risky_assets, risky_assets] = posterior_covariance
+    return estimated_returns, estimated_covariance
 
 
 def _validate_solved_weights(
@@ -641,6 +699,9 @@ def optimize_portfolio(request: OptimizationRequest) -> OptimizationResponse:
     returns, expected_returns, covariance = _cash_aware_estimates(
         request, risky_returns, request.risk_free_rate
     )
+    expected_returns, covariance = _apply_return_estimation(
+        request, expected_returns, covariance, request.risk_free_rate
+    )
     weights_series = _solve_optimization(request, returns, expected_returns, covariance)
 
     weights_dict = {
@@ -718,6 +779,9 @@ def compute_optimization_lab(
     returns, expected_returns, covariance = _cash_aware_estimates(
         request, risky_returns, request.risk_free_rate
     )
+    expected_returns, covariance = _apply_return_estimation(
+        request, expected_returns, covariance, request.risk_free_rate
+    )
     lower, upper = _asset_bounds(request, expected_returns.index)
 
     # 1. Individual Assets
@@ -789,6 +853,8 @@ def compute_optimization_lab(
             start_date=request.start_date,
             end_date=request.end_date,
             risk_free_rate=request.risk_free_rate,
+            # The lab estimates are already updated before strategic portfolios run.
+            return_estimation="historical",
         )
         return _solve_optimization(
             optimization_request, returns, expected_returns, covariance
@@ -1136,6 +1202,11 @@ def run_studio_analysis(request: BacktestRequest) -> BacktestResponse:
             start_date=request.start_date,
             end_date=optimization_end_date,
             risk_free_rate=request.risk_free_rate,
+            return_estimation=request.return_estimation,
+            black_litterman_reference_weights=request.black_litterman_reference_weights,
+            black_litterman_risk_aversion=request.black_litterman_risk_aversion,
+            black_litterman_tau=request.black_litterman_tau,
+            black_litterman_views=request.black_litterman_views,
         )
         opt_res = optimize_portfolio(opt_req)
         weights_dict = opt_res.weights

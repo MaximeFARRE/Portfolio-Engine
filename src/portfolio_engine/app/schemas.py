@@ -59,11 +59,40 @@ class PortfolioAssetConfig(BaseModel):
         return self
 
 
+class BlackLittermanView(BaseModel):
+    """One annual excess-return view used by Black-Litterman estimation."""
+
+    ticker: str = Field(..., min_length=1)
+    relative_to: str | None = Field(default=None, min_length=1)
+    expected_excess_return: float = Field(..., ge=-1.0, le=1.0)
+    confidence: float = Field(..., gt=0.0, lt=1.0)
+
+    @field_validator("ticker", "relative_to")
+    @classmethod
+    def normalize_view_ticker(cls, value: str | None) -> str | None:
+        """Normalize optional asset symbols while retaining an omitted comparison."""
+        return value.strip().upper() if value is not None else None
+
+    @model_validator(mode="after")
+    def validate_view(self) -> BlackLittermanView:
+        """Keep synthetic Cash and degenerate relative views out of the model."""
+        if self.ticker == "CASH" or self.relative_to == "CASH":
+            raise ValueError("Black-Litterman views cannot include CASH")
+        if self.ticker == self.relative_to:
+            raise ValueError("a relative Black-Litterman view requires two assets")
+        return self
+
+
 class AssetUniverseRequest(BaseModel):
     """Backward-compatible request base normalized to portfolio asset rows."""
 
     tickers: list[str] = Field(default_factory=list)
     assets: list[PortfolioAssetConfig] | None = None
+    return_estimation: Literal["historical", "black_litterman"] = "historical"
+    black_litterman_reference_weights: dict[str, float] | None = None
+    black_litterman_risk_aversion: float = Field(default=2.5, gt=0.0, le=20.0)
+    black_litterman_tau: float = Field(default=0.05, gt=0.0, le=1.0)
+    black_litterman_views: list[BlackLittermanView] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def normalize_asset_universe(self) -> AssetUniverseRequest:
@@ -95,6 +124,44 @@ class AssetUniverseRequest(BaseModel):
 
         self.tickers = symbols
         self.assets = configs
+        if self.return_estimation == "black_litterman":
+            reference = self.black_litterman_reference_weights
+            if reference is None:
+                self.black_litterman_reference_weights = {
+                    ticker: 1.0 / len(risky_assets) for ticker in risky_assets
+                }
+            else:
+                normalized_reference = {
+                    ticker.strip().upper(): weight
+                    for ticker, weight in reference.items()
+                }
+                if set(normalized_reference) != set(risky_assets):
+                    raise ValueError(
+                        "Black-Litterman reference weights must cover "
+                        "risky assets exactly"
+                    )
+                if any(
+                    not isfinite(weight) or weight < 0.0
+                    for weight in normalized_reference.values()
+                ) or not isclose(
+                    sum(normalized_reference.values()), 1.0, abs_tol=1e-12
+                ):
+                    raise ValueError(
+                        "Black-Litterman reference weights must be non-negative "
+                        "and sum to one"
+                    )
+                self.black_litterman_reference_weights = normalized_reference
+            if any(
+                view.ticker not in risky_assets
+                or (
+                    view.relative_to is not None
+                    and view.relative_to not in risky_assets
+                )
+                for view in self.black_litterman_views
+            ):
+                raise ValueError(
+                    "Black-Litterman views must use configured risky assets"
+                )
         return self
 
     def configured_target_weights(self) -> dict[str, float] | None:
@@ -142,6 +209,14 @@ class OptimizationRequest(AssetUniverseRequest):
     def reject_manual_targets(self) -> OptimizationRequest:
         if self.configured_target_weights() is not None:
             raise ValueError("target weights are not valid for an optimization request")
+        if self.return_estimation == "black_litterman" and self.strategy not in {
+            "maximum_sharpe",
+            "mean_variance",
+        }:
+            raise ValueError(
+                "Black-Litterman return estimates require maximum_sharpe "
+                "or mean_variance"
+            )
         return self
 
 
@@ -354,6 +429,10 @@ class BacktestRequest(AssetUniverseRequest):
             self.custom_weights = configured_targets
         if self.custom_weights is None:
             return self
+        if self.return_estimation == "black_litterman":
+            raise ValueError(
+                "Black-Litterman return estimates require an optimized allocation"
+            )
         if set(self.custom_weights) != set(self.tickers):
             raise ValueError(
                 "custom_weights must contain exactly the requested tickers"
