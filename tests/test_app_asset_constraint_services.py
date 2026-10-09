@@ -137,3 +137,37 @@ def test_kpis_apply_risk_free_rate_and_handle_undefined_ratios() -> None:
     assert flat.sharpe_ratio == 0.0
     assert flat.sortino_ratio == 0.0
     assert flat.calmar_ratio == 0.0
+
+
+def test_black_litterman_view_updates_risky_estimates_but_not_cash() -> None:
+    request = services.OptimizationRequest(
+        strategy="maximum_sharpe",
+        return_estimation="black_litterman",
+        risk_free_rate=0.02,
+        black_litterman_views=[
+            {
+                "ticker": "SPY",
+                "expected_excess_return": 0.20,
+                "confidence": 0.8,
+            }
+        ],
+        assets=[
+            {"ticker": "SPY"},
+            {"ticker": "TLT"},
+            {"ticker": "CASH"},
+        ],
+    )
+    expected_returns = pd.Series({"SPY": 0.10, "TLT": 0.06, "CASH": 0.02})
+    covariance = pd.DataFrame(
+        [[0.04, 0.01, 0.0], [0.01, 0.03, 0.0], [0.0, 0.0, 0.0]],
+        index=expected_returns.index,
+        columns=expected_returns.index,
+    )
+
+    estimates, posterior_covariance = services._apply_return_estimation(
+        request, expected_returns, covariance, request.risk_free_rate
+    )
+
+    assert estimates["SPY"] > estimates["TLT"]
+    assert estimates["CASH"] == pytest.approx(request.risk_free_rate)
+    assert posterior_covariance.loc["CASH"].eq(0.0).all()

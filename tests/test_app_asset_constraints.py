@@ -7,6 +7,7 @@ from pydantic import ValidationError
 
 from portfolio_engine.app.schemas import (
     BacktestRequest,
+    BlackLittermanView,
     OptimizationLabRequest,
     OptimizationRequest,
     PortfolioAssetConfig,
@@ -145,4 +146,25 @@ def test_legacy_and_structured_universes_must_match() -> None:
         OptimizationRequest(
             tickers=["SPY", "TLT"],
             assets=_assets({"ticker": "SPY"}, {"ticker": "GLD"}),
+        )
+
+
+def test_black_litterman_defaults_to_equal_risky_reference_weights() -> None:
+    request = OptimizationRequest(
+        strategy="maximum_sharpe",
+        return_estimation="black_litterman",
+        assets=_assets({"ticker": "SPY"}, {"ticker": "TLT"}, {"ticker": "CASH"}),
+    )
+
+    assert request.black_litterman_reference_weights == {"SPY": 0.5, "TLT": 0.5}
+
+
+def test_black_litterman_rejects_cash_and_invalid_strategy() -> None:
+    with pytest.raises(ValidationError, match="cannot include CASH"):
+        BlackLittermanView(ticker="CASH", expected_excess_return=0.02, confidence=0.6)
+    with pytest.raises(ValidationError, match="require maximum_sharpe"):
+        OptimizationRequest(
+            strategy="minimum_variance",
+            return_estimation="black_litterman",
+            tickers=["SPY", "TLT"],
         )
