@@ -1475,6 +1475,7 @@ def run_studio_analysis(request: BacktestRequest) -> BacktestResponse:
         current_weights=_portfolio_weights_at_last_mark(
             portfolio_result.holdings, asset_market_prices, portfolio_nav
         ),
+        target_weights=weights_dict,
         risk_limits=risk_limits,
         nav_history=portfolio_nav,
         recent_returns=port_returns.tail(60),
