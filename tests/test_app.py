@@ -102,6 +102,8 @@ def test_studio_has_shared_visibility_and_accessible_status_styles() -> None:
     assert script_response.status_code == 200
     assert "assets: this.assetPayload" in script_response.text
     assert "Black-Litterman : prior d’équilibre équipondéré" in script_response.text
+    assert "downloadTearsheet('markdown')" in script_response.text
+    assert "downloadTearsheet('json')" in script_response.text
 
 
 def test_presets_endpoint() -> None:
