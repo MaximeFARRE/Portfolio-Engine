@@ -521,7 +521,7 @@ class StressScenarioResult(BaseModel):
 
 
 class FactorRiskResult(BaseModel):
-    """CAPM / Factor model decomposition."""
+    """CAPM decomposition and inference against the selected benchmark."""
 
     benchmark: str
     alpha_annualized: float
@@ -530,6 +530,13 @@ class FactorRiskResult(BaseModel):
     systematic_risk: float
     idiosyncratic_risk: float
     total_risk: float
+    adjusted_r_squared: float
+    alpha_t_stat: float
+    alpha_p_value: float
+    beta_t_stat: float
+    beta_p_value: float
+    observations: int
+    attribution_status: str
 
 
 class MonitoringAlertResult(BaseModel):

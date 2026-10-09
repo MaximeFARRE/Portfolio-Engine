@@ -1454,6 +1454,16 @@ def run_studio_analysis(request: BacktestRequest) -> BacktestResponse:
                 systematic_risk=sys_vol,
                 idiosyncratic_risk=idio_vol,
                 total_risk=float(tot_vol),
+                adjusted_r_squared=float(reg.adj_r_squared),
+                alpha_t_stat=float(reg.t_stats["ALPHA"]),
+                alpha_p_value=float(reg.p_values["ALPHA"]),
+                beta_t_stat=float(reg.t_stats["MKT"]),
+                beta_p_value=float(reg.p_values["MKT"]),
+                observations=len(common_idx),
+                attribution_status=(
+                    "Brinson indisponible : le benchmark sélectionné est un actif "
+                    "unique sans composition par segment."
+                ),
             )
 
     risk_limits = RiskLimits(
