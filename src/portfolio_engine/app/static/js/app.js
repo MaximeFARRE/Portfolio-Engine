@@ -239,6 +239,8 @@ class PortfolioStudioApp {
     this.tearsheetModal = document.getElementById('tearsheet-modal');
     this.btnCloseModal = document.getElementById('btn-close-modal');
     this.btnPrintTearsheet = document.getElementById('btn-print-tearsheet');
+    this.btnExportMarkdown = document.getElementById('btn-export-markdown');
+    this.btnExportJson = document.getElementById('btn-export-json');
     this.tearsheetIframe = document.getElementById('tearsheet-iframe');
 
     // Macro Terminal Elements
@@ -630,6 +632,8 @@ class PortfolioStudioApp {
         this.tearsheetIframe.contentWindow.print();
       }
     });
+    this.btnExportMarkdown.addEventListener('click', () => this.downloadTearsheet('markdown'));
+    this.btnExportJson.addEventListener('click', () => this.downloadTearsheet('json'));
 
     // Simulation horizon toggle
     this.horizonBtns.forEach((btn) => {
@@ -2197,6 +2201,31 @@ class PortfolioStudioApp {
       if (!response.ok) throw new Error('Échec de la génération du tearsheet');
       const htmlContent = await response.text();
       this.tearsheetIframe.srcdoc = htmlContent;
+    } catch (err) {
+      console.error(err);
+      this.tearsheetIframe.srcdoc = `<p style="color: red; padding: 20px;">Erreur : ${err.message}</p>`;
+    }
+  }
+
+  async downloadTearsheet(format) {
+    if (!this.state.currentResult) return;
+    try {
+      const response = await fetch('/api/tearsheet', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ run_id: this.state.currentResult.run_id, format }),
+      });
+      if (!response.ok) throw new Error('Échec de la génération du rapport');
+      const content = await response.text();
+      const extension = format === 'markdown' ? 'md' : 'json';
+      const mediaType = format === 'markdown' ? 'text/markdown' : 'application/json';
+      const file = new Blob([content], { type: mediaType });
+      const url = URL.createObjectURL(file);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `portfolio-engine-tearsheet-${this.state.currentResult.run_id}.${extension}`;
+      link.click();
+      URL.revokeObjectURL(url);
     } catch (err) {
       console.error(err);
       this.tearsheetIframe.srcdoc = `<p style="color: red; padding: 20px;">Erreur : ${err.message}</p>`;
