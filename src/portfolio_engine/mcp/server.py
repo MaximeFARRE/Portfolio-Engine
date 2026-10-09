@@ -28,7 +28,7 @@ from portfolio_engine.mcp.backtest_runner import (
     init_backtest_schema,
     run_strategy_backtest,
 )
-from portfolio_engine.mcp.bridge import call_remote_mcp
+from portfolio_engine.mcp.bridge import call_remote_mcp, detect_api_url
 from portfolio_engine.mcp.errors import McpError, McpErrorCode
 from portfolio_engine.mcp.permissions import McpRole, check_permission
 from portfolio_engine.mcp.research_runner import (
@@ -43,6 +43,27 @@ from portfolio_engine.strategies.definition import (
 from portfolio_engine.strategies.registry import StrategyRegistry
 
 F = TypeVar("F", bound=Callable[..., Any])
+
+
+class _LazyProxy:
+    """Transparent lazy proxy delaying object instantiation until attribute access."""
+
+    def __init__(self, factory: Callable[[], Any]) -> None:
+        object.__setattr__(self, "_factory", factory)
+        object.__setattr__(self, "_instance", None)
+
+    def _get_target(self) -> Any:
+        inst = object.__getattribute__(self, "_instance")
+        if inst is None:
+            inst = object.__getattribute__(self, "_factory")()
+            object.__setattr__(self, "_instance", inst)
+        return inst
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._get_target(), name)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        setattr(self._get_target(), name, value)
 
 
 def create_mcp_server(
@@ -60,23 +81,23 @@ def create_mcp_server(
     only one process (FastAPI) holds the DuckDB database write lock.
     """
     active_role = McpRole.from_string(role)
-    data_store: DataStore = (
-        (store or get_default_datastore()) if not api_url else cast(DataStore, None)
+    data_store: DataStore = cast(
+        DataStore,
+        store if store is not None else _LazyProxy(get_default_datastore),
     )
-    audit: AuditTrail = (
-        (audit_trail or get_default_audit_trail())
-        if not api_url
-        else cast(AuditTrail, None)
+    audit: AuditTrail = cast(
+        AuditTrail,
+        audit_trail if audit_trail is not None else _LazyProxy(get_default_audit_trail),
     )
-    inst_resolver: InstrumentResolver = (
-        (resolver or InstrumentResolver())
-        if not api_url
-        else cast(InstrumentResolver, None)
+    inst_resolver: InstrumentResolver = cast(
+        InstrumentResolver,
+        resolver if resolver is not None else _LazyProxy(InstrumentResolver),
     )
-    strat_registry: StrategyRegistry = (
-        (strategy_reg or StrategyRegistry(data_store))
-        if not api_url
-        else cast(StrategyRegistry, None)
+    strat_registry: StrategyRegistry = cast(
+        StrategyRegistry,
+        strategy_reg
+        if strategy_reg is not None
+        else _LazyProxy(lambda: StrategyRegistry(data_store)),
     )
 
     mcp = MCPServer(
@@ -95,13 +116,16 @@ def create_mcp_server(
 
             @functools.wraps(fn)
             def wrapper(*args: Any, **kwargs: Any) -> Any:
-                if api_url:
+                effective_api = api_url or (
+                    detect_api_url() if store is None else None
+                )
+                if effective_api:
                     sig = inspect.signature(fn)
                     bound = sig.bind(*args, **kwargs)
                     bound.apply_defaults()
                     try:
                         return call_remote_mcp(
-                            api_url=api_url,
+                            api_url=effective_api,
                             tool_name=tool_name,
                             arguments=bound.arguments,
                             role=active_role.name,
