@@ -171,3 +171,21 @@ def test_black_litterman_view_updates_risky_estimates_but_not_cash() -> None:
     assert estimates["SPY"] > estimates["TLT"]
     assert estimates["CASH"] == pytest.approx(request.risk_free_rate)
     assert posterior_covariance.loc["CASH"].eq(0.0).all()
+
+
+def test_analysis_discloses_black_litterman_assumptions(market_prices: None) -> None:
+    response = TestClient(app).post(
+        "/api/analyze",
+        json={
+            "strategy": "maximum_sharpe",
+            "return_estimation": "black_litterman",
+            "risk_free_rate": 0.02,
+            "assets": [{"ticker": "SPY"}, {"ticker": "TLT"}, {"ticker": "CASH"}],
+        },
+    )
+
+    assert response.status_code == 200
+    assumptions = response.json()["assumptions"]
+    assert assumptions["return_estimation"] == "black_litterman"
+    assert assumptions["black_litterman_risk_aversion"] == 2.5
+    assert assumptions["black_litterman_tau"] == 0.05
