@@ -1527,6 +1527,18 @@ def run_studio_analysis(request: BacktestRequest) -> BacktestResponse:
             risk_free_rate=request.risk_free_rate,
             rebalance_frequency=request.rebalance_frequency,
             periods_per_year=PERIODS_PER_YEAR,
+            return_estimation=request.return_estimation,
+            black_litterman_risk_aversion=(
+                request.black_litterman_risk_aversion
+                if request.return_estimation == "black_litterman"
+                else None
+            ),
+            black_litterman_tau=(
+                request.black_litterman_tau
+                if request.return_estimation == "black_litterman"
+                else None
+            ),
+            black_litterman_view_count=len(request.black_litterman_views),
         ),
         trading_summary=TradingSummary(
             fill_count=len(portfolio_result.fills),

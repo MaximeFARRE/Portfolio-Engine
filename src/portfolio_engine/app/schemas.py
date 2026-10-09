@@ -562,6 +562,10 @@ class AnalysisAssumptions(BaseModel):
     risk_free_rate: float
     rebalance_frequency: Literal["none", "monthly", "quarterly", "annual"]
     periods_per_year: float
+    return_estimation: Literal["historical", "black_litterman"] = "historical"
+    black_litterman_risk_aversion: float | None = None
+    black_litterman_tau: float | None = None
+    black_litterman_view_count: int = 0
 
 
 class TradingSummary(BaseModel):
