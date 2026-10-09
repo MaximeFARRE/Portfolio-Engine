@@ -24,18 +24,24 @@ Complete reference catalog of all tools exposed by the **Portfolio Engine** Mode
 | | `list_strategies` | `READ` | List all registered strategies. |
 | | `clone_strategy` | `WRITE` | Duplicate strategy with selective parameter overrides. |
 | | `delete_strategy` | `ADMIN` | Permanently remove strategy definition. |
-| **Backtesting** | `run_backtest` | `RUN` | Execute next-observation backtest, record `EXP-XXXXX`. |
+| **Optimization & Macro** | `get_macro_regimes` | `READ` | Ray Dalio 4-quadrant growth/inflation, 10Y-2Y yield curve spread, and asset tilts. |
+| | `compute_efficient_frontier` | `READ` | Markowitz Efficient Frontier curve, Tangency portfolio, and Min Variance weights. |
+| | `run_validation_simulation` | `RUN` | Forward Monte Carlo fan chart projection and transaction cost sensitivity curve. |
+| **Backtesting & Risk** | `run_backtest` | `RUN` | Execute next-observation backtest, record `EXP-XXXXX`. |
 | | `get_experiment_summary` | `READ` | High-level KPIs (low token footprint). |
 | | `get_experiment_metrics` | `READ` | Detailed statistics: win rate, best/worst days, Sharpe, Sortino. |
 | | `get_experiment_nav` | `READ` | Downsampled NAV trajectory (`monthly`, `weekly`, `daily`). |
 | | `get_experiment_drawdowns` | `READ` | Chronological list of top 5 deepest drawdown episodes. |
 | | `get_experiment_allocations`| `READ` | Exact historical asset weights at each rebalance period. |
 | | `get_experiment_risk` | `READ` | Parametric and historical VaR & CVaR (95%, 99%). |
+| | `get_experiment_stress_test` | `READ` | Historical crisis replay (2008 GFC, 2020 Covid, Rate shock) and CAPM market beta. |
 | | `list_experiments` | `READ` | Recent backtest runs with summary stats. |
 | | `compare_experiments` | `READ` | Multi-experiment cross-comparison matrix. |
+| | `export_tearsheet` | `READ` | Export institutional tearsheet in Markdown, JSON, or HTML. |
 | **Research** | `run_strategy_tournament` | `RUN` | Train/Val/OOS tournament across 8 optimizers with quarantined holdout. |
 | | `get_pareto_front` | `READ` | Non-dominated Pareto frontier candidates. |
 | | `save_strategy_from_candidate` | `WRITE` | Promote tournament candidate to a registered strategy. |
+| | `reveal_tournament_holdout` | `RUN` | Explicitly reveal quarantined holdout window performance. |
 
 ---
 
@@ -195,3 +201,59 @@ Extracts non-dominated Pareto optimal candidates balancing Sharpe, Max Drawdown,
 
 ### `save_strategy_from_candidate(experiment_id, candidate_id, strategy_name=None)`
 Converts a Pareto-optimal research candidate into a production strategy stored in `StrategyRegistry` (`STRAT-XXXXX`), closing the research-to-production loop.
+
+### `reveal_tournament_holdout(experiment_id)`
+Explicitly unseals and evaluates the quarantined holdout window for a completed tournament experiment.
+- **Parameters**: `experiment_id` (string, required)
+- **Response**: Updated `TournamentResponse` with `holdout_revealed: true` and holdout metrics for all candidates.
+
+---
+
+## 6. Macro & Quantitative Optimization Lab
+
+### `get_macro_regimes()`
+Retrieves Ray Dalio 4-quadrant macro analysis (Growth vs. Inflation), 10Y-2Y yield curve spread, FRED macro indicators (CPI, FEDFUNDS, VIX), and strategic asset class tilts.
+- **Parameters**: None
+- **Response**:
+```json
+{
+  "status": "COMPLETED",
+  "active_quadrant": "Q2",
+  "quadrant_label": "Inflation / Surchauffe",
+  "yield_curve_spread_10y_2y": 0.22,
+  "yield_curve_inverted": false,
+  "favorable_assets": ["Matières premières", "Or", "TIPS"],
+  "unfavorable_assets": ["Obligations nominales long terme"]
+}
+```
+
+### `compute_efficient_frontier(universe, start_date="2015-01-01", end_date="2025-01-01", risk_free_rate=0.0, num_points=30)`
+Computes Markowitz Efficient Frontier curve, Tangency (Max Sharpe) portfolio, and Minimum Variance portfolio coordinates on demand without registering a strategy.
+- **Parameters**:
+  - `universe` (list[str]): Asset tickers (minimum 2 assets).
+  - `start_date`, `end_date`: Date range (`YYYY-MM-DD`).
+  - `risk_free_rate`: Annual risk-free rate (e.g. `0.02`).
+  - `num_points`: Number of frontier curve points.
+
+### `run_validation_simulation(universe, weights=None, strategy="equal_risk_contribution", ...)`
+Generates forward Monte Carlo fan chart projections (p5, p25, median, p75, p95) and transaction cost sensitivity curves from 0 to 50 bps.
+- **Parameters**:
+  - `universe` (list[str]): Asset tickers.
+  - `weights` (dict, optional): Fixed target weights, e.g. `{"SPY": 0.6, "TLT": 0.4}`.
+  - `horizon_years` (int, default: 3): Forward projection horizon.
+  - `num_simulations` (int, default: 500): Monte Carlo bootstrap paths.
+
+---
+
+## 7. Stress Testing & Reporting
+
+### `get_experiment_stress_test(experiment_id)`
+Replays historical crisis episodes (2008 GFC, 2020 Covid Crash, 2022 Tech/Rate Shock) and computes CAPM market beta, alpha, and correlation for a completed backtest experiment.
+- **Parameters**: `experiment_id` (string, required)
+
+### `export_tearsheet(identifier, format="markdown")`
+Exports comprehensive institutional tearsheets in `markdown`, `json`, or `html` for an experiment (`EXP-XXXXX`) or Studio run.
+- **Parameters**:
+  - `identifier` (string, required): Experiment ID or run ID.
+  - `format` (string, default: `"markdown"`): Output format (`"markdown"`, `"json"`, or `"html"`).
+

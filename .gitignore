@@ -11,3 +11,4 @@ build/
 !src/portfolio_engine/app/static/index.html
 /data/
 *.duckdb
+tmp/

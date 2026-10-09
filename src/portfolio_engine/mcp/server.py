@@ -10,6 +10,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any, TypeVar, cast
 
+import numpy as np
 import pandas as pd
 from mcp.server.mcpserver import MCPServer
 
@@ -1606,6 +1607,504 @@ def create_mcp_server(
             return McpError(
                 code=McpErrorCode.INTERNAL_ERROR,
                 message=f"Failed to retrieve audit trail: {exc}",
+            ).to_dict()
+
+    @tool()
+    def get_macro_regimes() -> dict[str, Any]:
+        """Retrieve current macroeconomic regime, yield curve, and asset tilts."""
+        t0 = time.perf_counter()
+        tool_name = "get_macro_regimes"
+        try:
+            check_permission(McpRole.READ, active_role)
+            from portfolio_engine.app.services import compute_macro_regimes
+
+            res = compute_macro_regimes()
+            result = res.model_dump()
+            result["status"] = "COMPLETED"
+            if audit:
+                audit.record(
+                    tool_name=tool_name,
+                    role=active_role.name,
+                    arguments={},
+                    status="SUCCESS",
+                    duration_ms=(time.perf_counter() - t0) * 1000.0,
+                )
+            return result
+        except McpError as exc:
+            if audit:
+                audit.record(
+                    tool_name=tool_name,
+                    role=active_role.name,
+                    arguments={},
+                    status="ERROR",
+                    duration_ms=(time.perf_counter() - t0) * 1000.0,
+                    error_code=exc.code,
+                    error_message=exc.message,
+                )
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(
+                code=McpErrorCode.INTERNAL_ERROR,
+                message=f"Failed to compute macro regimes: {exc}",
+            ).to_dict()
+
+    @tool()
+    def compute_efficient_frontier(
+        universe: list[str],
+        start_date: str = "2015-01-01",
+        end_date: str = "2025-01-01",
+        risk_free_rate: float = 0.0,
+        num_points: int = 30,
+    ) -> dict[str, Any]:
+        """Compute Markowitz Efficient Frontier curve and optimal portfolios."""
+        t0 = time.perf_counter()
+        tool_name = "compute_efficient_frontier"
+        args = {
+            "universe": universe,
+            "start_date": start_date,
+            "end_date": end_date,
+            "risk_free_rate": risk_free_rate,
+            "num_points": num_points,
+        }
+        try:
+            check_permission(McpRole.READ, active_role)
+            if not universe or len(universe) < 2:
+                raise McpError(
+                    code=McpErrorCode.INVALID_ARGUMENTS,
+                    message="universe must contain at least 2 distinct assets.",
+                    suggestion="Provide at least two symbols, e.g. ['SPY', 'TLT'].",
+                )
+
+            from portfolio_engine.app.schemas import OptimizationLabRequest
+            from portfolio_engine.app.services import compute_optimization_lab
+
+            req = OptimizationLabRequest(
+                tickers=[t.strip().upper() for t in universe],
+                start_date=start_date,
+                end_date=end_date,
+                risk_free_rate=risk_free_rate,
+                num_frontier_points=num_points,
+            )
+            res = compute_optimization_lab(req)
+            result = res.model_dump()
+            result["status"] = "COMPLETED"
+            if audit:
+                audit.record(
+                    tool_name=tool_name,
+                    role=active_role.name,
+                    arguments=args,
+                    status="SUCCESS",
+                    duration_ms=(time.perf_counter() - t0) * 1000.0,
+                )
+            return result
+        except McpError as exc:
+            if audit:
+                audit.record(
+                    tool_name=tool_name,
+                    role=active_role.name,
+                    arguments=args,
+                    status="ERROR",
+                    duration_ms=(time.perf_counter() - t0) * 1000.0,
+                    error_code=exc.code,
+                    error_message=exc.message,
+                )
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(
+                code=McpErrorCode.INTERNAL_ERROR,
+                message=f"Failed to compute efficient frontier: {exc}",
+            ).to_dict()
+
+    @tool()
+    def run_validation_simulation(
+        universe: list[str],
+        weights: dict[str, float] | None = None,
+        strategy: str = "equal_risk_contribution",
+        start_date: str = "2015-01-01",
+        end_date: str = "2025-01-01",
+        initial_capital: float = 10000.0,
+        horizon_years: int = 3,
+        num_simulations: int = 500,
+    ) -> dict[str, Any]:
+        """Run forward Monte Carlo simulation and cost sensitivity analysis."""
+        t0 = time.perf_counter()
+        tool_name = "run_validation_simulation"
+        args = {
+            "universe": universe,
+            "weights": weights,
+            "strategy": strategy,
+            "start_date": start_date,
+            "end_date": end_date,
+            "initial_capital": initial_capital,
+            "horizon_years": horizon_years,
+            "num_simulations": num_simulations,
+        }
+        try:
+            check_permission(McpRole.RUN, active_role)
+            if not universe or len(universe) < 2:
+                raise McpError(
+                    code=McpErrorCode.INVALID_ARGUMENTS,
+                    message="universe must contain at least 2 distinct assets.",
+                    suggestion="Provide at least two symbols, e.g. ['SPY', 'TLT'].",
+                )
+
+            from portfolio_engine.app.schemas import ValidationSimulationRequest
+            from portfolio_engine.app.services import compute_validation_simulation
+
+            clean_weights = None
+            if weights is not None:
+                clean_weights = {
+                    k.strip().upper(): float(v) for k, v in weights.items()
+                }
+
+            req = ValidationSimulationRequest(
+                tickers=[t.strip().upper() for t in universe],
+                weights=clean_weights,
+                strategy=strategy,
+                start_date=start_date,
+                end_date=end_date,
+                initial_capital=initial_capital,
+                horizon_years=horizon_years,
+                num_simulations=num_simulations,
+            )
+            res = compute_validation_simulation(req)
+            result = res.model_dump()
+            result["status"] = "COMPLETED"
+            if audit:
+                audit.record(
+                    tool_name=tool_name,
+                    role=active_role.name,
+                    arguments=args,
+                    status="SUCCESS",
+                    duration_ms=(time.perf_counter() - t0) * 1000.0,
+                )
+            return result
+        except McpError as exc:
+            if audit:
+                audit.record(
+                    tool_name=tool_name,
+                    role=active_role.name,
+                    arguments=args,
+                    status="ERROR",
+                    duration_ms=(time.perf_counter() - t0) * 1000.0,
+                    error_code=exc.code,
+                    error_message=exc.message,
+                )
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(
+                code=McpErrorCode.INTERNAL_ERROR,
+                message=f"Failed to run validation simulation: {exc}",
+            ).to_dict()
+
+    @tool()
+    def get_experiment_stress_test(experiment_id: str) -> dict[str, Any]:
+        """Evaluate historical crisis stress tests and factor risk decomposition."""
+        t0 = time.perf_counter()
+        tool_name = "get_experiment_stress_test"
+        args = {"experiment_id": experiment_id}
+        try:
+            check_permission(McpRole.READ, active_role)
+            clean_id = experiment_id.strip().upper()
+            rec = get_backtest_record(clean_id, data_store._conn)
+            nav_data = rec["nav"]
+            if not nav_data:
+                raise McpError(
+                    code=McpErrorCode.INSTRUMENT_NOT_FOUND,
+                    message=f"Experiment '{clean_id}' has no NAV series recorded.",
+                )
+
+            df_nav = pd.DataFrame(nav_data)
+            df_nav["date"] = pd.to_datetime(df_nav["date"])
+            nav_series = df_nav.set_index("date")["nav"].astype(float)
+            port_returns = nav_series.pct_change().dropna()
+
+            from portfolio_engine.validation.stress import historical_stress_test
+
+            stress_df = historical_stress_test(port_returns)
+            stress_records = (
+                stress_df.to_dict(orient="records") if not stress_df.empty else []
+            )
+
+            bench_symbol = rec.get("benchmark")
+            factor_info = None
+            if bench_symbol and len(port_returns) > 30:
+                try:
+                    bench_bars = data_store.get_market_bars(
+                        [bench_symbol],
+                        start=port_returns.index[0].date().isoformat(),
+                        end=port_returns.index[-1].date().isoformat(),
+                    )
+                    if not bench_bars.empty:
+                        bench_nav = bench_bars["close"].astype(float)
+                        bench_rets = bench_nav.pct_change().dropna()
+                        common_idx = port_returns.index.intersection(bench_rets.index)
+                        if len(common_idx) > 30:
+                            p_ret = port_returns.loc[common_idx]
+                            b_ret = bench_rets.loc[common_idx]
+                            cov_mat = np.cov(p_ret, b_ret)
+                            beta = (
+                                float(cov_mat[0, 1] / cov_mat[1, 1])
+                                if cov_mat[1, 1] > 0
+                                else 1.0
+                            )
+                            alpha = float((p_ret.mean() - beta * b_ret.mean()) * 252.0)
+                            corr = float(np.corrcoef(p_ret, b_ret)[0, 1])
+                            factor_info = {
+                                "benchmark": bench_symbol,
+                                "beta": round(beta, 4),
+                                "alpha_annualized": round(alpha, 4),
+                                "correlation": round(corr, 4),
+                            }
+                except Exception:
+                    pass
+
+            result = {
+                "status": "COMPLETED",
+                "experiment_id": clean_id,
+                "strategy_id": rec["strategy_id"],
+                "stress_scenarios": stress_records,
+                "market_factor": factor_info,
+            }
+            if audit:
+                audit.record(
+                    tool_name=tool_name,
+                    role=active_role.name,
+                    arguments=args,
+                    status="SUCCESS",
+                    duration_ms=(time.perf_counter() - t0) * 1000.0,
+                )
+            return result
+        except McpError as exc:
+            if audit:
+                audit.record(
+                    tool_name=tool_name,
+                    role=active_role.name,
+                    arguments=args,
+                    status="ERROR",
+                    duration_ms=(time.perf_counter() - t0) * 1000.0,
+                    error_code=exc.code,
+                    error_message=exc.message,
+                )
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(
+                code=McpErrorCode.INTERNAL_ERROR,
+                message=f"Failed to compute stress test: {exc}",
+            ).to_dict()
+
+    @tool()
+    def reveal_tournament_holdout(experiment_id: str) -> dict[str, Any]:
+        """Reveal and evaluate quarantined holdout performance for a tournament."""
+        t0 = time.perf_counter()
+        tool_name = "reveal_tournament_holdout"
+        clean_exp_id = experiment_id.strip()
+        args = {"experiment_id": clean_exp_id}
+        try:
+            check_permission(McpRole.RUN, active_role)
+            from portfolio_engine.app.services import _experiment_record_to_response
+            from portfolio_engine.research.registry import ExperimentRegistry
+            from portfolio_engine.research.tournament import (
+                ResearchTournament,
+                TournamentConfig,
+            )
+
+            registry = ExperimentRegistry(data_store)
+            exp = registry.get_experiment(clean_exp_id)
+            if exp is None:
+                raise McpError(
+                    code=McpErrorCode.INSTRUMENT_NOT_FOUND,
+                    message=f"Experiment '{clean_exp_id}' not found in registry.",
+                    suggestion="Verify experiment_id via list_experiments.",
+                )
+
+            if not exp.holdout_start or not exp.holdout_end:
+                raise McpError(
+                    code=McpErrorCode.INVALID_ARGUMENTS,
+                    message="Experiment does not have a quarantined holdout period.",
+                )
+
+            market_prices, tr_prices = data_store.get_aligned_prices(
+                exp.universe, start=exp.holdout_start, end=exp.holdout_end
+            )
+            cfg = TournamentConfig(
+                universe=exp.universe,
+                benchmark=exp.benchmark,
+                train_start=exp.train_start,
+                train_end=exp.train_end,
+                holdout_start=exp.holdout_start,
+                holdout_end=exp.holdout_end,
+            )
+            tournament = ResearchTournament(
+                config=cfg, datastore=data_store, registry=registry
+            )
+            strat_market = market_prices[exp.universe].copy()
+            strat_tr = tr_prices[exp.universe].copy()
+            if getattr(strat_market.index, "tz", None) is not None:
+                strat_market.index = pd.DatetimeIndex(strat_market.index).tz_localize(
+                    None
+                )
+            if getattr(strat_tr.index, "tz", None) is not None:
+                strat_tr.index = pd.DatetimeIndex(strat_tr.index).tz_localize(None)
+
+            updated_exp = tournament.reveal_holdout(
+                exp.experiment_id,
+                strat_market,
+                total_return_prices=strat_tr,
+            )
+            res = _experiment_record_to_response(updated_exp)
+            result = res.model_dump()
+            result["status"] = "COMPLETED"
+            if audit:
+                audit.record(
+                    tool_name=tool_name,
+                    role=active_role.name,
+                    arguments=args,
+                    status="SUCCESS",
+                    duration_ms=(time.perf_counter() - t0) * 1000.0,
+                )
+            return result
+        except McpError as exc:
+            if audit:
+                audit.record(
+                    tool_name=tool_name,
+                    role=active_role.name,
+                    arguments=args,
+                    status="ERROR",
+                    duration_ms=(time.perf_counter() - t0) * 1000.0,
+                    error_code=exc.code,
+                    error_message=exc.message,
+                )
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(
+                code=McpErrorCode.INTERNAL_ERROR,
+                message=f"Failed to reveal tournament holdout: {exc}",
+            ).to_dict()
+
+    @tool()
+    def export_tearsheet(
+        identifier: str,
+        format: str = "markdown",
+    ) -> dict[str, Any]:
+        """Export comprehensive institutional tearsheet in Markdown, JSON, or HTML."""
+        t0 = time.perf_counter()
+        tool_name = "export_tearsheet"
+        clean_format = format.strip().lower()
+        if clean_format not in ("markdown", "json", "html"):
+            clean_format = "markdown"
+        args = {"identifier": identifier, "format": clean_format}
+        try:
+            check_permission(McpRole.READ, active_role)
+            from portfolio_engine.app.schemas import TearsheetRequest
+            from portfolio_engine.app.services import (
+                STUDIO_ANALYSIS_RUNS,
+                generate_app_tearsheet,
+            )
+            from portfolio_engine.reporting.formats import (
+                tearsheet_to_html,
+                tearsheet_to_json,
+                tearsheet_to_markdown,
+            )
+            from portfolio_engine.reporting.tearsheet import generate_tearsheet
+
+            clean_id = identifier.strip()
+
+            if clean_id in STUDIO_ANALYSIS_RUNS:
+                sheet = generate_app_tearsheet(
+                    TearsheetRequest(run_id=clean_id, format=clean_format)  # type: ignore[arg-type]
+                )
+                result = {
+                    "status": "COMPLETED",
+                    "identifier": clean_id,
+                    "format": clean_format,
+                    "title": sheet["title"],
+                    "content": sheet["content"],
+                }
+            else:
+                rec = get_backtest_record(clean_id.upper(), data_store._conn)
+                nav_data = rec["nav"]
+                if not nav_data:
+                    raise McpError(
+                        code=McpErrorCode.INSTRUMENT_NOT_FOUND,
+                        message=f"Experiment '{clean_id}' has no NAV series.",
+                    )
+                df_nav = pd.DataFrame(nav_data)
+                df_nav["date"] = pd.to_datetime(df_nav["date"])
+                nav_series = df_nav.set_index("date")["nav"].astype(float)
+                if getattr(nav_series.index, "tz", None) is not None:
+                    nav_series.index = pd.DatetimeIndex(nav_series.index).tz_localize(
+                        None
+                    )
+
+                bench_nav_series = None
+                bench_symbol = rec.get("benchmark")
+                if bench_symbol:
+                    try:
+                        bench_bars = data_store.get_market_bars(
+                            [bench_symbol],
+                            start=nav_series.index[0].date().isoformat(),
+                            end=nav_series.index[-1].date().isoformat(),
+                        )
+                        if not bench_bars.empty:
+                            b_df = bench_bars.set_index("timestamp")["close"].astype(
+                                float
+                            )
+                            if getattr(b_df.index, "tz", None) is not None:
+                                b_df.index = pd.DatetimeIndex(b_df.index).tz_localize(
+                                    None
+                                )
+                            bench_nav_series = b_df
+                    except Exception:
+                        pass
+
+                tearsheet = generate_tearsheet(
+                    nav_or_returns=nav_series,
+                    benchmark_nav_or_returns=bench_nav_series,
+                    title=f"Tearsheet - {rec.get('strategy_name', clean_id)}",
+                    is_nav=True,
+                )
+
+                if clean_format == "html":
+                    content = tearsheet_to_html(tearsheet)
+                elif clean_format == "markdown":
+                    content = tearsheet_to_markdown(tearsheet)
+                else:
+                    content = tearsheet_to_json(tearsheet)
+
+                result = {
+                    "status": "COMPLETED",
+                    "identifier": clean_id,
+                    "format": clean_format,
+                    "title": tearsheet.title,
+                    "content": content,
+                }
+
+            if audit:
+                audit.record(
+                    tool_name=tool_name,
+                    role=active_role.name,
+                    arguments=args,
+                    status="SUCCESS",
+                    duration_ms=(time.perf_counter() - t0) * 1000.0,
+                )
+            return result
+        except McpError as exc:
+            if audit:
+                audit.record(
+                    tool_name=tool_name,
+                    role=active_role.name,
+                    arguments=args,
+                    status="ERROR",
+                    duration_ms=(time.perf_counter() - t0) * 1000.0,
+                    error_code=exc.code,
+                    error_message=exc.message,
+                )
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(
+                code=McpErrorCode.INTERNAL_ERROR,
+                message=f"Failed to export tearsheet: {exc}",
             ).to_dict()
 
     return mcp
