@@ -73,6 +73,7 @@ class PortfolioStudioApp {
       costsBps: 5.0,
       slippageBps: 2.0,
       riskFreeRate: 0.0,
+      returnEstimation: 'historical',
       capital: 10000.0,
       customWeights: { SPY: 0.30, TLT: 0.40, IEF: 0.15, GLD: 0.075, DBC: 0.075, CASH: 0 },
       chartMode: 'nav', // 'nav' | 'rolling_vol' | 'rolling_sharpe'
@@ -147,6 +148,8 @@ class PortfolioStudioApp {
     this.costsInput = document.getElementById('costs-input');
     this.slippageInput = document.getElementById('slippage-input');
     this.riskFreeInput = document.getElementById('risk-free-input');
+    this.returnEstimationGroup = document.getElementById('return-estimation-group');
+    this.returnEstimationSelect = document.getElementById('return-estimation-select');
     this.capitalInput = document.getElementById('capital-input');
     this.btnRunAnalysis = document.getElementById('btn-run-analysis');
     this.btnToggleAdvanced = document.getElementById('btn-toggle-advanced');
@@ -403,6 +406,10 @@ class PortfolioStudioApp {
 
     this.constructionModeButtons.forEach((button) => {
       button.addEventListener('click', () => this.setConstructionMode(button.dataset.mode));
+    });
+    this.returnEstimationSelect.addEventListener('change', () => {
+      this.state.returnEstimation = this.returnEstimationSelect.value;
+      this.validateAssetRows();
     });
 
     this.assetTableBody.addEventListener('input', (event) => {
@@ -721,6 +728,7 @@ class PortfolioStudioApp {
     });
     this.presetControlGroup.classList.toggle('hidden', mode !== 'preset');
     this.strategyControlGroup.classList.toggle('hidden', mode !== 'optimization');
+    this.returnEstimationGroup.classList.toggle('hidden', mode !== 'optimization');
     this.btnRunAnalysis.querySelector('span').textContent = mode === 'optimization'
       ? 'Optimiser et analyser'
       : 'Analyser le portefeuille';
@@ -779,6 +787,13 @@ class PortfolioStudioApp {
       && Math.abs(cash.minWeight - cash.maxWeight) > 1e-9
     ) {
       errors.push('Avec cet optimiseur, le poids Cash doit être fixé (minimum = maximum).');
+    }
+    if (
+      this.state.constructionMode === 'optimization'
+      && this.state.returnEstimation === 'black_litterman'
+      && !['maximum_sharpe', 'mean_variance'].includes(this.state.strategy)
+    ) {
+      errors.push('Black-Litterman requiert Maximum Sharpe ou Mean-Variance.');
     }
 
     this.assetTotals.innerHTML = `
@@ -884,6 +899,7 @@ class PortfolioStudioApp {
     this.state.costsBps = readNumber(this.costsInput, 5.0);
     this.state.slippageBps = readNumber(this.slippageInput, 2.0);
     this.state.riskFreeRate = readNumber(this.riskFreeInput, 0.0) / 100.0;
+    this.state.returnEstimation = this.returnEstimationSelect.value;
     this.state.capital = readNumber(this.capitalInput, 10000.0);
 
     const payload = {
@@ -898,6 +914,9 @@ class PortfolioStudioApp {
       transaction_cost_bps: this.state.costsBps,
       slippage_bps: this.state.slippageBps,
       risk_free_rate: this.state.riskFreeRate,
+      return_estimation: this.state.constructionMode === 'optimization'
+        ? this.state.returnEstimation
+        : 'historical',
     };
     if (this.state.evaluationMode === 'out_of_sample') {
       payload.train_end_date = this.state.trainEndDate;
@@ -951,6 +970,7 @@ class PortfolioStudioApp {
           start_date: this.state.startDate,
           end_date: this.state.endDate,
           risk_free_rate: this.state.riskFreeRate,
+          return_estimation: this.state.returnEstimation,
           num_frontier_points: 35,
         }),
       });
@@ -977,7 +997,10 @@ class PortfolioStudioApp {
     this.badgeMethodology.textContent = data.evaluation_mode === 'out_of_sample'
       ? 'OOS · poids estimés avant évaluation'
       : 'IN-SAMPLE · pas un backtest OOS';
-    this.analysisProvenance.textContent = ` Données ${data.data_start_date}–${data.data_end_date} : ${data.data_source}. Exécution : ${data.execution_price_convention}. Rendement : ${data.total_return_convention}. Hypothèses : ${data.assumptions.transaction_cost_bps} bps de frais, ${data.assumptions.slippage_bps} bps de slippage et ${data.assumptions.periods_per_year} séances/an. Cash USD rémunéré à ${(data.assumptions.risk_free_rate * 100).toFixed(2)} %, sans volatilité ni coût d’exécution. Rendements espérés historiques ; Black-Litterman n’est pas appliqué à ce run.`;
+    const estimation = data.assumptions.return_estimation === 'black_litterman'
+      ? `Rendements Black-Litterman : prior d’équilibre équipondéré, aversion ${data.assumptions.black_litterman_risk_aversion}, τ ${data.assumptions.black_litterman_tau}, ${data.assumptions.black_litterman_view_count} vue(s).`
+      : 'Rendements espérés historiques annualisés.';
+    this.analysisProvenance.textContent = ` Données ${data.data_start_date}–${data.data_end_date} : ${data.data_source}. Exécution : ${data.execution_price_convention}. Rendement : ${data.total_return_convention}. Hypothèses : ${data.assumptions.transaction_cost_bps} bps de frais, ${data.assumptions.slippage_bps} bps de slippage et ${data.assumptions.periods_per_year} séances/an. Cash USD rémunéré à ${(data.assumptions.risk_free_rate * 100).toFixed(2)} %, sans volatilité ni coût d’exécution. ${estimation}`;
     this.badgeObs.textContent = `${kpi.total_observations} séances (${kpi.calendar_years.toFixed(1)} ans)`;
     
     this.benchLabelBinds.forEach((el) => {
