@@ -108,6 +108,39 @@ def test_analysis_accounts_for_explicit_cash_target(market_prices: None) -> None
     assert cash["risk_contribution"] == 0.0
 
 
+def test_analysis_monitors_drift_against_its_target_weights(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    index = pd.date_range("2024-01-01", periods=8, freq="B")
+    prices = pd.DataFrame(
+        {
+            "SPY": [100, 110, 125, 145, 170, 190, 220, 250],
+            "TLT": [100, 100, 100, 100, 100, 100, 100, 100],
+        },
+        index=index,
+    )
+    monkeypatch.setattr(
+        services,
+        "load_aligned_market_and_total_return_prices",
+        lambda *_: (prices, prices),
+    )
+    response = TestClient(app).post(
+        "/api/analyze",
+        json={
+            "transaction_cost_bps": 0.0,
+            "slippage_bps": 0.0,
+            "assets": [
+                {"ticker": "SPY", "target_weight": 0.5},
+                {"ticker": "TLT", "target_weight": 0.5},
+            ],
+        },
+    )
+
+    assert response.status_code == 200
+    alerts = response.json()["monitoring_alerts"]
+    assert any(alert["rule"] == "ALLOCATION_DRIFT" for alert in alerts)
+
+
 def test_simulation_rejects_fixed_weights_outside_asset_bounds() -> None:
     response = TestClient(app).post(
         "/api/validation-simulation",
