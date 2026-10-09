@@ -214,6 +214,12 @@ def test_analysis_service_and_endpoint(mock_aligned_prices: pd.DataFrame) -> Non
         res["execution_price_convention"]
         == "Yahoo raw Close; next-observation execution"
     )
+    factor = res["factor_decomposition"]
+    assert factor is not None
+    assert factor["observations"] > 30
+    assert factor["adjusted_r_squared"] <= factor["r_squared"]
+    assert factor["alpha_p_value"] >= 0.0
+    assert "Brinson indisponible" in factor["attribution_status"]
 
 
 def test_analysis_rejects_incomplete_custom_weights() -> None:
