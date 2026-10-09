@@ -101,7 +101,7 @@ def test_studio_has_shared_visibility_and_accessible_status_styles() -> None:
     script_response = client.get("/js/app.js")
     assert script_response.status_code == 200
     assert "assets: this.assetPayload" in script_response.text
-    assert "Black-Litterman n’est pas appliqué" in script_response.text
+    assert "Black-Litterman : prior d’équilibre équipondéré" in script_response.text
 
 
 def test_presets_endpoint() -> None:
@@ -201,6 +201,10 @@ def test_analysis_service_and_endpoint(mock_aligned_prices: pd.DataFrame) -> Non
         "risk_free_rate": 0.015,
         "rebalance_frequency": "monthly",
         "periods_per_year": 252.0,
+        "return_estimation": "historical",
+        "black_litterman_risk_aversion": None,
+        "black_litterman_tau": None,
+        "black_litterman_view_count": 0,
     }
     assert res["trading_summary"]["fill_count"] > 0
     assert res["trading_summary"]["total_transaction_cost"] > 0.0
