@@ -125,6 +125,9 @@ async def test_mcp_strategy_capabilities(mem_store: DataStore) -> None:
 
     assert "ledoit_wolf" in [c["method"] for c in data["covariance_estimators"]]
     assert "monthly" in data["rebalancing_frequencies"]
+    assert "none" in data["rebalancing_frequencies"]
+    assert "buy_cost_bps" in data["execution_parameters"]
+    assert "fixed_buy_cost" in data["execution_parameters"]
 
 
 @pytest.mark.anyio

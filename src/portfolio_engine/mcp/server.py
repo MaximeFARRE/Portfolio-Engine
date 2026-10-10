@@ -116,8 +116,10 @@ def create_mcp_server(
 
             @functools.wraps(fn)
             def wrapper(*args: Any, **kwargs: Any) -> Any:
-                effective_api = api_url or (
-                    detect_api_url() if store is None else None
+                effective_api = (
+                    detect_api_url(api_url)
+                    if api_url is not None
+                    else (detect_api_url() if store is None else None)
                 )
                 if effective_api:
                     sig = inspect.signature(fn)
@@ -314,6 +316,7 @@ def create_mcp_server(
                     },
                 ],
                 "rebalancing_frequencies": [
+                    "none",
                     "daily",
                     "weekly",
                     "monthly",
@@ -322,6 +325,10 @@ def create_mcp_server(
                 ],
                 "execution_parameters": {
                     "transaction_cost_bps": "float (proportional fee in bps)",
+                    "buy_cost_bps": "float | null (optional separate buy fee in bps)",
+                    "sell_cost_bps": "float | null (optional separate sell fee in bps)",
+                    "fixed_buy_cost": "float (fixed fee in portfolio currency per buy order)",
+                    "fixed_sell_cost": "float (fixed fee in portfolio currency per sell order)",
                     "slippage_bps": "float (slippage penalty in bps)",
                     "initial_cash": "float (starting capital)",
                 },
@@ -1196,7 +1203,12 @@ def create_mcp_server(
         benchmark: str | None = None,
         initial_cash: float = 100_000.0,
         transaction_cost_bps: float = 5.0,
+        buy_cost_bps: float | None = None,
+        sell_cost_bps: float | None = None,
+        fixed_buy_cost: float = 0.0,
+        fixed_sell_cost: float = 0.0,
         slippage_bps: float = 5.0,
+        rebalance_override: str | None = None,
     ) -> dict[str, Any]:
         """Execute next-observation strategy backtest and persist experiment results."""
         t0 = time.perf_counter()
@@ -1206,6 +1218,7 @@ def create_mcp_server(
             "start": start,
             "end": end,
             "benchmark": benchmark,
+            "rebalance_override": rebalance_override,
         }
         try:
             check_permission(McpRole.RUN, active_role)
@@ -1217,7 +1230,12 @@ def create_mcp_server(
                 benchmark=benchmark,
                 initial_cash=initial_cash,
                 transaction_cost_bps=transaction_cost_bps,
+                buy_cost_bps=buy_cost_bps,
+                sell_cost_bps=sell_cost_bps,
+                fixed_buy_cost=fixed_buy_cost,
+                fixed_sell_cost=fixed_sell_cost,
                 slippage_bps=slippage_bps,
+                rebalance_override=rebalance_override,
                 data_store=data_store,
                 strategy_registry=strat_registry,
             )
@@ -1854,18 +1872,29 @@ def create_mcp_server(
             factor_info = None
             if bench_symbol and len(port_returns) > 30:
                 try:
-                    bench_bars = data_store.get_market_bars(
-                        [bench_symbol],
+                    bench_series = data_store.get_prices(
+                        bench_symbol,
                         start=port_returns.index[0].date().isoformat(),
                         end=port_returns.index[-1].date().isoformat(),
                     )
-                    if not bench_bars.empty:
-                        bench_nav = bench_bars["close"].astype(float)
-                        bench_rets = bench_nav.pct_change().dropna()
-                        common_idx = port_returns.index.intersection(bench_rets.index)
+                    if not bench_series.empty:
+                        bench_rets = bench_series.astype(float).pct_change().dropna()
+                        p_series = port_returns.copy()
+                        p_series.index = pd.DatetimeIndex(
+                            p_series.index.tz_localize(None)
+                            if p_series.index.tz
+                            else p_series.index
+                        ).normalize()
+                        b_series = bench_rets.copy()
+                        b_series.index = pd.DatetimeIndex(
+                            b_series.index.tz_localize(None)
+                            if b_series.index.tz
+                            else b_series.index
+                        ).normalize()
+                        common_idx = p_series.index.intersection(b_series.index)
                         if len(common_idx) > 30:
-                            p_ret = port_returns.loc[common_idx]
-                            b_ret = bench_rets.loc[common_idx]
+                            p_ret = p_series.loc[common_idx]
+                            b_ret = b_series.loc[common_idx]
                             cov_mat = np.cov(p_ret, b_ret)
                             beta = (
                                 float(cov_mat[0, 1] / cov_mat[1, 1])

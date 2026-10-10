@@ -204,6 +204,10 @@ class SystematicStrategy:
         if len(returns) < 2 or len(assets) == 1:
             return pd.Series(1.0 / len(assets), index=assets, dtype=float)
 
+        n_assets = len(assets)
+        eff_ub = max(self.upper_bounds, 1.0 / n_assets)
+        eff_lb = min(self.lower_bounds, 1.0 / n_assets)
+
         if self.method == "equal_weight":
             return equal_weight(returns.columns)
 
@@ -211,8 +215,8 @@ class SystematicStrategy:
             return minimum_cvar(
                 returns,
                 confidence_level=self.cvar_confidence,
-                lower_bounds=self.lower_bounds,
-                upper_bounds=self.upper_bounds,
+                lower_bounds=eff_lb,
+                upper_bounds=eff_ub,
                 target_return=self.target_return,
             )
 
@@ -233,8 +237,8 @@ class SystematicStrategy:
                 mu,
                 cov,
                 risk_aversion=self.risk_aversion,
-                lower_bounds=self.lower_bounds,
-                upper_bounds=self.upper_bounds,
+                lower_bounds=eff_lb,
+                upper_bounds=eff_ub,
                 target_return=self.target_return,
             )
 
@@ -244,18 +248,18 @@ class SystematicStrategy:
                 mu,
                 cov,
                 risk_free_rate=self.risk_free_rate,
-                lower_bounds=self.lower_bounds,
-                upper_bounds=self.upper_bounds,
+                lower_bounds=eff_lb,
+                upper_bounds=eff_ub,
             )
 
         if self.method == "equal_risk_contribution":
             return equal_risk_contribution(
-                cov, lower_bounds=self.lower_bounds, upper_bounds=self.upper_bounds
+                cov, lower_bounds=eff_lb, upper_bounds=eff_ub
             )
 
         if self.method == "maximum_diversification":
             return maximum_diversification(
-                cov, lower_bounds=self.lower_bounds, upper_bounds=self.upper_bounds
+                cov, lower_bounds=eff_lb, upper_bounds=eff_ub
             )
 
         if self.method == "hierarchical_risk_parity":

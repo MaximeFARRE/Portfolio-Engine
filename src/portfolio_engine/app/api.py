@@ -245,7 +245,7 @@ async def api_mcp_invoke(request: McpInvokeRequest) -> dict[str, Any]:
     from portfolio_engine.mcp.server import create_mcp_server
 
     try:
-        server = create_mcp_server(role=request.role)
+        server = create_mcp_server(role=request.role, api_url="disabled")
         res = await server.call_tool(request.tool_name, request.arguments)
 
         if isinstance(res, CallToolResult):

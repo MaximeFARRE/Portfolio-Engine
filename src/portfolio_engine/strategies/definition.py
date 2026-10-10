@@ -39,7 +39,7 @@ METHOD_ALIASES: dict[str, StrategyMethod] = {
     "static": "fixed_allocation",
 }
 
-RebalanceFrequency = Literal["daily", "weekly", "monthly", "quarterly", "annual"]
+RebalanceFrequency = Literal["daily", "weekly", "monthly", "quarterly", "annual", "none", "never"]
 
 
 class AllocationSpec(BaseModel):
@@ -272,10 +272,10 @@ def validate_strategy_definition(
 
     canon_method = normalize_method(strat.allocation.type)
     if canon_method == "fixed_allocation":
-        fw = strat.allocation.parameters.get("fixed_weights")
+        fw = strat.allocation.parameters.get("fixed_weights") or strat.allocation.parameters.get("weights")
         if not fw or not isinstance(fw, dict):
             errors.append(
-                "fixed_allocation requires 'fixed_weights' dict in parameters."
+                "fixed_allocation requires 'fixed_weights' (or 'weights') dict in parameters."
             )
         else:
             clean_fw = {k.strip().upper(): float(v) for k, v in fw.items()}
@@ -303,7 +303,7 @@ def compile_strategy(definition: StrategyDefinition) -> PortfolioStrategy:
 
     fixed_weights = None
     if canon_method == "fixed_allocation":
-        raw_fw = params.get("fixed_weights", {})
+        raw_fw = params.get("fixed_weights") or params.get("weights") or {}
         fixed_weights = {k.strip().upper(): float(v) for k, v in raw_fw.items()}
 
     has_signals = bool(definition.signals and definition.signals.type.lower() != "none")

@@ -63,6 +63,9 @@ def _generate_rebalance_dates(
     index: pd.DatetimeIndex, frequency: str
 ) -> list[pd.Timestamp]:
     """Generate calendar period end dates strictly preceding the final observation."""
+    if frequency.lower() in ("none", "never", "aucun", "buy_and_hold", "static"):
+        return [pd.Timestamp(index[0])]
+
     period_freq = {
         "daily": "D",
         "weekly": "W",
@@ -147,7 +150,12 @@ def run_strategy_backtest(
     benchmark: str | None = None,
     initial_cash: float = 100_000.0,
     transaction_cost_bps: float = 5.0,
+    buy_cost_bps: float | None = None,
+    sell_cost_bps: float | None = None,
+    fixed_buy_cost: float = 0.0,
+    fixed_sell_cost: float = 0.0,
     slippage_bps: float = 5.0,
+    rebalance_override: str | None = None,
     data_store: DataStore | None = None,
     strategy_registry: StrategyRegistry | None = None,
 ) -> dict[str, Any]:
@@ -192,8 +200,9 @@ def run_strategy_backtest(
 
     opt_strat = compile_strategy(strat_def)
     strategy_market = market_prices[strat_def.universe]
+    effective_rebalance = (rebalance_override or strat_def.rebalance).strip().lower()
     rebalance_dates = _generate_rebalance_dates(
-        cast_idx := pd.DatetimeIndex(strategy_market.index), strat_def.rebalance
+        cast_idx := pd.DatetimeIndex(strategy_market.index), effective_rebalance
     )
     if not rebalance_dates:
         rebalance_dates = [pd.Timestamp(cast_idx[0])]
@@ -207,6 +216,10 @@ def run_strategy_backtest(
 
     exec_config = ExecutionConfig(
         transaction_cost_rate=transaction_cost_bps / 10_000.0,
+        buy_cost_rate=buy_cost_bps / 10_000.0 if buy_cost_bps is not None else None,
+        sell_cost_rate=sell_cost_bps / 10_000.0 if sell_cost_bps is not None else None,
+        fixed_buy_cost=fixed_buy_cost,
+        fixed_sell_cost=fixed_sell_cost,
         slippage_rate=slippage_bps / 10_000.0,
     )
 
@@ -241,6 +254,64 @@ def run_strategy_backtest(
     var_99 = float(historical_var(returns, 0.99)) if len(returns) > 1 else 0.0
     cvar_99 = float(historical_cvar(returns, 0.99)) if len(returns) > 1 else 0.0
 
+    # Rebalance analytics
+    fills_by_date: dict[str, list[Any]] = {}
+    for f in backtest_res.fills:
+        d_str = str(f.timestamp.date())
+        fills_by_date.setdefault(d_str, []).append(f)
+
+    date_keys = sorted(fills_by_date.keys())
+    is_buy_and_hold = effective_rebalance in ("none", "never", "aucun", "buy_and_hold")
+    rebalance_dates_list = (
+        date_keys[1:] if not is_buy_and_hold and len(date_keys) > 1 else []
+    )
+    total_rebalances = len(rebalance_dates_list)
+    years = (
+        (pd.Timestamp(end) - pd.Timestamp(start)).days / 365.25
+        if pd.Timestamp(end) > pd.Timestamp(start)
+        else 1.0
+    )
+    rebalances_per_year = round(total_rebalances / max(years, 1.0 / 12.0), 2)
+
+    total_buys = sum(1 for f in backtest_res.fills if f.fill.order.quantity > 0)
+    total_sells = sum(1 for f in backtest_res.fills if f.fill.order.quantity < 0)
+    total_trades = total_buys + total_sells
+    avg_trades_per_rebal = (
+        round(total_trades / total_rebalances, 1) if total_rebalances > 0 else 0.0
+    )
+
+    rebalance_events: list[dict[str, Any]] = []
+    for idx, d_str in enumerate(date_keys):
+        day_fills = fills_by_date[d_str]
+        b_cnt = sum(1 for f in day_fills if f.fill.order.quantity > 0)
+        s_cnt = sum(1 for f in day_fills if f.fill.order.quantity < 0)
+        day_cost = sum(f.fill.transaction_cost for f in day_fills)
+        rebalance_events.append(
+            {
+                "date": d_str,
+                "type": "initial_allocation" if idx == 0 else "rebalance",
+                "buy_trades": b_cnt,
+                "sell_trades": s_cnt,
+                "total_trades": b_cnt + s_cnt,
+                "total_cost": round(day_cost, 2),
+                "traded_symbols": sorted(
+                    list({f.fill.order.instrument.symbol for f in day_fills})
+                ),
+            }
+        )
+
+    rebalance_stats = {
+        "is_buy_and_hold": is_buy_and_hold,
+        "rebalance_frequency": effective_rebalance,
+        "total_rebalances": total_rebalances,
+        "rebalances_per_year": rebalances_per_year,
+        "total_trades": total_trades,
+        "buy_trades": total_buys,
+        "sell_trades": total_sells,
+        "avg_trades_per_rebalance": avg_trades_per_rebal,
+        "events": rebalance_events,
+    }
+
     metrics: dict[str, Any] = {
         "cagr": round(float(cagr_val), 4),
         "annual_volatility": round(float(vol_val), 4),
@@ -254,6 +325,11 @@ def run_strategy_backtest(
         "best_day": round(float(best_day), 4),
         "worst_day": round(float(worst_day), 4),
         "observations": len(returns),
+        "rebalance_count": total_rebalances,
+        "rebalances_per_year": rebalances_per_year,
+        "buy_trades": total_buys,
+        "sell_trades": total_sells,
+        "total_trades": total_trades,
     }
 
     risk_metrics = {
@@ -330,6 +406,7 @@ def run_strategy_backtest(
             "total_return": metrics["total_return"],
             "total_costs": metrics["total_costs"],
         },
+        "rebalance_stats": rebalance_stats,
     }
 
 
