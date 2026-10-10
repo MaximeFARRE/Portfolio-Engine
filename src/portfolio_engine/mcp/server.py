@@ -2057,15 +2057,20 @@ def create_mcp_server(
             ).to_dict()
 
     @tool()
-    def get_economic_calendar(force_refresh: bool = False) -> dict[str, Any]:
+    def get_economic_calendar(
+        category: str | None = None,
+        force_refresh: bool = False,
+    ) -> dict[str, Any]:
         """Retrieve 15-day major economic calendar window (J-7 to J+7) with market impacts.
 
         Args:
+            category: Optional category filter: 'central_bank', 'inflation', 'employment',
+                      'activity_pmi', 'consumer', or None/'all' for all events.
             force_refresh: Force bypass cache and query live calendar sources.
         """
         t0 = time.perf_counter()
         tool_name = "get_economic_calendar"
-        args = {"force_refresh": force_refresh}
+        args = {"category": category, "force_refresh": force_refresh}
         try:
             check_permission(McpRole.READ, active_role)
             from portfolio_engine.app.services import get_economic_calendar_service
@@ -2075,6 +2080,17 @@ def create_mcp_server(
             )
             result = res.model_dump()
             result["status"] = "COMPLETED"
+
+            clean_cat = category.strip().lower() if category and category.strip() else None
+            if clean_cat and clean_cat != "all":
+                filtered_events = [
+                    ev for ev in result.get("all_events", [])
+                    if ev.get("category", "").lower() == clean_cat
+                ]
+                result["filtered_category"] = clean_cat
+                result["filtered_events_count"] = len(filtered_events)
+                result["filtered_events"] = filtered_events
+
             if audit:
                 audit.record(
                     tool_name=tool_name,

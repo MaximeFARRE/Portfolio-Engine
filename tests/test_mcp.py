@@ -248,7 +248,7 @@ async def test_mcp_macro_tools(mem_store: DataStore) -> None:
 
     server = create_mcp_server(role=McpRole.READ, store=mem_store)
 
-    # 1. Test get_macro_snapshot
+    # 1. Test get_macro_snapshot and get_macro_regimes
     res_snap = await server.call_tool("get_macro_snapshot", {})
     assert isinstance(res_snap, CallToolResult)
     assert not res_snap.is_error
@@ -257,6 +257,14 @@ async def test_mcp_macro_tools(mem_store: DataStore) -> None:
     assert "active_quadrant" in snap
     assert "credit_spread_hy" in snap
     assert "yield_curve_spread_10y_2y" in snap
+
+    res_regimes = await server.call_tool("get_macro_regimes", {})
+    assert isinstance(res_regimes, CallToolResult)
+    assert not res_regimes.is_error
+    regimes_data = res_regimes.structured_content
+    assert regimes_data["status"] == "COMPLETED"
+    assert "indicators" in regimes_data
+    assert "active_quadrant" in regimes_data
 
     # 2. Test get_macro_series
     res_series = await server.call_tool(
@@ -426,11 +434,12 @@ async def test_mcp_portfolio_macro_attribution(mem_store: DataStore) -> None:
 
 
 @pytest.mark.anyio
-async def test_mcp_economic_calendar(mem_store: InMemoryDataStore) -> None:
+async def test_mcp_economic_calendar(mem_store: DataStore) -> None:
     server = create_mcp_server(
         role=McpRole.READ,
         store=mem_store,
     )
+    # 1. Fetch full calendar
     res = await server.call_tool("get_economic_calendar", {})
     assert isinstance(res, CallToolResult)
     assert not res.is_error
@@ -441,5 +450,19 @@ async def test_mcp_economic_calendar(mem_store: InMemoryDataStore) -> None:
     assert "days" in data
     assert len(data["days"]) >= 14
     assert "all_events" in data
+
+    # 2. Fetch category-filtered calendar
+    res_cat = await server.call_tool(
+        "get_economic_calendar", {"category": "central_bank"}
+    )
+    assert isinstance(res_cat, CallToolResult)
+    assert not res_cat.is_error
+    cat_data = res_cat.structured_content
+    assert cat_data["status"] == "COMPLETED"
+    assert cat_data.get("filtered_category") == "central_bank"
+    assert "filtered_events" in cat_data
+    for ev in cat_data["filtered_events"]:
+        assert ev["category"] == "central_bank"
+
 
 
