@@ -884,7 +884,8 @@ html, body {
 button:focus-visible,
 a:focus-visible,
 input:focus-visible,
-select:focus-visible {
+select:focus-visible,
+summary:focus-visible {
   outline: 3px solid var(--accent-primary-glow);
   outline-offset: 2px;
 }
@@ -1041,6 +1042,35 @@ select:focus-visible {
 .dashboard-content[data-analysis-state="content"] .subtab-pane + .subtab-pane {
   padding-top: 20px;
   border-top: 1px solid var(--border-subtle);
+}
+
+.analysis-expert-section {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
+}
+.analysis-expert-section > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 15px 18px;
+  color: var(--text-primary);
+  font: 700 14px var(--font-heading);
+  cursor: pointer;
+}
+.analysis-expert-section > summary span {
+  color: var(--text-muted);
+  font: 500 12px var(--font-body);
+}
+.analysis-expert-section[open] > summary {
+  border-bottom: 1px solid var(--border-subtle);
+}
+.analysis-expert-section > .subtab-pane {
+  padding: 16px;
+}
+.analysis-expert-section:not([open]) > .subtab-pane {
+  display: none !important;
 }
 
 /* Overview 4 Header Summary Cards */
