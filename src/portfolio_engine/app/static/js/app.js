@@ -385,8 +385,29 @@ class PortfolioStudioApp {
     this.previewNotfoundText = document.getElementById('preview-notfound-text');
     this.assetLookupTimeout = null;
 
+    // Multi-Asset Comparison in Hub
+    this.hubSelectAllCheckbox = document.getElementById('hub-select-all');
+    this.btnCompareHubAssets = document.getElementById('btn-compare-hub-assets');
+    this.hubSelectedCount = document.getElementById('hub-selected-count');
+    this.modalCompareAssets = document.getElementById('modal-compare-assets');
+    this.btnCloseCompareModal = document.getElementById('btn-close-compare-modal');
+    this.compareModalSubtitle = document.getElementById('compare-modal-subtitle');
+    this.comparePeriodPills = document.getElementById('compare-period-pills');
+    this.comparePeriodDates = document.getElementById('compare-period-dates');
+    this.compareLoading = document.getElementById('compare-loading');
+    this.compareError = document.getElementById('compare-error');
+    this.compareContent = document.getElementById('compare-content');
+    this.compareChartSvg = document.getElementById('compare-chart-svg');
+    this.compareChartTooltip = document.getElementById('compare-chart-tooltip');
+    this.compareChartLegend = document.getElementById('compare-chart-legend');
+    this.compareMetricsTbody = document.getElementById('compare-metrics-tbody');
+    this.correlationMatrixContainer = document.getElementById('correlation-matrix-container');
+
     this.hubAssets = [];
     this.hubFilterText = '';
+    this.selectedHubSymbols = new Set();
+    this.compareActivePeriod = '1Y';
+    this.currentCompareData = null;
 
     this.currentTournamentExperiment = null;
     this.selectedCandidate = null;
@@ -850,6 +871,40 @@ class PortfolioStudioApp {
           this.inputAssetIdentifier.value = sym;
           this.lookupAssetMetadata(sym);
         }
+      });
+    }
+
+    // Hub Multi-Asset Selection & Compare Listeners
+    if (this.hubSelectAllCheckbox) {
+      this.hubSelectAllCheckbox.addEventListener('change', (e) => {
+        this.toggleHubSelectAll(e.target.checked);
+      });
+    }
+
+    if (this.btnCompareHubAssets) {
+      this.btnCompareHubAssets.addEventListener('click', () => {
+        this.openCompareAssetsModal();
+      });
+    }
+
+    if (this.btnCloseCompareModal) {
+      this.btnCloseCompareModal.addEventListener('click', () => {
+        this.closeCompareAssetsModal();
+      });
+    }
+
+    if (this.comparePeriodPills) {
+      this.comparePeriodPills.addEventListener('click', (e) => {
+        const btn = e.target.closest('.compare-pill');
+        if (!btn || !btn.dataset.period) return;
+        const newPeriod = btn.dataset.period;
+        if (newPeriod === this.compareActivePeriod) return;
+
+        this.compareActivePeriod = newPeriod;
+        this.comparePeriodPills.querySelectorAll('.compare-pill').forEach((p) => p.classList.remove('active'));
+        btn.classList.add('active');
+
+        this.loadAssetComparison();
       });
     }
 
@@ -4183,6 +4238,7 @@ class PortfolioStudioApp {
       const geo = item.geo_region || 'États-Unis';
       const sector = item.sector_type || 'Actions';
       const dateStr = item.last_date || '—';
+      const isChecked = this.selectedHubSymbols.has(sym);
 
       let perfBadge = '<span class="hub-perf-badge hub-perf-neutral">—</span>';
       if (item.return_1y !== null && item.return_1y !== undefined && !isNaN(item.return_1y)) {
@@ -4198,6 +4254,9 @@ class PortfolioStudioApp {
 
       return `
         <tr data-symbol="${sym}">
+          <td class="col-select" style="text-align: center;">
+            <input type="checkbox" class="hub-row-checkbox" data-symbol="${sym}" ${isChecked ? 'checked' : ''} />
+          </td>
           <td class="col-ticker">${sym}</td>
           <td class="col-name" style="font-weight: 500;">${name}</td>
           <td class="col-isin">${isin}</td>
@@ -4221,6 +4280,22 @@ class PortfolioStudioApp {
 
     this.hubAssetsTbody.innerHTML = rowsHtml;
 
+    // Attach row checkbox handlers
+    const rowCheckboxes = this.hubAssetsTbody.querySelectorAll('.hub-row-checkbox');
+    rowCheckboxes.forEach((cb) => {
+      cb.addEventListener('change', (e) => {
+        e.stopPropagation();
+        const sym = cb.dataset.symbol;
+        if (!sym) return;
+        if (cb.checked) {
+          this.selectedHubSymbols.add(sym);
+        } else {
+          this.selectedHubSymbols.delete(sym);
+        }
+        this.updateHubSelectionUI(filtered);
+      });
+    });
+
     // Attach delete handlers
     const deleteButtons = this.hubAssetsTbody.querySelectorAll('button[data-action="delete-asset"]');
     deleteButtons.forEach((btn) => {
@@ -4230,6 +4305,459 @@ class PortfolioStudioApp {
         if (symbol) this.deleteHubAsset(symbol);
       });
     });
+
+    this.updateHubSelectionUI(filtered);
+  }
+
+  updateHubSelectionUI(filteredList = null) {
+    const count = this.selectedHubSymbols.size;
+    if (this.hubSelectedCount) {
+      this.hubSelectedCount.textContent = count.toString();
+    }
+    if (this.btnCompareHubAssets) {
+      this.btnCompareHubAssets.disabled = count < 2;
+    }
+    if (this.hubSelectAllCheckbox) {
+      const list = filteredList || this.hubAssets;
+      const visibleSymbols = list.map((a) => a.symbol).filter(Boolean);
+      if (visibleSymbols.length === 0) {
+        this.hubSelectAllCheckbox.checked = false;
+        this.hubSelectAllCheckbox.indeterminate = false;
+      } else {
+        const selectedVisibleCount = visibleSymbols.filter((s) => this.selectedHubSymbols.has(s)).length;
+        if (selectedVisibleCount === visibleSymbols.length) {
+          this.hubSelectAllCheckbox.checked = true;
+          this.hubSelectAllCheckbox.indeterminate = false;
+        } else if (selectedVisibleCount > 0) {
+          this.hubSelectAllCheckbox.checked = false;
+          this.hubSelectAllCheckbox.indeterminate = true;
+        } else {
+          this.hubSelectAllCheckbox.checked = false;
+          this.hubSelectAllCheckbox.indeterminate = false;
+        }
+      }
+    }
+  }
+
+  toggleHubSelectAll(isChecked) {
+    const q = this.hubFilterText;
+    const filtered = this.hubAssets.filter((item) => {
+      if (!q) return true;
+      const s = (item.symbol || '').toLowerCase();
+      const n = (item.name || '').toLowerCase();
+      const isin = (item.isin || '').toLowerCase();
+      const sec = (item.sector_type || '').toLowerCase();
+      const geo = (item.geo_region || '').toLowerCase();
+      const curr = (item.currency || '').toLowerCase();
+      return s.includes(q) || n.includes(q) || isin.includes(q) || sec.includes(q) || geo.includes(q) || curr.includes(q);
+    });
+
+    filtered.forEach((item) => {
+      if (item.symbol) {
+        if (isChecked) {
+          this.selectedHubSymbols.add(item.symbol);
+        } else {
+          this.selectedHubSymbols.delete(item.symbol);
+        }
+      }
+    });
+
+    if (this.hubAssetsTbody) {
+      const checkboxes = this.hubAssetsTbody.querySelectorAll('.hub-row-checkbox');
+      checkboxes.forEach((cb) => {
+        const sym = cb.dataset.symbol;
+        cb.checked = this.selectedHubSymbols.has(sym);
+      });
+    }
+
+    this.updateHubSelectionUI(filtered);
+  }
+
+  openCompareAssetsModal() {
+    if (this.selectedHubSymbols.size < 2) return;
+    if (this.modalCompareAssets) {
+      this.modalCompareAssets.classList.remove('hidden');
+    }
+    this.loadAssetComparison();
+  }
+
+  closeCompareAssetsModal() {
+    if (this.modalCompareAssets) {
+      this.modalCompareAssets.classList.add('hidden');
+    }
+  }
+
+  async loadAssetComparison() {
+    const symbols = Array.from(this.selectedHubSymbols);
+    if (symbols.length < 2) return;
+
+    if (this.compareModalSubtitle) {
+      this.compareModalSubtitle.textContent = `Comparaison de ${symbols.length} actifs (${symbols.join(', ')}) • Période : ${this.compareActivePeriod}`;
+    }
+    if (this.compareLoading) this.compareLoading.classList.remove('hidden');
+    if (this.compareError) this.compareError.classList.add('hidden');
+    if (this.compareContent) this.compareContent.style.opacity = '0.4';
+
+    try {
+      const res = await fetch('/api/hub/compare', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          symbols: symbols,
+          period: this.compareActivePeriod,
+        }),
+      });
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ detail: 'Erreur lors du calcul de comparaison' }));
+        throw new Error(err.detail || 'Erreur lors du calcul');
+      }
+
+      const data = await res.json();
+      this.currentCompareData = data;
+      this.renderAssetComparison(data);
+    } catch (e) {
+      console.error('Erreur comparaison multi-actifs:', e);
+      if (this.compareError) {
+        this.compareError.textContent = `Erreur : ${e.message}`;
+        this.compareError.classList.remove('hidden');
+      }
+    } finally {
+      if (this.compareLoading) this.compareLoading.classList.add('hidden');
+      if (this.compareContent) this.compareContent.style.opacity = '1';
+    }
+  }
+
+  renderAssetComparison(data) {
+    if (!data || !Array.isArray(data.items) || data.items.length === 0) return;
+
+    const PALETTE = ['#38bdf8', '#10b981', '#f59e0b', '#ec4899', '#a855f7', '#06b6d4', '#f97316', '#14b8a6', '#6366f1', '#e11d48', '#84cc16'];
+    const symbolColors = new Map();
+    data.items.forEach((item, idx) => {
+      symbolColors.set(item.symbol, PALETTE[idx % PALETTE.length]);
+    });
+
+    if (this.comparePeriodDates) {
+      this.comparePeriodDates.textContent = `Du ${data.start_date} au ${data.end_date} (${data.trading_days} séances)`;
+    }
+
+    // 1. Legend
+    if (this.compareChartLegend) {
+      this.compareChartLegend.innerHTML = data.items.map((item) => {
+        const color = symbolColors.get(item.symbol);
+        const retPct = (item.total_return * 100).toFixed(2);
+        const sign = item.total_return >= 0 ? '+' : '';
+        return `
+          <div class="compare-legend-badge">
+            <span class="compare-legend-color" style="background-color: ${color};"></span>
+            <span>${item.symbol}</span>
+            <span style="color: ${item.total_return >= 0 ? '#10b981' : '#f43f5e'}; font-family: monospace;">${sign}${retPct}%</span>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // 2. Trajectory SVG Chart (Base 100)
+    if (this.compareChartSvg && Array.isArray(data.timeseries) && data.timeseries.length >= 2) {
+      const svg = this.compareChartSvg;
+      svg.innerHTML = '';
+      const width = 960;
+      const height = 340;
+      const padding = { top: 25, right: 35, bottom: 40, left: 60 };
+      const plotW = width - padding.left - padding.right;
+      const plotH = height - padding.top - padding.bottom;
+
+      const allValues = [];
+      data.timeseries.forEach((pt) => {
+        data.items.forEach((item) => {
+          if (pt.values && pt.values[item.symbol] !== undefined) {
+            allValues.push(pt.values[item.symbol]);
+          }
+        });
+      });
+
+      let minV = Math.min(...allValues);
+      let maxV = Math.max(...allValues);
+      const span = maxV - minV || 1;
+      const minVal = minV - span * 0.05;
+      const maxVal = maxV + span * 0.05;
+      const valSpan = maxVal - minVal || 1;
+
+      // Draw horizontal grid lines & Y-axis labels
+      const gridSteps = 4;
+      for (let i = 0; i <= gridSteps; i++) {
+        const y = padding.top + (plotH / gridSteps) * i;
+        const lineVal = maxVal - (valSpan / gridSteps) * i;
+
+        const gridLine = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+        gridLine.setAttribute('x1', padding.left.toString());
+        gridLine.setAttribute('y1', y.toString());
+        gridLine.setAttribute('x2', (width - padding.right).toString());
+        gridLine.setAttribute('y2', y.toString());
+        gridLine.setAttribute('stroke', 'rgba(255, 255, 255, 0.07)');
+        gridLine.setAttribute('stroke-dasharray', '3,3');
+        gridLine.setAttribute('stroke-width', '1');
+        svg.appendChild(gridLine);
+
+        const yTxt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        yTxt.setAttribute('x', (padding.left - 10).toString());
+        yTxt.setAttribute('y', (y + 4).toString());
+        yTxt.setAttribute('text-anchor', 'end');
+        yTxt.setAttribute('fill', '#94a3b8');
+        yTxt.setAttribute('font-size', '11');
+        yTxt.setAttribute('font-family', 'ui-monospace, monospace');
+        yTxt.textContent = lineVal.toFixed(0);
+        svg.appendChild(yTxt);
+      }
+
+      // Base 100 Reference line
+      if (minVal <= 100 && 100 <= maxVal) {
+        const y100 = padding.top + plotH - ((100 - minVal) / valSpan) * plotH;
+        const baseLine = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+        baseLine.setAttribute('x1', padding.left.toString());
+        baseLine.setAttribute('y1', y100.toString());
+        baseLine.setAttribute('x2', (width - padding.right).toString());
+        baseLine.setAttribute('y2', y100.toString());
+        baseLine.setAttribute('stroke', 'rgba(255, 255, 255, 0.28)');
+        baseLine.setAttribute('stroke-dasharray', '4,3');
+        baseLine.setAttribute('stroke-width', '1.2');
+        svg.appendChild(baseLine);
+
+        const baseLabel = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        baseLabel.setAttribute('x', (width - padding.right - 4).toString());
+        baseLabel.setAttribute('y', (y100 - 6).toString());
+        baseLabel.setAttribute('text-anchor', 'end');
+        baseLabel.setAttribute('fill', '#cbd5e1');
+        baseLabel.setAttribute('font-size', '10');
+        baseLabel.setAttribute('font-weight', '600');
+        baseLabel.textContent = 'Réf. Base 100';
+        svg.appendChild(baseLabel);
+      }
+
+      // Draw series lines
+      const totalPoints = data.timeseries.length;
+      data.items.forEach((item) => {
+        const color = symbolColors.get(item.symbol) || '#3b82f6';
+        const pts = [];
+
+        data.timeseries.forEach((pt, idx) => {
+          if (pt.values && pt.values[item.symbol] !== undefined) {
+            const x = padding.left + (idx / (totalPoints - 1)) * plotW;
+            const y = padding.top + plotH - ((pt.values[item.symbol] - minVal) / valSpan) * plotH;
+            pts.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+          }
+        });
+
+        if (pts.length > 0) {
+          const polyline = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+          polyline.setAttribute('points', pts.join(' '));
+          polyline.setAttribute('fill', 'none');
+          polyline.setAttribute('stroke', color);
+          polyline.setAttribute('stroke-width', '2.2');
+          polyline.setAttribute('stroke-linejoin', 'round');
+          polyline.setAttribute('stroke-linecap', 'round');
+          svg.appendChild(polyline);
+        }
+      });
+
+      // Date labels on X axis
+      const numDateLabels = 5;
+      for (let i = 0; i <= numDateLabels; i++) {
+        const idx = Math.min(totalPoints - 1, Math.floor((i / numDateLabels) * (totalPoints - 1)));
+        const dStr = data.timeseries[idx].date;
+        const x = padding.left + (idx / (totalPoints - 1)) * plotW;
+
+        const xTxt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        xTxt.setAttribute('x', x.toString());
+        xTxt.setAttribute('y', (height - 12).toString());
+        xTxt.setAttribute('text-anchor', i === 0 ? 'start' : i === numDateLabels ? 'end' : 'middle');
+        xTxt.setAttribute('fill', '#94a3b8');
+        xTxt.setAttribute('font-size', '11');
+        xTxt.setAttribute('font-family', 'ui-monospace, monospace');
+        xTxt.textContent = dStr;
+        svg.appendChild(xTxt);
+      }
+
+      // Hover crosshair & interactive tooltip
+      const hoverLine = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+      hoverLine.setAttribute('y1', padding.top.toString());
+      hoverLine.setAttribute('y2', (padding.top + plotH).toString());
+      hoverLine.setAttribute('stroke', 'rgba(255, 255, 255, 0.4)');
+      hoverLine.setAttribute('stroke-width', '1');
+      hoverLine.setAttribute('stroke-dasharray', '3,3');
+      hoverLine.setAttribute('style', 'display: none;');
+      svg.appendChild(hoverLine);
+
+      const overlay = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      overlay.setAttribute('x', padding.left.toString());
+      overlay.setAttribute('y', padding.top.toString());
+      overlay.setAttribute('width', plotW.toString());
+      overlay.setAttribute('height', plotH.toString());
+      overlay.setAttribute('fill', 'transparent');
+      overlay.style.cursor = 'crosshair';
+      svg.appendChild(overlay);
+
+      overlay.addEventListener('mousemove', (e) => {
+        const rect = svg.getBoundingClientRect();
+        const mouseX = e.clientX - rect.left;
+        const normX = Math.max(0, Math.min(1, (mouseX - (padding.left * rect.width / width)) / (plotW * rect.width / width)));
+        const idx = Math.min(totalPoints - 1, Math.max(0, Math.round(normX * (totalPoints - 1))));
+        const pt = data.timeseries[idx];
+        if (!pt) return;
+
+        const lineX = padding.left + (idx / (totalPoints - 1)) * plotW;
+        hoverLine.setAttribute('x1', lineX.toString());
+        hoverLine.setAttribute('x2', lineX.toString());
+        hoverLine.setAttribute('style', 'display: block;');
+
+        if (this.compareChartTooltip) {
+          const rows = data.items.map((item) => {
+            const color = symbolColors.get(item.symbol);
+            const val = pt.values ? pt.values[item.symbol] : null;
+            if (val === null || val === undefined) return '';
+            const diff = val - 100;
+            const diffSign = diff >= 0 ? '+' : '';
+            return `
+              <div class="compare-tooltip-row">
+                <span style="display:flex; align-items:center; gap:5px;">
+                  <span style="width:8px; height:8px; border-radius:50%; background:${color}; display:inline-block;"></span>
+                  <strong>${item.symbol}</strong>
+                </span>
+                <span style="font-family: monospace; font-weight: 600;">
+                  ${val.toFixed(2)} (${diffSign}${diff.toFixed(2)}%)
+                </span>
+              </div>
+            `;
+          }).join('');
+
+          this.compareChartTooltip.innerHTML = `
+            <div class="compare-tooltip-date">${pt.date}</div>
+            ${rows}
+          `;
+
+          const clientXRel = ((lineX) / width) * 100;
+          this.compareChartTooltip.style.left = `${clientXRel}%`;
+          this.compareChartTooltip.style.top = '25%';
+          this.compareChartTooltip.classList.remove('hidden');
+        }
+      });
+
+      overlay.addEventListener('mouseleave', () => {
+        hoverLine.setAttribute('style', 'display: none;');
+        if (this.compareChartTooltip) {
+          this.compareChartTooltip.classList.add('hidden');
+        }
+      });
+    }
+
+    // 3. Financial Metrics Table
+    if (this.compareMetricsTbody) {
+      this.compareMetricsTbody.innerHTML = data.items.map((item) => {
+        const color = symbolColors.get(item.symbol);
+        const totSign = item.total_return >= 0 ? '+' : '';
+        const cagrSign = item.cagr >= 0 ? '+' : '';
+        const totClass = item.total_return >= 0 ? 'pos' : 'neg';
+        const cagrClass = item.cagr >= 0 ? 'pos' : 'neg';
+
+        return `
+          <tr>
+            <td>
+              <div class="compare-asset-cell">
+                <span class="compare-asset-pill" style="background-color: ${color};"></span>
+                <div>
+                  <div class="compare-asset-sym">${item.symbol}</div>
+                  <div class="compare-asset-name">${item.name}</div>
+                </div>
+              </div>
+            </td>
+            <td style="text-align: right;" class="compare-val ${totClass}">
+              ${totSign}${(item.total_return * 100).toFixed(2)}%
+            </td>
+            <td style="text-align: right;" class="compare-val ${cagrClass}">
+              ${cagrSign}${(item.cagr * 100).toFixed(2)}%
+            </td>
+            <td style="text-align: right;" class="compare-val">
+              ${(item.annualized_volatility * 100).toFixed(2)}%
+            </td>
+            <td style="text-align: right;" class="compare-val neg">
+              ${(item.max_drawdown * 100).toFixed(2)}%
+            </td>
+            <td style="text-align: right;" class="compare-val">
+              ${item.sharpe_ratio.toFixed(2)}
+            </td>
+            <td style="text-align: right;" class="compare-val">
+              ${item.calmar_ratio.toFixed(2)}
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    // 4. Correlation Matrix Heatmap
+    if (this.correlationMatrixContainer && data.correlation_matrix) {
+      const { symbols, matrix } = data.correlation_matrix;
+
+      const headerHtml = `
+        <thead>
+          <tr>
+            <th style="text-align: left; padding-left: 12px; color: var(--text-muted); font-size: 11px;">ACTIFS</th>
+            ${symbols.map((s) => `<th>${s}</th>`).join('')}
+          </tr>
+        </thead>
+      `;
+
+      const rowsHtml = symbols.map((symA) => {
+        const cells = symbols.map((symB) => {
+          const val = matrix[symA] && matrix[symA][symB] !== undefined ? matrix[symA][symB] : null;
+          if (val === null) {
+            return `<td class="corr-matrix-cell" style="background: rgba(255,255,255,0.03); color: #64748b;">—</td>`;
+          }
+
+          let bg = '';
+          let textColor = '#ffffff';
+          if (symA === symB) {
+            bg = 'rgba(59, 130, 246, 0.28)';
+            textColor = '#93c5fd';
+          } else if (val >= 0.7) {
+            const opacity = 0.2 + (val - 0.7) * 2.0;
+            bg = `rgba(16, 185, 129, ${Math.min(0.85, opacity).toFixed(2)})`;
+            textColor = '#a7f3d0';
+          } else if (val >= 0.2) {
+            const opacity = 0.12 + (val - 0.2) * 0.5;
+            bg = `rgba(59, 130, 246, ${Math.min(0.6, opacity).toFixed(2)})`;
+            textColor = '#e2e8f0';
+          } else if (val >= -0.2) {
+            bg = 'rgba(71, 85, 105, 0.3)';
+            textColor = '#94a3b8';
+          } else {
+            const opacity = 0.2 + Math.abs(val) * 0.6;
+            bg = `rgba(244, 63, 94, ${Math.min(0.85, opacity).toFixed(2)})`;
+            textColor = '#fecdd3';
+          }
+
+          const formattedVal = val >= 0 ? `+${val.toFixed(2)}` : val.toFixed(2);
+          return `
+            <td class="corr-matrix-cell" style="background: ${bg}; color: ${textColor};" title="Corrélation journalière (${symA} vs ${symB}) = ${val.toFixed(3)}">
+              ${formattedVal}
+            </td>
+          `;
+        }).join('');
+
+        return `
+          <tr>
+            <th style="text-align: left; padding-left: 12px;">${symA}</th>
+            ${cells}
+          </tr>
+        `;
+      }).join('');
+
+      this.correlationMatrixContainer.innerHTML = `
+        <table class="corr-matrix-table">
+          ${headerHtml}
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      `;
+    }
   }
 
   resetAssetLookupPreview() {

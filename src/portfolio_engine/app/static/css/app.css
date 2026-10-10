@@ -3919,3 +3919,377 @@ summary:focus-visible {
   background: rgba(244, 63, 94, 0.15);
   color: #f43f5e;
 }
+
+/* ==========================================================================
+   HUB ASSET SELECTION & MULTI-ASSET COMPARISON MODAL
+   ========================================================================== */
+
+.hub-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.btn-compare-assets {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  border-radius: var(--radius-md);
+  transition: all 0.2s ease;
+}
+
+.btn-compare-assets:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  filter: grayscale(0.5);
+}
+
+.hub-row-checkbox {
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+  accent-color: var(--accent-primary, #3b82f6);
+  vertical-align: middle;
+}
+
+/* Comparison Modal Layout */
+.compare-modal-container {
+  max-width: 1140px;
+  width: 95vw;
+  height: 90vh;
+  max-height: 900px;
+  display: flex;
+  flex-direction: column;
+}
+
+.compare-modal-title-box {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.compare-modal-subtitle {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin: 0;
+}
+
+.compare-modal-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  overflow: hidden;
+  background: var(--bg-surface, #0f172a);
+}
+
+/* Period selector bar */
+.compare-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px 20px;
+  background: var(--bg-card, #1e293b);
+  border-bottom: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+}
+
+.compare-period-pills {
+  display: inline-flex;
+  gap: 4px;
+  background: rgba(0, 0, 0, 0.25);
+  padding: 4px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.compare-pill {
+  border: none;
+  background: transparent;
+  color: var(--text-muted, #94a3b8);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.compare-pill:hover {
+  color: var(--text-primary, #ffffff);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.compare-pill.active {
+  background: var(--accent-primary, #3b82f6);
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(59, 130, 246, 0.35);
+}
+
+.compare-period-dates {
+  font-size: 12px;
+  color: var(--text-muted, #94a3b8);
+  font-family: ui-monospace, SFMono-Regular, monospace;
+}
+
+/* Scrollable content area */
+.compare-content-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+/* Comparison Cards */
+.compare-card {
+  background: var(--bg-card, #1e293b);
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+  border-radius: var(--radius-lg, 12px);
+  padding: 18px 20px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2);
+}
+
+.compare-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-bottom: 14px;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.compare-card-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-primary, #f8fafc);
+}
+
+.compare-card-desc {
+  margin: 3px 0 0 0;
+  font-size: 12px;
+  color: var(--text-muted, #94a3b8);
+}
+
+/* Chart wrapper & SVG */
+.compare-chart-wrapper {
+  position: relative;
+  width: 100%;
+  height: 340px;
+  background: rgba(15, 23, 42, 0.4);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.compare-chart-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.compare-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.compare-legend-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 9999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: var(--text-primary);
+}
+
+.compare-legend-color {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.compare-chart-tooltip {
+  position: absolute;
+  pointer-events: none;
+  background: rgba(15, 23, 42, 0.95);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 12px;
+  color: #ffffff;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  z-index: 10;
+  min-width: 160px;
+  transform: translate(-50%, -115%);
+}
+
+.compare-tooltip-date {
+  font-size: 11px;
+  color: #94a3b8;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  padding-bottom: 4px;
+  margin-bottom: 6px;
+  font-family: monospace;
+}
+
+.compare-tooltip-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-top: 3px;
+  font-size: 11.5px;
+}
+
+/* Financial metrics table */
+.compare-table-wrapper {
+  overflow-x: auto;
+}
+
+.compare-metrics-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.compare-metrics-table th {
+  padding: 10px 14px;
+  font-weight: 600;
+  color: var(--text-muted);
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 11.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  background: rgba(0, 0, 0, 0.15);
+}
+
+.compare-metrics-table td {
+  padding: 12px 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  vertical-align: middle;
+}
+
+.compare-metrics-table tr:hover td {
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.compare-asset-cell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.compare-asset-pill {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.compare-asset-sym {
+  font-family: ui-monospace, monospace;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.compare-asset-name {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.compare-val {
+  font-family: ui-monospace, monospace;
+  font-weight: 600;
+}
+
+.compare-val.pos {
+  color: #10b981;
+}
+
+.compare-val.neg {
+  color: #f43f5e;
+}
+
+/* Correlation Matrix Heatmap */
+.correlation-legend {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.corr-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.corr-legend-box {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+}
+
+.corr-box-neg {
+  background: #f43f5e;
+}
+
+.corr-box-neutral {
+  background: #475569;
+}
+
+.corr-box-pos {
+  background: #10b981;
+}
+
+.correlation-matrix-container {
+  overflow-x: auto;
+  margin-top: 6px;
+}
+
+.corr-matrix-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 4px;
+  font-size: 12px;
+  text-align: center;
+}
+
+.corr-matrix-table th {
+  padding: 8px 10px;
+  font-weight: 700;
+  color: var(--text-primary);
+  font-family: ui-monospace, monospace;
+}
+
+.corr-matrix-cell {
+  padding: 10px 8px;
+  border-radius: 6px;
+  font-weight: 700;
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  cursor: default;
+}
+
+.corr-matrix-cell:hover {
+  transform: scale(1.05);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+  z-index: 2;
+  position: relative;
+}
+
