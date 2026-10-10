@@ -108,6 +108,10 @@ def test_studio_has_shared_visibility_and_accessible_status_styles() -> None:
 
     assert 'id="annual-returns-table"' in index_response.text
     assert 'id="allocation-table"' in index_response.text
+    assert 'id="expert-deepdive"' in index_response.text
+    assert 'id="expert-optimization"' in index_response.text
+    assert 'id="expert-robustness"' in index_response.text
+    assert "analysis-expert-section:not([open])" in response.text
 
 
 def test_presets_endpoint() -> None:
