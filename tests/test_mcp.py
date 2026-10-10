@@ -86,6 +86,7 @@ async def test_mcp_tool_listing_and_discovery(mem_store: DataStore) -> None:
     assert "list_cached_instruments" in tool_names
     assert "get_data_quality" in tool_names
     assert "get_audit_trail" in tool_names
+    assert "compare_instruments" in tool_names
 
 
 @pytest.mark.anyio
@@ -203,3 +204,19 @@ def test_mcp_role_parsing() -> None:
     with pytest.raises(McpError) as exc_info:
         McpRole.from_string("SUPERUSER")
     assert exc_info.value.code == McpErrorCode.INVALID_ARGUMENTS.value
+
+
+@pytest.mark.anyio
+async def test_mcp_compare_instruments(mem_store: DataStore) -> None:
+    server = create_mcp_server(role=McpRole.READ, store=mem_store)
+
+    # Calling with only 1 symbol should return INVALID_ARGUMENTS error
+    res_err = await server.call_tool("compare_instruments", {"symbols": ["SPY"]})
+    assert isinstance(res_err, CallToolResult)
+    assert res_err.structured_content["status"] == "error"
+    assert res_err.structured_content["error_code"] == "INVALID_ARGUMENTS"
+
+    # Calling with empty symbols
+    res_empty = await server.call_tool("compare_instruments", {"symbols": []})
+    assert isinstance(res_empty, CallToolResult)
+    assert res_empty.structured_content["status"] == "error"

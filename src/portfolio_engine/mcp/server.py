@@ -836,6 +836,97 @@ def create_mcp_server(
             ).to_dict()
 
     @tool()
+    def compare_instruments(
+        symbols: list[str],
+        period: str = "1Y",
+        start_date: str | None = None,
+        end_date: str | None = None,
+        risk_free_rate: float = 0.0,
+    ) -> dict[str, Any]:
+        """Compare multiple financial assets across return, drawdown, volatility, and correlation.
+
+        Parameters:
+            symbols: List of at least two asset symbols (e.g. ['SPY', 'QQQ', 'GLD']).
+            period: Horizon shortcut ('YTD', '1Y', '2Y', '3Y', '5Y', '10Y', '20Y', 'MAX').
+            start_date: Optional explicit ISO start date ('YYYY-MM-DD'). Overrides period.
+            end_date: Optional explicit ISO end date ('YYYY-MM-DD'). Defaults to latest available.
+            risk_free_rate: Risk-free rate used for Sharpe ratio calculation (e.g. 0.02 for 2%).
+
+        Returns:
+            Dictionary with period details, metrics per asset (total_return, cagr, volatility, max_drawdown, sharpe_ratio),
+            normalized base-100 trajectories, and pairwise correlation matrix of daily returns.
+        """
+        t0 = time.perf_counter()
+        tool_name = "compare_instruments"
+        args = {
+            "symbols": symbols,
+            "period": period,
+            "start_date": start_date,
+            "end_date": end_date,
+            "risk_free_rate": risk_free_rate,
+        }
+        try:
+            check_permission(McpRole.READ, active_role)
+
+            if not symbols or len(symbols) < 2:
+                raise McpError(
+                    code=McpErrorCode.INVALID_ARGUMENTS,
+                    message="At least 2 distinct symbols are required to perform a comparison.",
+                    suggestion="Pass at least two symbols, e.g. symbols=['SPY', 'QQQ'].",
+                )
+
+            from portfolio_engine.app.schemas import AssetComparisonRequest
+            from portfolio_engine.app.services import compare_hub_assets_service
+
+            req = AssetComparisonRequest(
+                symbols=symbols,
+                period=period.upper(),  # type: ignore[arg-type]
+                start_date=start_date,
+                end_date=end_date,
+                risk_free_rate=risk_free_rate,
+            )
+            res = compare_hub_assets_service(req, data_store=data_store)
+            result = res.model_dump()
+            result["status"] = "SUCCESS"
+
+            if audit:
+                audit.record(
+                    tool_name=tool_name,
+                    role=active_role.name,
+                    arguments=args,
+                    status="SUCCESS",
+                    duration_ms=(time.perf_counter() - t0) * 1000.0,
+                )
+            return result
+        except McpError as exc:
+            if audit:
+                audit.record(
+                    tool_name=tool_name,
+                    role=active_role.name,
+                    arguments=args,
+                    status="ERROR",
+                    duration_ms=(time.perf_counter() - t0) * 1000.0,
+                    error_code=exc.code,
+                    error_message=exc.message,
+                )
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            if audit:
+                audit.record(
+                    tool_name=tool_name,
+                    role=active_role.name,
+                    arguments=args,
+                    status="ERROR",
+                    duration_ms=(time.perf_counter() - t0) * 1000.0,
+                    error_code=McpErrorCode.INTERNAL_ERROR.value,
+                    error_message=str(exc),
+                )
+            return McpError(
+                code=McpErrorCode.INTERNAL_ERROR,
+                message=f"Failed to compare instruments {symbols}: {exc}",
+            ).to_dict()
+
+    @tool()
     def refresh_instrument(symbol: str, history_years: int = 10) -> dict[str, Any]:
         """Refresh market bars and corporate actions up to the current date."""
         t0 = time.perf_counter()
