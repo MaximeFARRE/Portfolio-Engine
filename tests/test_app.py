@@ -104,6 +104,10 @@ def test_studio_has_shared_visibility_and_accessible_status_styles() -> None:
     assert "Black-Litterman : prior d’équilibre équipondéré" in script_response.text
     assert "downloadTearsheet('markdown')" in script_response.text
     assert "downloadTearsheet('json')" in script_response.text
+    assert "renderAnnualReturnsTable(data.annual_returns)" in script_response.text
+
+    assert 'id="annual-returns-table"' in index_response.text
+    assert 'id="allocation-table"' in index_response.text
 
 
 def test_presets_endpoint() -> None:
