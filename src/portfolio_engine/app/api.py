@@ -41,6 +41,7 @@ from portfolio_engine.app.schemas import (
     VixHistoryResponse,
     MonetaryPolicyHistoryResponse,
     YieldCurveHistoryResponse,
+    EconomicCalendarResponse,
 )
 from portfolio_engine.app.services import (
     ASSET_DATABASE,
@@ -52,6 +53,7 @@ from portfolio_engine.app.services import (
     compute_validation_simulation,
     delete_hub_asset_service,
     generate_app_tearsheet,
+    get_economic_calendar_service,
     get_experiment_service,
     get_fear_and_greed_service,
     get_monetary_policy_history_service,
@@ -385,6 +387,17 @@ def api_compare_hub_assets(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Comparison failed: {exc}") from exc
+
+
+@app.get("/api/economic-calendar", response_model=EconomicCalendarResponse)
+def api_get_economic_calendar(force_refresh: bool = False) -> EconomicCalendarResponse:
+    """Retrieve 15-day major economic calendar window (J-7 to J+7) with market impact evaluation."""
+    try:
+        return get_economic_calendar_service(force_refresh=force_refresh)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Economic calendar retrieval failed: {exc}"
+        ) from exc
 
 
 if STATIC_DIR.exists():

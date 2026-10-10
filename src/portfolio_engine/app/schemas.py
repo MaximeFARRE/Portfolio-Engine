@@ -1049,3 +1049,59 @@ class MonetaryPolicyHistoryResponse(BaseModel):
     observations_count: int
     timeseries: list[MonetaryPolicyPoint]
 
+
+class EconomicEventItem(BaseModel):
+    """An individual major economic release or central bank announcement."""
+
+    id: str
+    date: str  # YYYY-MM-DD
+    time: str | None = None
+    timestamp: str
+    region: str  # 'US', 'EU', 'DE', 'FR', 'GB', 'JP'
+    country_name: str
+    flag: str
+    event_name: str
+    raw_event: str
+    category: str  # 'inflation', 'employment', 'central_bank', 'activity_pmi', 'consumer', 'growth'
+    category_label: str
+    importance: int = 3
+    actual: float | None = None
+    forecast: float | None = None
+    previous: float | None = None
+    unit: str = "%"
+    is_published: bool
+    market_impact: str  # 'positive', 'negative', 'neutral', 'pending'
+    market_impact_label: str
+    explanation: str
+    surprise: float | None = None
+
+
+class EconomicCalendarDay(BaseModel):
+    """Grouping of economic events by calendar date."""
+
+    date: str
+    day_name: str
+    day_label: str
+    is_today: bool
+    is_past: bool
+    is_future: bool
+    events_count: int
+    events: list[EconomicEventItem]
+
+
+class EconomicCalendarResponse(BaseModel):
+    """Economic calendar response covering ~15 days (J-7 to J+7)."""
+
+    start_date: str
+    end_date: str
+    today_date: str
+    total_events: int
+    published_count: int
+    upcoming_count: int
+    positive_count: int
+    negative_count: int
+    neutral_count: int
+    next_key_event: EconomicEventItem | None = None
+    days: list[EconomicCalendarDay]
+    all_events: list[EconomicEventItem]
+

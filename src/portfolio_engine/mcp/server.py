@@ -2057,6 +2057,52 @@ def create_mcp_server(
             ).to_dict()
 
     @tool()
+    def get_economic_calendar(force_refresh: bool = False) -> dict[str, Any]:
+        """Retrieve 15-day major economic calendar window (J-7 to J+7) with market impacts.
+
+        Args:
+            force_refresh: Force bypass cache and query live calendar sources.
+        """
+        t0 = time.perf_counter()
+        tool_name = "get_economic_calendar"
+        args = {"force_refresh": force_refresh}
+        try:
+            check_permission(McpRole.READ, active_role)
+            from portfolio_engine.app.services import get_economic_calendar_service
+
+            res = get_economic_calendar_service(
+                data_store=data_store, force_refresh=force_refresh
+            )
+            result = res.model_dump()
+            result["status"] = "COMPLETED"
+            if audit:
+                audit.record(
+                    tool_name=tool_name,
+                    role=active_role.name,
+                    arguments=args,
+                    status="SUCCESS",
+                    duration_ms=(time.perf_counter() - t0) * 1000.0,
+                )
+            return result
+        except McpError as exc:
+            if audit:
+                audit.record(
+                    tool_name=tool_name,
+                    role=active_role.name,
+                    arguments=args,
+                    status="ERROR",
+                    duration_ms=(time.perf_counter() - t0) * 1000.0,
+                    error_code=exc.code,
+                    error_message=exc.message,
+                )
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(
+                code=McpErrorCode.INTERNAL_ERROR,
+                message=f"Failed to fetch economic calendar: {exc}",
+            ).to_dict()
+
+    @tool()
     def get_macro_series(
         series_ids: list[str],
         start_date: str = "2015-01-01",

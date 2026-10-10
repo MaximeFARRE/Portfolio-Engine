@@ -1695,6 +1695,94 @@
 
           </div>
 
+          <!-- ============================================================ -->
+          <!-- CALENDRIER ÉCONOMIQUE DE PUBLICATION (14-15 JOURS : J-7 À J+7) -->
+          <!-- ============================================================ -->
+          <div class="split-card econ-calendar-card" id="card-economic-calendar" style="margin-bottom: 20px;">
+            <div class="card-header" style="flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between;">
+              <div class="header-left">
+                <div style="display: flex; align-items: center; gap: 8px;">
+                  <div class="econ-calendar-dot"></div>
+                  <h3 style="margin: 0; font-size: 15px;">Calendrier Économique des Publications (15 Jours : J-7 à J+7)</h3>
+                </div>
+                <span class="card-hint">Publications majeures à fort impact (Banques centrales, Inflation, Emploi, PMIs) et réaction de marché vs consensus</span>
+              </div>
+              
+              <!-- Filter Controls & Actions -->
+              <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <div class="econ-filter-group" id="econ-cat-filters" style="display: flex; gap: 4px;">
+                  <button type="button" class="tab-btn active" data-econ-cat="all">Tous</button>
+                  <button type="button" class="tab-btn" data-econ-cat="central_bank">Banques Centrales</button>
+                  <button type="button" class="tab-btn" data-econ-cat="inflation">Inflation</button>
+                  <button type="button" class="tab-btn" data-econ-cat="employment">Emploi</button>
+                  <button type="button" class="tab-btn" data-econ-cat="activity_pmi">Activité / PMI</button>
+                  <button type="button" class="tab-btn" data-econ-cat="consumer">Consommation</button>
+                </div>
+                <button type="button" class="btn btn-outline btn-sm" id="btn-refresh-econ-cal" title="Actualiser le calendrier" style="padding: 4px 10px; font-size: 11px; display: inline-flex; align-items: center; gap: 4px;">
+                  <span>↻</span> Actualiser
+                </button>
+              </div>
+            </div>
+
+            <div style="padding: 16px 20px; display: flex; flex-direction: column; gap: 16px;">
+              <!-- 4 KPI Summary Cards (same as Fear & Greed / VIX style) -->
+              <div class="econ-kpi-grid" style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px;">
+                <div class="vix-stat-box">
+                  <span class="vix-stat-label">Annonces Clés (15 Jours)</span>
+                  <div style="display: flex; align-items: baseline; gap: 4px;">
+                    <strong class="vix-stat-value" id="econ-total-events">--</strong>
+                    <span style="font-size: 11px; color: var(--text-muted);">indicateurs</span>
+                  </div>
+                  <span style="font-size: 10.5px; color: var(--text-muted); margin-top: 4px;" id="econ-counts-detail">-- publiés • -- à venir</span>
+                </div>
+
+                <div class="vix-stat-box">
+                  <span class="vix-stat-label">Surprises de Marché</span>
+                  <div style="display: flex; align-items: baseline; gap: 4px;">
+                    <strong class="vix-stat-value" id="econ-favorable-count" style="color: #10b981;">--</strong>
+                    <span style="font-size: 11px; color: #10b981; font-weight: 600;">vert</span>
+                    <span style="font-size: 11px; color: var(--text-muted);">/</span>
+                    <strong class="vix-stat-value" id="econ-unfavorable-count" style="color: #ef4444;">--</strong>
+                    <span style="font-size: 11px; color: #ef4444; font-weight: 600;">rouge</span>
+                  </div>
+                  <span style="font-size: 10.5px; color: var(--text-muted); margin-top: 4px;">Résultats vs prévisions</span>
+                </div>
+
+                <div class="vix-stat-box">
+                  <span class="vix-stat-label">Dernier Chiffre Sorti</span>
+                  <div style="display: flex; align-items: baseline; gap: 4px;">
+                    <strong class="vix-stat-value" id="econ-last-event-name" style="font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 175px;">--</strong>
+                  </div>
+                  <span class="badge" id="econ-last-impact-badge" style="font-size: 10px; margin-top: 4px;">--</span>
+                </div>
+
+                <div class="vix-stat-box">
+                  <span class="vix-stat-label">Prochain Rendez-Vous</span>
+                  <div style="display: flex; align-items: baseline; gap: 4px;">
+                    <strong class="vix-stat-value" id="econ-next-event-name" style="font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 175px;">--</strong>
+                  </div>
+                  <span style="font-size: 10.5px; color: #38bdf8; margin-top: 4px;" id="econ-next-event-time">--</span>
+                </div>
+              </div>
+
+              <!-- Interactive Timeline / Mini-Calendar Strip (15 Jours) -->
+              <div class="econ-calendar-strip-container" style="background: var(--bg-elevated); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); padding: 10px 12px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                  <span style="font-size: 11.5px; font-weight: 600; color: var(--text-secondary);">Navigation Temporelle Journalière (J-7 à J+7)</span>
+                  <span style="font-size: 10.5px; color: var(--text-muted);" id="econ-calendar-range-label">Période de 15 jours</span>
+                </div>
+                <div class="econ-days-strip" id="econ-days-strip" style="display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px;">
+                  <!-- Dynamically populated day pills -->
+                </div>
+              </div>
+
+              <!-- Main Events Table / Daily Feed -->
+              <div class="econ-events-list-container" id="econ-events-list" style="display: flex; flex-direction: column; gap: 14px;">
+                <!-- Dynamically populated daily blocks and event rows -->
+              </div>
+            </div>
+          </div>
+
           <!-- Ray Dalio 4-Quadrant Regime Matrix -->
           <div class="split-card">
             <div class="card-header">

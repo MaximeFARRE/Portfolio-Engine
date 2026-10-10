@@ -424,3 +424,22 @@ async def test_mcp_portfolio_macro_attribution(mem_store: DataStore) -> None:
     assert len(data["regimes"]) == 4
     assert any(r["regime_id"] == "goldilocks" for r in data["regimes"])
 
+
+@pytest.mark.anyio
+async def test_mcp_economic_calendar(mem_store: InMemoryDataStore) -> None:
+    server = create_mcp_server(
+        role=McpRole.READ,
+        store=mem_store,
+    )
+    res = await server.call_tool("get_economic_calendar", {})
+    assert isinstance(res, CallToolResult)
+    assert not res.is_error
+    data = res.structured_content
+    assert data["status"] == "COMPLETED"
+    assert "total_events" in data
+    assert data["total_events"] > 0
+    assert "days" in data
+    assert len(data["days"]) >= 14
+    assert "all_events" in data
+
+

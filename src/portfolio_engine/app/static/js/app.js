@@ -853,6 +853,7 @@ class PortfolioStudioApp {
           this.fetchVixHistory(this.vixCurrentPeriod || '1Y');
           this.fetchYieldCurveHistory(this.ycCurrentPeriod || '1Y');
           this.fetchMonetaryPolicyHistory(this.mpCurrentPeriod || '1Y');
+          this.fetchEconomicCalendar();
         } else if (view === 'research') {
           this.loadExperimentsList();
         } else if (view === 'assets') {
@@ -920,6 +921,27 @@ class PortfolioStudioApp {
           const p = btn.getAttribute('data-period');
           this.mpCurrentPeriod = p;
           this.fetchMonetaryPolicyHistory(p);
+        });
+      });
+    }
+
+    // Economic Calendar Controls
+    const btnRefreshEconCal = document.getElementById('btn-refresh-econ-cal');
+    if (btnRefreshEconCal) {
+      btnRefreshEconCal.addEventListener('click', () => {
+        this.fetchEconomicCalendar(true);
+      });
+    }
+
+    const econCatFilters = document.getElementById('econ-cat-filters');
+    if (econCatFilters) {
+      econCatFilters.querySelectorAll('.tab-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          econCatFilters.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          const cat = btn.getAttribute('data-econ-cat') || 'all';
+          this.econActiveCategory = cat;
+          this.renderEconEventsList();
         });
       });
     }
@@ -4747,6 +4769,290 @@ class PortfolioStudioApp {
     this.svgMpChart.onmouseleave = () => {
       if (this.mpTooltip) this.mpTooltip.classList.add('hidden');
     };
+  }
+
+  // ==========================================================================
+  // ECONOMIC CALENDAR METHODS (15 JOURS : J-7 À J+7)
+  // ==========================================================================
+
+  async fetchEconomicCalendar(forceRefresh = false) {
+    const totalEl = document.getElementById('econ-total-events');
+    const btnRefresh = document.getElementById('btn-refresh-econ-cal');
+    if (btnRefresh) btnRefresh.classList.add('btn-loading');
+
+    try {
+      const url = `/api/economic-calendar${forceRefresh ? '?force_refresh=true' : ''}`;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error('Échec du chargement du calendrier économique');
+      const data = await res.json();
+      this.econCalendarData = data;
+      this.econActiveCategory = this.econActiveCategory || 'all';
+      this.econSelectedDateFilter = null;
+      this.renderEconomicCalendar(data);
+    } catch (err) {
+      console.error('Error fetching economic calendar:', err);
+      if (totalEl) totalEl.textContent = 'Err';
+    } finally {
+      if (btnRefresh) btnRefresh.classList.remove('btn-loading');
+    }
+  }
+
+  renderEconomicCalendar(data) {
+    if (!data) return;
+
+    // 1. KPI Cards
+    const totalEl = document.getElementById('econ-total-events');
+    const detailEl = document.getElementById('econ-counts-detail');
+    const favCountEl = document.getElementById('econ-favorable-count');
+    const unfavCountEl = document.getElementById('econ-unfavorable-count');
+    const lastEventName = document.getElementById('econ-last-event-name');
+    const lastImpactBadge = document.getElementById('econ-last-impact-badge');
+    const nextEventName = document.getElementById('econ-next-event-name');
+    const nextEventTime = document.getElementById('econ-next-event-time');
+    const rangeLabel = document.getElementById('econ-calendar-range-label');
+
+    if (totalEl) totalEl.textContent = data.total_events;
+    if (detailEl) detailEl.textContent = `${data.published_count} publiés • ${data.upcoming_count} à venir`;
+    if (favCountEl) favCountEl.textContent = `${data.positive_count}`;
+    if (unfavCountEl) unfavCountEl.textContent = `${data.negative_count}`;
+
+    // Last published event
+    const publishedEvents = (data.all_events || []).filter((e) => e.is_published);
+    if (publishedEvents.length > 0) {
+      const lastEv = publishedEvents[publishedEvents.length - 1];
+      if (lastEventName) {
+        lastEventName.textContent = `${lastEv.flag} ${lastEv.event_name}`;
+        lastEventName.title = lastEv.event_name;
+      }
+      if (lastImpactBadge) {
+        lastImpactBadge.textContent = lastEv.market_impact_label;
+        if (lastEv.market_impact === 'positive') {
+          lastImpactBadge.className = 'badge econ-impact-badge positive';
+        } else if (lastEv.market_impact === 'negative') {
+          lastImpactBadge.className = 'badge econ-impact-badge negative';
+        } else {
+          lastImpactBadge.className = 'badge econ-impact-badge neutral';
+        }
+      }
+    } else {
+      if (lastEventName) lastEventName.textContent = 'Aucun récent';
+      if (lastImpactBadge) lastImpactBadge.textContent = '--';
+    }
+
+    // Next key event
+    if (data.next_key_event) {
+      const nxt = data.next_key_event;
+      if (nextEventName) {
+        nextEventName.textContent = `${nxt.flag} ${nxt.event_name}`;
+        nextEventName.title = nxt.event_name;
+      }
+      if (nextEventTime) {
+        nextEventTime.textContent = `${nxt.date} ${nxt.time ? 'à ' + nxt.time : ''}`;
+      }
+    } else {
+      if (nextEventName) nextEventName.textContent = 'Aucun planifié';
+      if (nextEventTime) nextEventTime.textContent = '--';
+    }
+
+    if (rangeLabel) {
+      rangeLabel.textContent = `Du ${data.start_date} au ${data.end_date}`;
+    }
+
+    // 2. Day Pills Strip
+    this.renderEconDayPills(data.days || []);
+
+    // 3. Events List Feed
+    this.renderEconEventsList();
+  }
+
+  renderEconDayPills(days) {
+    const stripEl = document.getElementById('econ-days-strip');
+    if (!stripEl) return;
+    stripEl.innerHTML = '';
+
+    // "Tous les jours" pill
+    const allPill = document.createElement('div');
+    allPill.className = `econ-day-pill ${!this.econSelectedDateFilter ? 'active' : ''}`;
+    allPill.innerHTML = `
+      <span style="font-weight: 700;">TOUS</span>
+      <span class="day-pill-events-count">${this.econCalendarData ? this.econCalendarData.total_events : '--'}</span>
+    `;
+    allPill.onclick = () => {
+      this.econSelectedDateFilter = null;
+      stripEl.querySelectorAll('.econ-day-pill').forEach((p) => p.classList.remove('active'));
+      allPill.classList.add('active');
+      this.renderEconEventsList();
+    };
+    stripEl.appendChild(allPill);
+
+    days.forEach((day) => {
+      const pill = document.createElement('div');
+      const isSelected = this.econSelectedDateFilter === day.date;
+      pill.className = `econ-day-pill ${isSelected ? 'active' : ''} ${day.is_today ? 'is-today' : ''}`;
+
+      const shortDay = (day.day_name || '').substring(0, 3).toUpperCase();
+      const dateParts = day.date.split('-');
+      const formattedDayNum = `${dateParts[2]}/${dateParts[1]}`;
+
+      pill.innerHTML = `
+        <span style="font-weight: 600; font-size: 10px; color: ${day.is_today ? 'var(--primary)' : 'inherit'};">${day.is_today ? 'AUJ.' : shortDay}</span>
+        <span style="font-family: var(--font-mono); font-size: 11px;">${formattedDayNum}</span>
+        <span class="day-pill-events-count" style="${day.events_count > 0 ? 'background: rgba(56, 189, 248, 0.2); color: #38bdf8;' : ''}">${day.events_count}</span>
+      `;
+
+      pill.onclick = () => {
+        if (this.econSelectedDateFilter === day.date) {
+          this.econSelectedDateFilter = null;
+          stripEl.querySelectorAll('.econ-day-pill').forEach((p) => p.classList.remove('active'));
+          allPill.classList.add('active');
+        } else {
+          this.econSelectedDateFilter = day.date;
+          stripEl.querySelectorAll('.econ-day-pill').forEach((p) => p.classList.remove('active'));
+          pill.classList.add('active');
+        }
+        this.renderEconEventsList();
+      };
+
+      stripEl.appendChild(pill);
+    });
+  }
+
+  renderEconEventsList() {
+    const listContainer = document.getElementById('econ-events-list');
+    if (!listContainer || !this.econCalendarData) return;
+    listContainer.innerHTML = '';
+
+    const activeCat = this.econActiveCategory || 'all';
+    const dateFilter = this.econSelectedDateFilter;
+    const days = this.econCalendarData.days || [];
+
+    let totalVisible = 0;
+
+    days.forEach((day) => {
+      if (dateFilter && day.date !== dateFilter) return;
+
+      const filteredEvents = (day.events || []).filter((e) => {
+        if (activeCat !== 'all' && e.category !== activeCat) return false;
+        return true;
+      });
+
+      if (filteredEvents.length === 0) {
+        return;
+      }
+
+      totalVisible += filteredEvents.length;
+
+      const dayGroup = document.createElement('div');
+      dayGroup.className = `econ-day-group ${day.is_today ? 'is-today-group' : ''}`;
+
+      dayGroup.innerHTML = `
+        <div class="econ-day-header">
+          <div class="day-title">
+            <span>📅 ${day.day_label}</span>
+            ${day.is_today ? '<span class="badge badge-primary" style="font-size: 10px; padding: 2px 8px; background: rgba(99, 102, 241, 0.25); color: #818cf8; border: 1px solid rgba(99, 102, 241, 0.5);">AUJOURD\'HUI</span>' : ''}
+          </div>
+          <span style="font-size: 11px; color: var(--text-muted);">${filteredEvents.length} annonce${filteredEvents.length > 1 ? 's' : ''}</span>
+        </div>
+        <div class="econ-day-rows">
+          ${filteredEvents.map((ev) => this._renderEconEventRowHtml(ev)).join('')}
+        </div>
+      `;
+
+      listContainer.appendChild(dayGroup);
+    });
+
+    if (totalVisible === 0) {
+      listContainer.innerHTML = `
+        <div style="text-align: center; padding: 32px 16px; color: var(--text-muted); font-size: 12.5px;">
+          Aucune publication économique majeure trouvée pour ce filtre.
+        </div>
+      `;
+    }
+
+    this.setupEconTooltipEvents();
+  }
+
+  _renderEconEventRowHtml(ev) {
+    const isPublished = ev.is_published && ev.actual !== null;
+    let actualHtml = '';
+    let badgeHtml = '';
+
+    if (isPublished) {
+      const cls = ev.market_impact === 'positive' ? 'positive' : ev.market_impact === 'negative' ? 'negative' : 'neutral';
+      actualHtml = `<strong class="econ-val-number econ-val-actual ${cls}">${ev.actual}${ev.unit || '%'}</strong>`;
+      badgeHtml = `<span class="badge econ-impact-badge ${cls}">${ev.market_impact === 'positive' ? '✓ ' : ev.market_impact === 'negative' ? '✗ ' : ''}${ev.market_impact_label}</span>`;
+    } else {
+      actualHtml = `<span class="econ-val-number" style="color: var(--text-muted); font-style: italic; font-size: 11px;">En attente</span>`;
+      badgeHtml = `<span class="badge econ-impact-badge pending">À venir</span>`;
+    }
+
+    const forecastHtml = ev.forecast !== null ? `${ev.forecast}${ev.unit || '%'}` : '--';
+    const prevHtml = ev.previous !== null ? `${ev.previous}${ev.unit || '%'}` : '--';
+
+    return `
+      <div class="econ-event-row" id="${ev.id}">
+        <div class="econ-event-meta">
+          <span class="econ-event-time">${ev.time || '--:--'}</span>
+          <div class="econ-event-region" title="${ev.country_name}">
+            <span style="font-size: 14px;">${ev.flag}</span>
+            <span style="font-size: 11px; font-weight: 600; color: var(--text-secondary);">${ev.region}</span>
+          </div>
+          <div class="econ-event-title-wrap">
+            <span class="econ-event-title" title="${ev.raw_event}">${ev.event_name}</span>
+            <span class="badge" style="font-size: 9.5px; padding: 1px 6px; background: var(--bg-elevated); color: var(--text-muted); border: 1px solid var(--border-subtle); flex-shrink: 0;">${ev.category_label}</span>
+            <button type="button" class="econ-info-btn" data-title="${encodeURIComponent(ev.event_name)}" data-desc="${encodeURIComponent(ev.explanation)}" title="En savoir plus sur cet indicateur">i</button>
+          </div>
+        </div>
+
+        <div class="econ-event-values">
+          <div class="econ-val-block">
+            <span class="econ-val-label">Résultat</span>
+            ${actualHtml}
+          </div>
+          <div class="econ-val-block">
+            <span class="econ-val-label">Prévision</span>
+            <span class="econ-val-number" style="color: var(--text-secondary);">${forecastHtml}</span>
+          </div>
+          <div class="econ-val-block">
+            <span class="econ-val-label">Précédent</span>
+            <span class="econ-val-number" style="color: var(--text-muted); font-size: 11.5px;">${prevHtml}</span>
+          </div>
+          <div style="min-width: 90px; display: flex; justify-content: flex-end;">
+            ${badgeHtml}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  setupEconTooltipEvents() {
+    let popover = document.getElementById('econ-tooltip-popover');
+    if (!popover) {
+      popover = document.createElement('div');
+      popover.id = 'econ-tooltip-popover';
+      popover.className = 'econ-tooltip-popover hidden';
+      document.body.appendChild(popover);
+    }
+
+    const infoBtns = document.querySelectorAll('.econ-info-btn');
+    infoBtns.forEach((btn) => {
+      btn.onmouseenter = (e) => {
+        const title = decodeURIComponent(btn.getAttribute('data-title') || '');
+        const desc = decodeURIComponent(btn.getAttribute('data-desc') || '');
+        popover.innerHTML = `
+          <strong>ℹ️ ${title}</strong>
+          <div>${desc}</div>
+        `;
+        const rect = btn.getBoundingClientRect();
+        popover.style.left = `${Math.min(window.innerWidth - 330, Math.max(10, rect.left - 120))}px`;
+        popover.style.top = `${rect.bottom + window.scrollY + 8}px`;
+        popover.classList.remove('hidden');
+      };
+
+      btn.onmouseleave = () => {
+        popover.classList.add('hidden');
+      };
+    });
   }
 
   // ==========================================================================

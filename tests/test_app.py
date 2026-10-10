@@ -701,3 +701,31 @@ def test_research_tournament_api_lifecycle(
     assert strat_res.status_code == 200
     registered = strat_res.json()
     assert any(s["strategy_id"] == prom_data["strategy_id"] for s in registered)
+
+
+def test_economic_calendar_endpoint() -> None:
+    client = TestClient(app)
+    response = client.get("/api/economic-calendar")
+    assert response.status_code == 200
+    data = response.json()
+    assert "start_date" in data
+    assert "end_date" in data
+    assert "total_events" in data
+    assert data["total_events"] > 0
+    assert "published_count" in data
+    assert "upcoming_count" in data
+    assert "positive_count" in data
+    assert "negative_count" in data
+    assert "days" in data
+    assert len(data["days"]) >= 14
+    assert "all_events" in data
+    assert len(data["all_events"]) > 0
+
+    first_ev = data["all_events"][0]
+    assert "id" in first_ev
+    assert "event_name" in first_ev
+    assert "category" in first_ev
+    assert "explanation" in first_ev
+    assert len(first_ev["explanation"]) > 10
+    assert first_ev["market_impact"] in ["positive", "negative", "neutral", "pending"]
+
