@@ -1,0 +1,207 @@
+"""Tests for regional equity analytics, expanding percentiles, and relative valuation."""
+
+from __future__ import annotations
+
+from datetime import UTC, date, datetime
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from portfolio_engine.analytics.regional_equity import (
+    calculate_percentile_vs_history,
+    calculate_zscore_vs_history,
+    classify_cli_cycle_phase,
+    compute_cli_dynamics,
+    compute_regional_equity_monitor,
+    compute_relative_spreads,
+    expanding_percentile,
+    expanding_zscore,
+    generate_cross_variable_insights,
+)
+from portfolio_engine.data.store import DataStore
+from portfolio_engine.data.types import InstrumentRecord, MacroPoint, MarketBar
+
+
+def test_expanding_percentile_no_look_ahead_bias() -> None:
+    """Validate that expanding percentile at time t depends strictly on data up to time t."""
+    series_base = pd.Series([10.0, 15.0, 12.0, 20.0, 18.0, 25.0])
+    pct_base = expanding_percentile(series_base, min_periods=3)
+
+    # Future shock added at time t=5
+    series_shocked = pd.Series([10.0, 15.0, 12.0, 20.0, 18.0, 1000.0])
+    pct_shocked = expanding_percentile(series_shocked, min_periods=3)
+
+    # First 5 observations MUST be identical bit-for-bit
+    pd.testing.assert_series_equal(pct_base.iloc[:5], pct_shocked.iloc[:5])
+
+    # Monotonic series should always report 100% rank at each step
+    strictly_increasing = pd.Series([1.0, 2.0, 3.0, 4.0, 5.0, 6.0])
+    inc_pct = expanding_percentile(strictly_increasing, min_periods=2)
+    assert np.all(inc_pct.dropna() == 100.0)
+
+
+def test_expanding_percentile_edge_cases() -> None:
+    """Verify behavior on empty, NaN, and small samples."""
+    empty_s = pd.Series([], dtype=float)
+    assert expanding_percentile(empty_s).empty
+
+    # Too few elements
+    short_s = pd.Series([1.0, 2.0])
+    res_short = expanding_percentile(short_s, min_periods=5)
+    assert res_short.isna().all()
+
+    # Constant series
+    const_s = pd.Series([5.0, 5.0, 5.0, 5.0, 5.0])
+    res_const = expanding_percentile(const_s, min_periods=3)
+    assert np.all(res_const.dropna() == 100.0)
+
+
+def test_expanding_zscore_no_look_ahead_bias() -> None:
+    """Validate expanding z-score uses strictly past observations and handles zero variance."""
+    series_base = pd.Series([10.0, 20.0, 15.0, 30.0, 25.0])
+    z_base = expanding_zscore(series_base, min_periods=3)
+
+    series_shocked = pd.Series([10.0, 20.0, 15.0, 30.0, 999.0])
+    z_shocked = expanding_zscore(series_shocked, min_periods=3)
+
+    pd.testing.assert_series_equal(z_base.iloc[:4], z_shocked.iloc[:4])
+
+    # Constant series: zero variance yields 0.0
+    const_s = pd.Series([4.0, 4.0, 4.0, 4.0])
+    z_const = expanding_zscore(const_s, min_periods=2)
+    assert (z_const.dropna() == 0.0).all()
+
+
+def test_calculate_percentile_and_zscore_vs_history() -> None:
+    """Test point-in-time percentile rank and zscore functions."""
+    history = [10.0, 20.0, 30.0, 40.0, 50.0]
+
+    # Exactly lowest observation: 1/5 = 20%
+    assert calculate_percentile_vs_history(10.0, history) == 20.0
+    # Median observation: 3/5 = 60%
+    assert calculate_percentile_vs_history(30.0, history) == 60.0
+    # Highest observation: 5/5 = 100%
+    assert calculate_percentile_vs_history(50.0, history) == 100.0
+
+    # Z-scores: mean=30, std=15.811
+    z_30 = calculate_zscore_vs_history(30.0, history)
+    assert z_30 == 0.0
+    z_50 = calculate_zscore_vs_history(50.0, history)
+    assert z_50 is not None and z_50 > 1.2
+
+    # None and empty handling
+    assert calculate_percentile_vs_history(None, history) is None
+    assert calculate_percentile_vs_history(25.0, []) is None
+    assert calculate_zscore_vs_history(None, history) is None
+    assert calculate_zscore_vs_history(25.0, [25.0]) is None
+
+
+def test_classify_cli_cycle_phase() -> None:
+    """Verify OECD CLI cycle quadrant classification."""
+    assert classify_cli_cycle_phase(100.5, 0.2)[0] == "expansion"
+    assert classify_cli_cycle_phase(100.5, -0.1)[0] == "slowdown"
+    assert classify_cli_cycle_phase(99.2, -0.3)[0] == "contraction"
+    assert classify_cli_cycle_phase(99.2, 0.4)[0] == "recovery"
+
+
+def test_compute_cli_dynamics() -> None:
+    """Verify CLI level, directions, and 6-month acceleration calculations."""
+    dates = pd.date_range("2025-01-01", periods=14, freq="MS")
+    # Accelerating series: increments grow from 0.1 to 0.4
+    values = [100.0 + i * 0.2 + (i**2) * 0.02 for i in range(14)]
+    df = pd.DataFrame({"observation_date": dates.date, "value": values})
+
+    dyn = compute_cli_dynamics(df)
+    assert dyn["level"] is not None
+    assert dyn["direction_3m"] is not None and dyn["direction_3m"] > 0
+    assert dyn["acceleration_6m"] is not None
+    assert dyn["phase"] == "expansion"
+
+    # Test empty dataframe handling
+    empty_dyn = compute_cli_dynamics(pd.DataFrame())
+    assert empty_dyn["level"] is None
+    assert empty_dyn["phase"] == "unknown"
+
+
+def test_compute_regional_equity_monitor_end_to_end() -> None:
+    """Run full integration test with in-memory DataStore."""
+    store = DataStore(":memory:")
+
+    # 1. Insert regional proxies
+    symbols = ["SPY", "EZU", "EWJ", "EEM"]
+    store.insert_instruments(
+        [
+            InstrumentRecord(symbol=s, name=f"ETF {s}", asset_class="etf", currency="USD", exchange="US")
+            for s in symbols
+        ]
+    )
+
+    # 2. Insert 300 days of synthetic prices
+    dates = pd.date_range("2025-01-01", periods=300, freq="B", tz=UTC)
+    bars: list[MarketBar] = []
+    for s in symbols:
+        price = 100.0
+        for d in dates:
+            price *= 1.0005
+            bars.append(
+                MarketBar(
+                    symbol=s,
+                    timestamp=d,
+                    open=price,
+                    high=price * 1.01,
+                    low=price * 0.99,
+                    close=price,
+                    volume=100000.0,
+                    provider="test",
+                )
+            )
+    store.insert_market_bars(bars)
+
+    # 3. Insert OECD CLI macro series
+    cli_series = ["USALOLITOAASTSAM", "DEULOLITOAASTSAM", "JPNLOLITOAASTSAM", "CHNLOLITOAASTSAM"]
+    pts: list[MacroPoint] = []
+    cli_dates = pd.date_range("2024-01-01", periods=20, freq="MS")
+    for sid in cli_series:
+        for cd in cli_dates:
+            pts.append(
+                MacroPoint(
+                    series_id=sid,
+                    observation_date=cd.date(),
+                    publication_date=datetime(cd.year, cd.month, 15, tzinfo=UTC),
+                    value=100.5,
+                    provider="fred",
+                )
+            )
+    store.insert_macro_series(pts)
+
+    # 4. Compute monitor
+    res = compute_regional_equity_monitor(store)
+    assert res.as_of_date is not None
+    assert len(res.regions) == 4
+    assert set(res.regions.keys()) == {"us", "europe", "japan", "em"}
+
+    # Validate US profile
+    us = res.regions["us"]
+    assert us.region_name == "États-Unis"
+    assert us.valuation.trailing_pe is not None
+    assert us.valuation.earnings_yield_pct is not None
+    assert us.macro_cycle.cli_level is not None
+    assert us.monetary_rates.policy_rate_pct is not None
+    assert us.momentum.return_12m_pct is not None
+
+    # Validate Europe relative spread vs US
+    europe = res.regions["europe"]
+    assert europe.valuation.relative_pe_vs_us is not None
+    assert europe.valuation.relative_pe_vs_us < 1.0  # Europe typically trades at discount
+
+    # Validate Spreads list
+    assert len(res.relative_spreads_vs_us) == 3
+    for sp in res.relative_spreads_vs_us:
+        assert sp.relative_pe_ratio is not None
+        assert sp.pe_discount_vs_us_pct is not None
+        assert sp.earnings_yield_spread_pct is not None
+
+    # Validate Methodology Notes & Insights
+    assert len(res.methodology_notes) >= 4
+    assert len(res.cross_variable_insights) > 0
