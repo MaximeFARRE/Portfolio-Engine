@@ -3892,7 +3892,8 @@ class PortfolioStudioApp {
   renderFgSvgChart(history) {
     if (!this.svgFgChart) return;
     this.svgFgChart.innerHTML = '';
-    if (!history || history.length < 2) {
+    history = (history || []).filter((h) => h && h.score !== null && !isNaN(h.score));
+    if (history.length < 2) {
       this.svgFgChart.innerHTML = '<text x="350" y="90" fill="#64748B" font-size="12" text-anchor="middle">Historique insuffisant</text>';
       return;
     }
@@ -4082,7 +4083,8 @@ class PortfolioStudioApp {
   renderVixSvgChart(timeseries) {
     if (!this.svgVixChart) return;
     this.svgVixChart.innerHTML = '';
-    if (!timeseries || timeseries.length < 2) {
+    timeseries = (timeseries || []).filter((t) => t && t.value !== null && !isNaN(t.value));
+    if (timeseries.length < 2) {
       this.svgVixChart.innerHTML = '<text x="350" y="140" fill="#64748B" font-size="12" text-anchor="middle">Historique insuffisant</text>';
       return;
     }

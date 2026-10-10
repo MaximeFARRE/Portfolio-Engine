@@ -2349,6 +2349,8 @@ def get_vix_history_service(
         )
 
     df_pts["dt"] = pd.to_datetime(df_pts["observation_date"])
+    df_pts = df_pts.dropna(subset=["value"])
+    df_pts = df_pts[df_pts["value"].notna() & (df_pts["value"] > 0)]
     df_pts = df_pts.sort_values("dt").reset_index(drop=True)
 
     today = pd.Timestamp.now().normalize()
