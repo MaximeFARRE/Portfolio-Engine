@@ -4870,4 +4870,291 @@ summary:focus-visible {
   margin-bottom: 4px;
 }
 
+/* ============================================================ */
+/* EQUITY MARKET MONITOR STYLES                                 */
+/* ============================================================ */
+
+.equity-monitor-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #3b82f6;
+  box-shadow: 0 0 10px rgba(59, 130, 246, 0.7);
+  animation: pulseDot 2s infinite ease-in-out;
+}
+
+.equity-sub-view.hidden {
+  display: none !important;
+}
+
+.equity-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  transition: all 0.2s ease;
+  position: relative;
+  overflow: hidden;
+}
+
+.equity-card:hover {
+  border-color: rgba(96, 165, 250, 0.4);
+  transform: translateY(-2px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+}
+
+.equity-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  border-bottom: 1px solid var(--border-subtle);
+  padding-bottom: 10px;
+}
+
+.equity-region-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.equity-region-flag {
+  font-size: 20px;
+  line-height: 1;
+}
+
+.equity-region-name {
+  font-family: var(--font-heading);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin: 0;
+}
+
+.equity-ticker-tag {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  padding: 2px 6px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: 4px;
+  color: var(--text-muted);
+}
+
+.equity-badge {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 9999px;
+  text-transform: capitalize;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.equity-badge.cheap {
+  background: rgba(16, 185, 129, 0.15);
+  color: #10b981;
+  border: 1px solid rgba(16, 185, 129, 0.35);
+}
+
+.equity-badge.neutral {
+  background: rgba(56, 189, 248, 0.12);
+  color: #38bdf8;
+  border: 1px solid rgba(56, 189, 248, 0.3);
+}
+
+.equity-badge.expensive {
+  background: rgba(239, 68, 68, 0.15);
+  color: #ef4444;
+  border: 1px solid rgba(239, 68, 68, 0.35);
+}
+
+.equity-badge.expansion {
+  background: rgba(16, 185, 129, 0.15);
+  color: #10b981;
+  border: 1px solid rgba(16, 185, 129, 0.3);
+}
+
+.equity-badge.recovery {
+  background: rgba(56, 189, 248, 0.15);
+  color: #38bdf8;
+  border: 1px solid rgba(56, 189, 248, 0.3);
+}
+
+.equity-badge.slowdown {
+  background: rgba(245, 158, 11, 0.15);
+  color: #f59e0b;
+  border: 1px solid rgba(245, 158, 11, 0.3);
+}
+
+.equity-badge.contraction {
+  background: rgba(239, 68, 68, 0.15);
+  color: #ef4444;
+  border: 1px solid rgba(239, 68, 68, 0.3);
+}
+
+.equity-badge.bullish {
+  background: rgba(16, 185, 129, 0.12);
+  color: #10b981;
+}
+
+.equity-badge.bearish {
+  background: rgba(239, 68, 68, 0.12);
+  color: #ef4444;
+}
+
+/* Valuation Gauge Bar */
+.equity-gauge-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.equity-gauge-labels {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.equity-gauge-track {
+  height: 6px;
+  background: var(--bg-elevated);
+  border-radius: 3px;
+  overflow: hidden;
+  position: relative;
+}
+
+.equity-gauge-fill {
+  height: 100%;
+  border-radius: 3px;
+  transition: width 0.4s ease;
+}
+
+.equity-metrics-2col {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 12px;
+}
+
+.equity-metric-item {
+  display: flex;
+  flex-direction: column;
+}
+
+.equity-metric-label {
+  font-size: 10px;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.equity-metric-value {
+  font-family: var(--font-heading);
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.equity-metric-sub {
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+/* Relative Spreads Cards */
+.equity-spread-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  transition: transform 0.2s ease;
+}
+
+.equity-spread-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(147, 197, 253, 0.35);
+}
+
+.equity-spread-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid var(--border-subtle);
+  padding-bottom: 8px;
+}
+
+.equity-spread-stat {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 6px 0;
+  border-bottom: 1px dashed var(--border-subtle);
+  font-size: 11.5px;
+}
+
+.equity-spread-stat:last-child {
+  border-bottom: none;
+}
+
+.equity-signal-box {
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 11px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.equity-signal-box.attractive {
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(16, 185, 129, 0.3);
+  color: #10b981;
+}
+
+.equity-signal-box.neutral {
+  background: rgba(148, 163, 184, 0.1);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+}
+
+/* Insight Items */
+.equity-insight-item {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: rgba(15, 23, 42, 0.6);
+  border-left: 3px solid #3b82f6;
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.equity-insight-item.attractive {
+  border-left-color: #10b981;
+}
+
+.equity-insight-item.neutral {
+  border-left-color: #38bdf8;
+}
+
+.equity-insight-item.warning {
+  border-left-color: #f59e0b;
+}
+
+.equity-insight-title {
+  font-weight: 700;
+  color: var(--text-primary);
+  margin-bottom: 3px;
+}
+
+.equity-insight-desc {
+  color: var(--text-secondary);
+}
+
+
 

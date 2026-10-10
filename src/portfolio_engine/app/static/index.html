@@ -1783,6 +1783,116 @@
             </div>
           </div>
 
+          <!-- ============================================================ -->
+          <!-- EQUITY MARKET MONITOR : ANALYSE & ALLOCATION RÉGIONALE       -->
+          <!-- ============================================================ -->
+          <div class="split-card equity-monitor-container-card" id="card-equity-monitor" style="margin-bottom: 20px;">
+            <div class="card-header" style="flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between;">
+              <div class="header-left">
+                <div style="display: flex; align-items: center; gap: 8px;">
+                  <div class="equity-monitor-dot"></div>
+                  <h3 style="margin: 0; font-size: 15px;">Equity Market Monitor — Allocation Géographique Régionale</h3>
+                </div>
+                <span class="card-hint">Tableau de bord comparatif des 4 grandes zones (US, Europe, Japon/Asie, Émergents) sur un horizon 6–12 mois et plus</span>
+              </div>
+
+              <!-- Controls & View Mode -->
+              <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <div class="chart-period-tabs" id="equity-monitor-view-tabs" style="display: flex; gap: 4px;">
+                  <button type="button" class="tab-btn active" data-equity-view="cards">4 Régions (Cartes)</button>
+                  <button type="button" class="tab-btn" data-equity-view="spreads">Spreads Relatifs vs US</button>
+                  <button type="button" class="tab-btn" data-equity-view="table">Tableau 6 Piliers</button>
+                </div>
+                <button type="button" class="btn btn-outline btn-sm" id="btn-refresh-equity-monitor" title="Actualiser le moniteur régional" style="padding: 4px 10px; font-size: 11px; display: inline-flex; align-items: center; gap: 4px;">
+                  <span>↻</span> Actualiser
+                </button>
+              </div>
+            </div>
+
+            <div style="padding: 16px 20px; display: flex; flex-direction: column; gap: 18px;">
+              <!-- Subtitle Chips -->
+              <div class="meta-summary-chips" style="margin-bottom: 4px;">
+                <div class="summary-chip">
+                  <span class="chip-label">Absence Look-Ahead</span>
+                  <strong class="chip-value" style="color: #10b981;">Strictement Point-in-Time</strong>
+                </div>
+                <div class="summary-chip">
+                  <span class="chip-label">Investisseur de Référence</span>
+                  <strong class="chip-value" style="color: #60a5fa;">Euro (EUR) & Multi-Devises</strong>
+                </div>
+                <div class="summary-chip">
+                  <span class="chip-label">Source Macro</span>
+                  <strong class="chip-value">OECD CLI (Amplitude Adjusted)</strong>
+                </div>
+                <div class="summary-chip">
+                  <span class="chip-label">Dernière Mise à Jour</span>
+                  <strong class="chip-value" id="equity-monitor-as-of-date">—</strong>
+                </div>
+              </div>
+
+              <!-- VIEW 1: 4 REGIONAL CARDS GRID -->
+              <div id="equity-view-cards" class="equity-sub-view">
+                <div class="equity-cards-grid" id="equity-cards-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px;">
+                  <!-- Dynamically populated 4 regional cards: US, Europe, Japan, EM -->
+                </div>
+              </div>
+
+              <!-- VIEW 2: RELATIVE SPREADS VS US -->
+              <div id="equity-view-spreads" class="equity-sub-view hidden">
+                <div style="font-size: 12px; font-weight: 600; color: var(--text-secondary); margin-bottom: 8px;">
+                  Spreads Relatifs et Décotes de Valorisation par rapport aux États-Unis (S&P 500)
+                </div>
+                <div class="equity-spreads-grid" id="equity-spreads-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px;">
+                  <!-- Dynamically populated relative spreads cards -->
+                </div>
+              </div>
+
+              <!-- VIEW 3: 6-PILLARS COMPARATIVE TABLE -->
+              <div id="equity-view-table" class="equity-sub-view hidden">
+                <div class="table-container" style="overflow-x: auto;">
+                  <table class="compare-metrics-table" id="equity-monitor-full-table">
+                    <thead>
+                      <tr>
+                        <th>Région</th>
+                        <th>Proxy</th>
+                        <th>P/E Trailing</th>
+                        <th>Percentile Hist.</th>
+                        <th>Earnings Yield</th>
+                        <th>Prime Risque (ERP)</th>
+                        <th>OECD CLI</th>
+                        <th>Phase Cycle</th>
+                        <th>Accél. 6M</th>
+                        <th>10Y Souv.</th>
+                        <th>Ret. 12M Local</th>
+                        <th>Ret. 12M EUR</th>
+                      </tr>
+                    </thead>
+                    <tbody id="equity-monitor-tbody">
+                      <!-- Dynamically populated table rows -->
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <!-- CROSS-VARIABLE INSIGHTS & METHODOLOGY ACCORDION -->
+              <div class="equity-insights-container" style="background: var(--bg-elevated); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); padding: 14px 16px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+                  <span style="font-size: 12px; font-weight: 700; color: var(--text-primary); text-transform: uppercase; letter-spacing: 0.04em;">
+                    💡 Synthèse des Interactions entre Variables & Alertes
+                  </span>
+                  <span style="font-size: 11px; color: var(--text-muted);">Relations Valorisation × Cycle Macro × Taux</span>
+                </div>
+                <div id="equity-insights-list" style="display: flex; flex-direction: column; gap: 8px;">
+                  <!-- Dynamically populated insight alerts -->
+                </div>
+                <div id="equity-methodology-notes" style="margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border-subtle); font-size: 10.5px; color: var(--text-muted); line-height: 1.5;">
+                  <!-- Dynamically populated methodology notes -->
+                </div>
+              </div>
+
+            </div>
+          </div>
+
           <!-- Ray Dalio 4-Quadrant Regime Matrix -->
           <div class="split-card">
             <div class="card-header">

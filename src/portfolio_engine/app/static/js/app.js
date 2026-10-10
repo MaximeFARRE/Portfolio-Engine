@@ -854,6 +854,7 @@ class PortfolioStudioApp {
           this.fetchYieldCurveHistory(this.ycCurrentPeriod || '1Y');
           this.fetchMonetaryPolicyHistory(this.mpCurrentPeriod || '1Y');
           this.fetchEconomicCalendar();
+          this.fetchRegionalEquityMonitor();
         } else if (view === 'research') {
           this.loadExperimentsList();
         } else if (view === 'assets') {
@@ -942,6 +943,28 @@ class PortfolioStudioApp {
           const cat = btn.getAttribute('data-econ-cat') || 'all';
           this.econActiveCategory = cat;
           this.renderEconEventsList();
+        });
+      });
+    }
+
+    // Equity Market Monitor Controls
+    const btnRefreshEquity = document.getElementById('btn-refresh-equity-monitor');
+    if (btnRefreshEquity) {
+      btnRefreshEquity.addEventListener('click', () => {
+        this.fetchRegionalEquityMonitor(true);
+      });
+    }
+
+    const equityViewTabs = document.getElementById('equity-monitor-view-tabs');
+    if (equityViewTabs) {
+      equityViewTabs.querySelectorAll('.tab-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          equityViewTabs.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          const viewMode = btn.getAttribute('data-equity-view') || 'cards';
+          document.querySelectorAll('.equity-sub-view').forEach((v) => v.classList.add('hidden'));
+          const targetSubView = document.getElementById(`equity-view-${viewMode}`);
+          if (targetSubView) targetSubView.classList.remove('hidden');
         });
       });
     }
@@ -6652,6 +6675,312 @@ class PortfolioStudioApp {
     } finally {
       this.btnRefreshHub.disabled = false;
       this.btnRefreshHub.innerHTML = origHtml;
+    }
+  }
+
+  // ============================================================================
+  // EQUITY MARKET MONITOR METHODS
+  // ============================================================================
+
+  async fetchRegionalEquityMonitor(forceRefresh = false) {
+    const btnRefresh = document.getElementById('btn-refresh-equity-monitor');
+    if (btnRefresh) btnRefresh.classList.add('btn-loading');
+
+    try {
+      const url = `/api/equity-monitor${forceRefresh ? '?force_refresh=true' : ''}`;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error('Échec du chargement du moniteur actions régional');
+      const data = await res.json();
+      this.regionalEquityData = data;
+      this.renderRegionalEquityMonitor(data);
+    } catch (err) {
+      console.error('Error fetching regional equity monitor:', err);
+    } finally {
+      if (btnRefresh) btnRefresh.classList.remove('btn-loading');
+    }
+  }
+
+  renderRegionalEquityMonitor(data) {
+    if (!data) return;
+
+    // As of date
+    const asOfEl = document.getElementById('equity-monitor-as-of-date');
+    if (asOfEl && data.as_of_date) {
+      asOfEl.textContent = data.as_of_date;
+    }
+
+    if (data.regions) {
+      this.renderRegionalCards(data.regions);
+      this.renderRegionalTable(data.regions);
+    }
+
+    if (data.relative_spreads_vs_us) {
+      this.renderRegionalSpreads(data.relative_spreads_vs_us, data.regions);
+    }
+
+    this.renderRegionalInsights(data.cross_variable_insights || [], data.methodology_notes || []);
+  }
+
+  renderRegionalCards(regions) {
+    const container = document.getElementById('equity-cards-grid');
+    if (!container) return;
+
+    const flags = {
+      us: '🇺🇸',
+      europe: '🇪🇺',
+      japan: '🇯🇵',
+      em: '🌏',
+    };
+
+    const valLabels = {
+      cheap: 'Bon Marché',
+      neutral: 'Neutre',
+      expensive: 'Cher',
+    };
+
+    const cycleLabels = {
+      expansion: 'Expansion',
+      slowdown: 'Ralentissement',
+      contraction: 'Contraction',
+      recovery: 'Reprise',
+    };
+
+    let html = '';
+    const order = ['us', 'europe', 'japan', 'em'];
+
+    for (const rid of order) {
+      const r = regions[rid];
+      if (!r) continue;
+
+      const flag = flags[rid] || '🌐';
+      const val = r.valuation || {};
+      const fnd = r.fundamentals || {};
+      const mac = r.macro_cycle || {};
+      const mon = r.monetary_rates || {};
+      const mom = r.momentum || {};
+      const cur = r.currency || {};
+
+      const valStatus = val.valuation_status || 'neutral';
+      const valLabel = valLabels[valStatus] || valStatus;
+      const cyclePhase = mac.cycle_phase || 'expansion';
+      const cycleLabel = cycleLabels[cyclePhase] || cyclePhase;
+
+      const pePct = val.pe_percentile_vs_history !== null && val.pe_percentile_vs_history !== undefined
+        ? val.pe_percentile_vs_history
+        : 50.0;
+      const pePctWidth = Math.min(Math.max(pePct, 5), 100);
+      const gaugeColor = pePct < 35 ? '#10b981' : (pePct > 75 ? '#ef4444' : '#38bdf8');
+
+      const ret12mLocal = mom.return_12m_pct !== null && mom.return_12m_pct !== undefined ? `${mom.return_12m_pct > 0 ? '+' : ''}${mom.return_12m_pct.toFixed(1)}%` : '--';
+      const ret12mEur = cur.total_return_in_eur_12m_pct !== null && cur.total_return_in_eur_12m_pct !== undefined ? `${cur.total_return_in_eur_12m_pct > 0 ? '+' : ''}${cur.total_return_in_eur_12m_pct.toFixed(1)}%` : ret12mLocal;
+
+      html += `
+        <div class="equity-card" id="equity-card-${rid}">
+          <div class="equity-card-header">
+            <div class="equity-region-title">
+              <span class="equity-region-flag">${flag}</span>
+              <div>
+                <h4 class="equity-region-name">${r.region_name}</h4>
+                <span class="equity-ticker-tag">${r.benchmark_symbol}</span>
+              </div>
+            </div>
+            <span class="equity-badge ${valStatus}">${valLabel}</span>
+          </div>
+
+          <!-- Valuation Gauge -->
+          <div class="equity-gauge-box">
+            <div class="equity-gauge-labels">
+              <span>Percentile Valorisation P/E</span>
+              <strong style="color: ${gaugeColor};">${pePct.toFixed(0)}% (${val.pe_zscore_vs_history !== null ? (val.pe_zscore_vs_history > 0 ? '+' : '') + val.pe_zscore_vs_history.toFixed(2) + 'σ' : '--'})</strong>
+            </div>
+            <div class="equity-gauge-track">
+              <div class="equity-gauge-fill" style="width: ${pePctWidth}%; background: ${gaugeColor};"></div>
+            </div>
+          </div>
+
+          <!-- 2-col Metrics Grid -->
+          <div class="equity-metrics-2col">
+            <div class="equity-metric-item">
+              <span class="equity-metric-label">P/E Trailing / Fwd</span>
+              <span class="equity-metric-value">${val.trailing_pe ? val.trailing_pe.toFixed(1) + 'x' : '--'} <span style="font-size: 11px; color: var(--text-muted); font-weight: 500;">/ ${val.forward_pe ? val.forward_pe.toFixed(1) + 'x' : '--'}</span></span>
+              <span class="equity-metric-sub">P/B: ${val.price_to_book ? val.price_to_book.toFixed(2) : '--'} • DY: ${val.dividend_yield_pct ? val.dividend_yield_pct.toFixed(2) + '%' : '--'}</span>
+            </div>
+
+            <div class="equity-metric-item">
+              <span class="equity-metric-label">Earnings Yield & ERP</span>
+              <span class="equity-metric-value" style="color: #38bdf8;">${val.earnings_yield_pct ? val.earnings_yield_pct.toFixed(2) + '%' : '--'}</span>
+              <span class="equity-metric-sub">ERP (vs Réel): ${val.equity_risk_premium_pct ? (val.equity_risk_premium_pct > 0 ? '+' : '') + val.equity_risk_premium_pct.toFixed(2) + '%' : '--'}</span>
+            </div>
+
+            <div class="equity-metric-item">
+              <span class="equity-metric-label">Cycle OECD CLI</span>
+              <span class="equity-metric-value">${mac.cli_level ? mac.cli_level.toFixed(2) : '--'} <span style="font-size: 11px; color: ${mac.cli_direction_3m >= 0 ? '#10b981' : '#ef4444'};">(${mac.cli_direction_3m !== null ? (mac.cli_direction_3m > 0 ? '+' : '') + mac.cli_direction_3m.toFixed(2) : '--'})</span></span>
+              <span class="equity-metric-sub"><span class="equity-badge ${cyclePhase}" style="font-size: 9.5px; padding: 1px 5px;">${cycleLabel}</span></span>
+            </div>
+
+            <div class="equity-metric-item">
+              <span class="equity-metric-label">Taux 10Y / Directeurs</span>
+              <span class="equity-metric-value">${mon.sovereign_10y_yield_pct ? mon.sovereign_10y_yield_pct.toFixed(2) + '%' : '--'}</span>
+              <span class="equity-metric-sub">Politique: ${mon.policy_rate_pct ? mon.policy_rate_pct.toFixed(2) + '%' : '--'} (${mon.monetary_stance || '--'})</span>
+            </div>
+
+            <div class="equity-metric-item">
+              <span class="equity-metric-label">Momentum 12M (Local / EUR)</span>
+              <span class="equity-metric-value" style="color: ${mom.return_12m_pct >= 0 ? '#10b981' : '#ef4444'};">${ret12mLocal} <span style="font-size: 11px; color: var(--text-muted); font-weight: 500;">/ ${ret12mEur}</span></span>
+              <span class="equity-metric-sub">vs MA200: ${mom.price_vs_sma200_pct !== null ? (mom.price_vs_sma200_pct > 0 ? '+' : '') + mom.price_vs_sma200_pct.toFixed(1) + '%' : '--'}</span>
+            </div>
+
+            <div class="equity-metric-item">
+              <span class="equity-metric-label">Bénéfices & ROE</span>
+              <span class="equity-metric-value">${fnd.trailing_eps_growth_yoy !== null ? (fnd.trailing_eps_growth_yoy > 0 ? '+' : '') + fnd.trailing_eps_growth_yoy.toFixed(1) + '%' : '--'}</span>
+              <span class="equity-metric-sub">ROE: ${fnd.roe_pct ? fnd.roe_pct.toFixed(1) + '%' : '--'} (Trailing Réalisé)</span>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    container.innerHTML = html;
+  }
+
+  renderRegionalSpreads(spreads, regions) {
+    const container = document.getElementById('equity-spreads-grid');
+    if (!container) return;
+
+    const flags = {
+      europe: '🇪🇺 vs 🇺🇸',
+      japan: '🇯🇵 vs 🇺🇸',
+      em: '🌏 vs 🇺🇸',
+    };
+
+    let html = '';
+    for (const sp of spreads) {
+      const flagTitle = flags[sp.region_id] || `${sp.region_name} vs US`;
+      const isAttractive = sp.attractive_valuation_signal;
+      const isAccelerating = sp.macro_accelerating_signal;
+
+      let signalClass = 'neutral';
+      let signalText = 'Neutre — Équilibre Relatif';
+      if (isAttractive && isAccelerating) {
+        signalClass = 'attractive';
+        signalText = '🚀 Opportunité Tactique (Décote + Accélération)';
+      } else if (isAttractive) {
+        signalClass = 'neutral';
+        signalText = '🔍 Décote Attractive (Attente Catalyseur Macro)';
+      }
+
+      html += `
+        <div class="equity-spread-card">
+          <div class="equity-spread-header">
+            <div>
+              <strong style="font-size: 14px; color: var(--text-primary);">${flagTitle}</strong>
+              <div style="font-size: 11px; color: var(--text-muted);">${sp.region_name} relatif au S&P 500</div>
+            </div>
+            <span class="equity-badge ${sp.pe_discount_vs_us_pct < 0 ? 'cheap' : 'neutral'}">
+              ${sp.pe_discount_vs_us_pct !== null ? (sp.pe_discount_vs_us_pct > 0 ? '+' : '') + sp.pe_discount_vs_us_pct.toFixed(1) + '% Décote' : '--'}
+            </span>
+          </div>
+
+          <div style="display: flex; flex-direction: column;">
+            <div class="equity-spread-stat">
+              <span style="color: var(--text-secondary);">Ratio Multiple P/E (Région / US) :</span>
+              <strong style="color: var(--text-primary); font-family: var(--font-heading);">${sp.relative_pe_ratio ? sp.relative_pe_ratio.toFixed(2) + 'x' : '--'} (Pctl: ${sp.relative_pe_percentile_history ? sp.relative_pe_percentile_history.toFixed(0) + '%' : '--'})</strong>
+            </div>
+
+            <div class="equity-spread-stat">
+              <span style="color: var(--text-secondary);">Écart Earnings Yield (EY Région - EY US) :</span>
+              <strong style="color: #38bdf8; font-family: var(--font-heading);">${sp.earnings_yield_spread_pct !== null ? (sp.earnings_yield_spread_pct > 0 ? '+' : '') + sp.earnings_yield_spread_pct.toFixed(2) + '%' : '--'}</strong>
+            </div>
+
+            <div class="equity-spread-stat">
+              <span style="color: var(--text-secondary);">Spread Accélération OECD CLI (6M) :</span>
+              <strong style="color: ${sp.macro_acceleration_spread >= 0 ? '#10b981' : '#f59e0b'}; font-family: var(--font-heading);">${sp.macro_acceleration_spread !== null ? (sp.macro_acceleration_spread > 0 ? '+' : '') + sp.macro_acceleration_spread.toFixed(3) : '--'}</strong>
+            </div>
+
+            <div class="equity-spread-stat">
+              <span style="color: var(--text-secondary);">Spread Rendement 12M vs US :</span>
+              <strong style="color: ${sp.relative_return_12m_pct >= 0 ? '#10b981' : '#ef4444'}; font-family: var(--font-heading);">${sp.relative_return_12m_pct !== null ? (sp.relative_return_12m_pct > 0 ? '+' : '') + sp.relative_return_12m_pct.toFixed(1) + '%' : '--'}</strong>
+            </div>
+
+            <div class="equity-spread-stat">
+              <span style="color: var(--text-secondary);">Spread Prime Risque Actions (ERP) :</span>
+              <strong style="color: var(--text-primary); font-family: var(--font-heading);">${sp.equity_risk_premium_spread !== null ? (sp.equity_risk_premium_spread > 0 ? '+' : '') + sp.equity_risk_premium_spread.toFixed(2) + '%' : '--'}</strong>
+            </div>
+          </div>
+
+          <div class="equity-signal-box ${signalClass}">
+            <span>${signalText}</span>
+          </div>
+        </div>
+      `;
+    }
+
+    container.innerHTML = html;
+  }
+
+  renderRegionalTable(regions) {
+    const tbody = document.getElementById('equity-monitor-tbody');
+    if (!tbody) return;
+
+    let html = '';
+    const order = ['us', 'europe', 'japan', 'em'];
+
+    for (const rid of order) {
+      const r = regions[rid];
+      if (!r) continue;
+
+      const val = r.valuation || {};
+      const mac = r.macro_cycle || {};
+      const mon = r.monetary_rates || {};
+      const mom = r.momentum || {};
+      const cur = r.currency || {};
+
+      const ret12mLocal = mom.return_12m_pct !== null && mom.return_12m_pct !== undefined ? `${mom.return_12m_pct > 0 ? '+' : ''}${mom.return_12m_pct.toFixed(1)}%` : '--';
+      const ret12mEur = cur.total_return_in_eur_12m_pct !== null && cur.total_return_in_eur_12m_pct !== undefined ? `${cur.total_return_in_eur_12m_pct > 0 ? '+' : ''}${cur.total_return_in_eur_12m_pct.toFixed(1)}%` : ret12mLocal;
+
+      html += `
+        <tr>
+          <td><strong>${r.region_name}</strong></td>
+          <td><code class="equity-ticker-tag">${r.benchmark_symbol}</code></td>
+          <td style="text-align: right; font-weight: 600;">${val.trailing_pe ? val.trailing_pe.toFixed(1) + 'x' : '--'}</td>
+          <td style="text-align: right;">${val.pe_percentile_vs_history !== null ? val.pe_percentile_vs_history.toFixed(0) + '%' : '--'}</td>
+          <td style="text-align: right; color: #38bdf8;">${val.earnings_yield_pct ? val.earnings_yield_pct.toFixed(2) + '%' : '--'}</td>
+          <td style="text-align: right;">${val.equity_risk_premium_pct ? (val.equity_risk_premium_pct > 0 ? '+' : '') + val.equity_risk_premium_pct.toFixed(2) + '%' : '--'}</td>
+          <td style="text-align: right;">${mac.cli_level ? mac.cli_level.toFixed(2) : '--'}</td>
+          <td style="text-align: center;"><span class="equity-badge ${mac.cycle_phase || 'neutral'}">${mac.cycle_phase || '--'}</span></td>
+          <td style="text-align: right; color: ${mac.cli_acceleration_6m >= 0 ? '#10b981' : '#f59e0b'};">${mac.cli_acceleration_6m !== null ? (mac.cli_acceleration_6m > 0 ? '+' : '') + mac.cli_acceleration_6m.toFixed(3) : '--'}</td>
+          <td style="text-align: right;">${mon.sovereign_10y_yield_pct ? mon.sovereign_10y_yield_pct.toFixed(2) + '%' : '--'}</td>
+          <td style="text-align: right; color: ${mom.return_12m_pct >= 0 ? '#10b981' : '#ef4444'}; font-weight: 600;">${ret12mLocal}</td>
+          <td style="text-align: right; color: #60a5fa; font-weight: 600;">${ret12mEur}</td>
+        </tr>
+      `;
+    }
+
+    tbody.innerHTML = html;
+  }
+
+  renderRegionalInsights(insights, methodologyNotes) {
+    const listEl = document.getElementById('equity-insights-list');
+    const notesEl = document.getElementById('equity-methodology-notes');
+
+    if (listEl) {
+      if (insights.length === 0) {
+        listEl.innerHTML = '<div style="color: var(--text-muted); font-size: 11.5px;">Aucune divergence majeure détectée.</div>';
+      } else {
+        listEl.innerHTML = insights.map((ins) => {
+          const badgeClass = ins.assessment === 'ATTRACTIVE' ? 'attractive' : (ins.assessment === 'WARNING' ? 'warning' : 'neutral');
+          return `
+            <div class="equity-insight-item ${badgeClass}">
+              <div class="equity-insight-title">${ins.title}</div>
+              <div class="equity-insight-desc">${ins.narrative}</div>
+            </div>
+          `;
+        }).join('');
+      }
+    }
+
+    if (notesEl && methodologyNotes.length > 0) {
+      notesEl.innerHTML = `<strong>Rappels méthodologiques & Données :</strong><br>` + methodologyNotes.map((n) => `• ${n}`).join('<br>');
     }
   }
 }

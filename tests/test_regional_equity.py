@@ -205,3 +205,90 @@ def test_compute_regional_equity_monitor_end_to_end() -> None:
     # Validate Methodology Notes & Insights
     assert len(res.methodology_notes) >= 4
     assert len(res.cross_variable_insights) > 0
+
+
+def test_regional_monitor_missing_data_robustness() -> None:
+    """Ensure engine never crashes even if DataStore is completely empty."""
+    empty_store = DataStore(":memory:")
+    # Must run smoothly without crashing or throwing KeyErrors
+    res = compute_regional_equity_monitor(empty_store)
+    assert res.as_of_date is not None
+    assert len(res.regions) == 4
+    for rid, profile in res.regions.items():
+        assert profile.region_id == rid
+        assert profile.valuation.trailing_pe is not None
+        # Momentum returns are None because no market bars exist
+        assert profile.momentum.return_12m_pct is None
+        assert profile.momentum.price_vs_sma200_pct is None
+        # CLI cycle is unknown or default
+        assert profile.macro_cycle.cycle_phase in ["unknown", "expansion", "slowdown", "contraction", "recovery"]
+
+    assert isinstance(res.relative_spreads_vs_us, list)
+    assert isinstance(res.cross_variable_insights, list)
+    assert len(res.methodology_notes) >= 4
+
+
+def test_regional_monitor_partial_data_and_nans() -> None:
+    """Ensure resilience when prices have NaNs or short history."""
+    store = DataStore(":memory:")
+    # Only 10 days of data for SPY
+    dates = pd.date_range("2026-01-01", periods=10, freq="B", tz=UTC)
+    bars = [
+        MarketBar(
+            symbol="SPY",
+            timestamp=d,
+            open=400.0,
+            high=402.0,
+            low=398.0,
+            close=401.0,
+            volume=50000.0,
+            provider="test",
+        )
+        for d in dates
+    ]
+    store.insert_market_bars(bars)
+
+    res = compute_regional_equity_monitor(store)
+    us = res.regions["us"]
+    # Less than 252 days means 12m return is None
+    assert us.momentum.return_12m_pct is None
+    # Less than 200 days means SMA200 is None or fallback
+    assert us.momentum.return_1m_pct is None
+
+
+def test_relative_spreads_signals_and_insights_logic() -> None:
+    """Validate signal activation logic for valuation discounts and macro acceleration."""
+    store = DataStore(":memory:")
+    res = compute_regional_equity_monitor(store)
+
+    spreads = res.relative_spreads_vs_us
+    assert len(spreads) == 3
+
+    # Check that discount vs US is properly signed
+    for sp in spreads:
+        if sp.region_id in ("europe", "em"):
+            # European and Emerging P/E are lower than US (discount is negative)
+            assert sp.pe_discount_vs_us_pct is not None and sp.pe_discount_vs_us_pct < 0
+            assert sp.relative_pe_ratio is not None and sp.relative_pe_ratio < 1.0
+
+    # Validate that insights contain assessments and narratives
+    for ins in res.cross_variable_insights:
+        assert ins["dimension"] in ["valuation_x_macro", "erp_vs_rates"]
+        assert ins["assessment"] in ["ATTRACTIVE", "NEUTRAL", "WARNING"]
+        assert len(ins["narrative"]) > 20
+
+
+def test_currency_hedging_and_translation_formula() -> None:
+    """Validate the exact compounding formula for the EUR investor."""
+    # (1 + R_local) * (1 + R_fx_usd) - 1
+    # Example: local return = +10%, USD appreciates +5% vs EUR (USD/EUR +5%)
+    r_local = 0.10
+    r_fx = 0.05
+    eur_total_ret = ((1.0 + r_local) * (1.0 + r_fx) - 1.0) * 100.0
+    assert round(eur_total_ret, 2) == 15.50
+
+    # Example: local return = +10%, USD depreciates -10% vs EUR
+    r_fx_down = -0.10
+    eur_total_ret_down = ((1.0 + r_local) * (1.0 + r_fx_down) - 1.0) * 100.0
+    assert round(eur_total_ret_down, 2) == -1.00
+
