@@ -266,16 +266,36 @@
                 <div class="param-item">
                   <label class="form-label" for="rebalance-select">Rebalancement simulé</label>
                   <select id="rebalance-select" class="form-select">
+                    <option value="none">Aucun (Buy & Hold / Pas d'arbitrage)</option>
+                    <option value="daily">Quotidien (fin de journée)</option>
+                    <option value="weekly">Hebdomadaire</option>
                     <option value="monthly" selected>Mensuel</option>
                     <option value="quarterly">Trimestriel</option>
                     <option value="annual">Annuel</option>
-                    <option value="none">Buy & Hold</option>
                   </select>
                 </div>
 
-                <div class="param-item">
-                  <label class="form-label" for="costs-input">Coût simulé (bps)</label>
-                  <input type="number" id="costs-input" class="form-input" value="5" min="0" max="100" />
+                <div class="param-item fee-config-item">
+                  <label class="form-label" for="buy-fee-input">Frais d'achat</label>
+                  <div class="fee-input-group">
+                    <input type="number" id="buy-fee-input" class="form-input" value="0.05" min="0" step="0.01" />
+                    <select id="buy-fee-unit" class="form-select fee-unit-select" title="Unité des frais d'achat">
+                      <option value="pct" selected>%</option>
+                      <option value="curr">€</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="param-item fee-config-item">
+                  <label class="form-label" for="sell-fee-input">Frais de vente</label>
+                  <div class="fee-input-group">
+                    <input type="number" id="sell-fee-input" class="form-input" value="0.05" min="0" step="0.01" />
+                    <select id="sell-fee-unit" class="form-select fee-unit-select" title="Unité des frais de vente">
+                      <option value="pct" selected>%</option>
+                      <option value="curr">€</option>
+                    </select>
+                  </div>
+                  <input type="hidden" id="costs-input" value="5" />
                 </div>
 
                 <div class="param-item">
@@ -401,6 +421,13 @@
                 <span class="decision-kpi-label">Turnover annualisé</span>
                 <strong class="decision-kpi-value" id="decision-turnover">—</strong>
                 <span class="decision-kpi-context" id="decision-costs">Frais cumulés —</span>
+              </article>
+              <article class="decision-kpi-card" id="kpi-card-rebalance">
+                <span class="decision-kpi-label">Rééquilibrages</span>
+                <strong class="decision-kpi-value" id="decision-rebalances">—</strong>
+                <span class="decision-kpi-context" id="decision-rebalance-context">
+                  <button type="button" id="btn-view-rebalances" class="kpi-sub-action" title="Voir l'historique complet des rééquilibrages et ordres exécutés">Détail des arbitrages ↗</button>
+                </span>
               </article>
             </div>
 
@@ -1519,6 +1546,44 @@
       </div>
       <div class="modal-body" id="tearsheet-frame-container">
         <iframe id="tearsheet-iframe" title="Tearsheet Preview"></iframe>
+      </div>
+    </div>
+  </div>
+
+  <!-- REBALANCE & ARBITRAGE AUDIT MODAL -->
+  <div id="modal-rebalance-audit" class="modal-overlay hidden">
+    <div class="modal-container" style="max-width: 860px; width: 95%;">
+      <div class="modal-header">
+        <div class="modal-header-info">
+          <span class="modal-pretitle">Audit d'Exécution & Backtest</span>
+          <h3 id="rebal-modal-title">Détail des Rééquilibrages & Arbitrages</h3>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn-icon" id="btn-close-rebal-modal" title="Fermer">✕</button>
+        </div>
+      </div>
+      <div class="modal-body" style="padding: 1.25rem; display: flex; flex-direction: column; gap: 1.25rem;">
+        <div class="rebalance-summary-banner" id="rebal-modal-summary">
+          <!-- Dynamically populated: summary KPIs and Buy & Hold indicators -->
+        </div>
+        <div class="table-responsive" style="max-height: 420px; overflow-y: auto;">
+          <table class="data-table" id="rebal-events-table">
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Type d'Événement</th>
+                <th style="text-align: right;">Ventes</th>
+                <th style="text-align: right;">Achats</th>
+                <th style="text-align: right;">Total Ordres</th>
+                <th style="text-align: right;">Frais (€)</th>
+                <th>Actifs Concernés</th>
+              </tr>
+            </thead>
+            <tbody id="rebal-events-tbody">
+              <!-- Dynamically populated rows -->
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   </div>

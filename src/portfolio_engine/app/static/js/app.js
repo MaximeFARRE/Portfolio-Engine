@@ -152,6 +152,10 @@ class PortfolioStudioApp {
     this.quickRangeBtns = document.querySelectorAll('.range-btn');
     this.benchmarkSelect = document.getElementById('benchmark-select');
     this.rebalanceSelect = document.getElementById('rebalance-select');
+    this.buyFeeInput = document.getElementById('buy-fee-input');
+    this.buyFeeUnit = document.getElementById('buy-fee-unit');
+    this.sellFeeInput = document.getElementById('sell-fee-input');
+    this.sellFeeUnit = document.getElementById('sell-fee-unit');
     this.costsInput = document.getElementById('costs-input');
     this.slippageInput = document.getElementById('slippage-input');
     this.riskFreeInput = document.getElementById('risk-free-input');
@@ -188,6 +192,12 @@ class PortfolioStudioApp {
     this.decisionCvar = document.getElementById('decision-cvar');
     this.decisionTurnover = document.getElementById('decision-turnover');
     this.decisionCosts = document.getElementById('decision-costs');
+    this.decisionRebalances = document.getElementById('decision-rebalances');
+    this.btnViewRebalances = document.getElementById('btn-view-rebalances');
+    this.modalRebalanceAudit = document.getElementById('modal-rebalance-audit');
+    this.btnCloseRebalModal = document.getElementById('btn-close-rebal-modal');
+    this.rebalModalSummary = document.getElementById('rebal-modal-summary');
+    this.rebalEventsTbody = document.getElementById('rebal-events-tbody');
     this.overviewKpiTbody = document.getElementById('overview-kpi-tbody');
 
     // Charts
@@ -1045,6 +1055,23 @@ class PortfolioStudioApp {
       this.btnConfirmPromoteCandidate.addEventListener('click', () => this.promoteSelectedCandidate());
     }
 
+    // Rebalance Audit Modal events
+    if (this.btnViewRebalances) {
+      this.btnViewRebalances.addEventListener('click', () => {
+        this.openRebalanceModal(this.state.currentResult ? this.state.currentResult.rebalance_stats : null);
+      });
+    }
+    if (this.btnCloseRebalModal && this.modalRebalanceAudit) {
+      this.btnCloseRebalModal.addEventListener('click', () => {
+        this.modalRebalanceAudit.classList.add('hidden');
+      });
+      this.modalRebalanceAudit.addEventListener('click', (e) => {
+        if (e.target === this.modalRebalanceAudit) {
+          this.modalRebalanceAudit.classList.add('hidden');
+        }
+      });
+    }
+
     // Chart hover
     this.svgChart.addEventListener('mousemove', (e) => this.handleChartHover(e));
     this.svgChart.addEventListener('mouseleave', () => this.chartTooltip.classList.add('hidden'));
@@ -1259,10 +1286,37 @@ class PortfolioStudioApp {
     this.state.benchmark = this.benchmarkSelect.value || (this.state.tickers.includes('SPY') ? 'SPY' : this.state.tickers[0]);
     this.state.rebalance = this.rebalanceSelect.value;
     const readNumber = (input, fallback) => {
+      if (!input) return fallback;
       const value = Number.parseFloat(input.value);
       return Number.isFinite(value) ? value : fallback;
     };
-    this.state.costsBps = readNumber(this.costsInput, 5.0);
+
+    let buyCostBps = null;
+    let sellCostBps = null;
+    let fixedBuyCost = 0.0;
+    let fixedSellCost = 0.0;
+
+    const buyVal = readNumber(this.buyFeeInput, 0.05);
+    const buyUnit = this.buyFeeUnit ? this.buyFeeUnit.value : 'pct';
+    if (buyUnit === 'pct') {
+      buyCostBps = buyVal * 100.0;
+      fixedBuyCost = 0.0;
+    } else {
+      buyCostBps = 0.0;
+      fixedBuyCost = buyVal;
+    }
+
+    const sellVal = readNumber(this.sellFeeInput, 0.05);
+    const sellUnit = this.sellFeeUnit ? this.sellFeeUnit.value : 'pct';
+    if (sellUnit === 'pct') {
+      sellCostBps = sellVal * 100.0;
+      fixedSellCost = 0.0;
+    } else {
+      sellCostBps = 0.0;
+      fixedSellCost = sellVal;
+    }
+
+    this.state.costsBps = buyCostBps !== null ? buyCostBps : readNumber(this.costsInput, 5.0);
     this.state.slippageBps = readNumber(this.slippageInput, 2.0);
     this.state.riskFreeRate = readNumber(this.riskFreeInput, 0.0) / 100.0;
     this.state.returnEstimation = this.returnEstimationSelect.value;
@@ -1278,6 +1332,10 @@ class PortfolioStudioApp {
       initial_capital: this.state.capital,
       rebalance_frequency: this.state.rebalance,
       transaction_cost_bps: this.state.costsBps,
+      buy_cost_bps: buyCostBps,
+      sell_cost_bps: sellCostBps,
+      fixed_buy_cost: fixedBuyCost,
+      fixed_sell_cost: fixedSellCost,
       slippage_bps: this.state.slippageBps,
       risk_free_rate: this.state.riskFreeRate,
       return_estimation: this.state.constructionMode === 'optimization'
@@ -1392,7 +1450,16 @@ class PortfolioStudioApp {
       : `Récupération ${mainDrawdown?.recovery_days ?? '—'} jours`;
     this.decisionCvar.textContent = fmtPct(kpi.cvar_95_daily);
     this.decisionTurnover.textContent = fmtPct(data.trading_summary.annualized_turnover);
-    this.decisionCosts.textContent = `Frais cumulés $${data.trading_summary.total_transaction_cost.toFixed(2)}`;
+    this.decisionCosts.textContent = `Frais cumulés €${data.trading_summary.total_transaction_cost.toFixed(2)}`;
+
+    const reb = data.rebalance_stats;
+    if (this.decisionRebalances) {
+      if (!reb || reb.is_buy_and_hold) {
+        this.decisionRebalances.textContent = '0 (Buy & Hold)';
+      } else {
+        this.decisionRebalances.textContent = `${reb.total_rebalances} (${reb.rebalances_per_year}/an)`;
+      }
+    }
 
     // 2. Overview Top 5 KPIs Table
     this.renderOverviewKpiTable(kpi, bKpi, data.assumptions);
@@ -1418,6 +1485,94 @@ class PortfolioStudioApp {
     // 7. Deep Dive (Stress & Factors)
     this.renderStressScenarios(data.stress_scenarios);
     this.renderFactorDecomposition(data.factor_decomposition);
+  }
+
+  openRebalanceModal(reb) {
+    if (!this.modalRebalanceAudit) return;
+    if (!reb) {
+      if (this.rebalModalSummary) {
+        this.rebalModalSummary.innerHTML = '<p style="color:var(--text-muted); font-size:13px; grid-column:1/-1;">Aucune donnée de rééquilibrage disponible pour cette analyse.</p>';
+      }
+      if (this.rebalEventsTbody) {
+        this.rebalEventsTbody.innerHTML = '<tr><td colspan="7" style="text-align:center; color:var(--text-muted); padding:1.5rem;">Aucun arbitrage enregistré</td></tr>';
+      }
+      this.modalRebalanceAudit.classList.remove('hidden');
+      return;
+    }
+
+    if (this.rebalModalSummary) {
+      if (reb.is_buy_and_hold) {
+        this.rebalModalSummary.innerHTML = `
+          <div class="rebal-badge-buyhold">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"></polyline></svg>
+            <span>Stratégie Buy & Hold Active : Achats/ventes et arbitrages désactivés après l'allocation initiale.</span>
+          </div>
+          <div class="rebal-stat-item">
+            <span class="rebal-stat-label">Rééquilibrages</span>
+            <span class="rebal-stat-value">0</span>
+          </div>
+          <div class="rebal-stat-item">
+            <span class="rebal-stat-label">Ordres Initiaux</span>
+            <span class="rebal-stat-value">${reb.buy_trades} achats</span>
+          </div>
+          <div class="rebal-stat-item">
+            <span class="rebal-stat-label">Frais de Constitution</span>
+            <span class="rebal-stat-value">€${reb.total_transaction_cost.toFixed(2)}</span>
+          </div>
+        `;
+      } else {
+        this.rebalModalSummary.innerHTML = `
+          <div class="rebal-stat-item">
+            <span class="rebal-stat-label">Rééquilibrages</span>
+            <span class="rebal-stat-value">${reb.total_rebalances}</span>
+          </div>
+          <div class="rebal-stat-item">
+            <span class="rebal-stat-label">Fréquence annuelle</span>
+            <span class="rebal-stat-value">${reb.rebalances_per_year} / an</span>
+          </div>
+          <div class="rebal-stat-item">
+            <span class="rebal-stat-label">Total Ordres</span>
+            <span class="rebal-stat-value">${reb.total_trades} (<span style="color:#10b981;">+${reb.buy_trades}</span> / <span style="color:#f43f5e;">-${reb.sell_trades}</span>)</span>
+          </div>
+          <div class="rebal-stat-item">
+            <span class="rebal-stat-label">Moyenne Ordres / Arbitrage</span>
+            <span class="rebal-stat-value">${reb.avg_trades_per_rebalance}</span>
+          </div>
+          <div class="rebal-stat-item">
+            <span class="rebal-stat-label">Frais de négociation</span>
+            <span class="rebal-stat-value">€${reb.total_transaction_cost.toFixed(2)}</span>
+          </div>
+        `;
+      }
+    }
+
+    if (this.rebalEventsTbody) {
+      if (!reb.events || reb.events.length === 0) {
+        this.rebalEventsTbody.innerHTML = '<tr><td colspan="7" style="text-align:center; color:var(--text-muted); padding:1.5rem;">Aucun événement d\'arbitrage</td></tr>';
+      } else {
+        this.rebalEventsTbody.innerHTML = reb.events.map((ev, i) => {
+          const typeBadge = ev.event_type === 'initial_allocation'
+            ? '<span class="tag-badge insample-tag" style="font-size:10px;">Constitution Initiale</span>'
+            : `<span class="tag-badge strategy-tag" style="font-size:10px;">Rééquilibrage #${i}</span>`;
+          const symbols = (ev.traded_symbols && ev.traded_symbols.length > 0)
+            ? ev.traded_symbols.map(s => `<span class="tag-badge period-tag" style="font-size:10px; margin-right:3px;">${s}</span>`).join('')
+            : '—';
+          return `
+            <tr>
+              <td style="font-family:var(--font-mono, monospace); font-weight:600;">${ev.date}</td>
+              <td>${typeBadge}</td>
+              <td style="text-align:right;"><span class="rebal-badge-pill sell">-${ev.sell_trades}</span></td>
+              <td style="text-align:right;"><span class="rebal-badge-pill buy">+${ev.buy_trades}</span></td>
+              <td style="text-align:right; font-weight:700;">${ev.total_trades}</td>
+              <td style="text-align:right; font-family:var(--font-mono, monospace);">€${ev.total_cost.toFixed(2)}</td>
+              <td>${symbols}</td>
+            </tr>
+          `;
+        }).join('');
+      }
+    }
+
+    this.modalRebalanceAudit.classList.remove('hidden');
   }
 
   renderOverviewKpiTable(kpi, bKpi, assumptions) {
