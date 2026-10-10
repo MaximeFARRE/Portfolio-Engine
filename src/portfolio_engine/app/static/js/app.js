@@ -111,8 +111,10 @@ class PortfolioStudioApp {
 
     this.initElements();
     this.loadCatalogFromApi();
+    this.loadHubAssets();
     this.populateCatalogSelect();
     this.bindEvents();
+    this.setupAssetSearchAutocomplete();
     this.setConstructionMode('preset');
   }
 
@@ -136,6 +138,11 @@ class PortfolioStudioApp {
     this.btnClearAssets = document.getElementById('btn-clear-assets');
     this.addTickerInput = document.getElementById('add-ticker-input');
     this.btnAddTicker = document.getElementById('btn-add-ticker');
+    this.assetSearchDropdown = document.getElementById('asset-search-dropdown');
+    this.btnClearSearchTicker = document.getElementById('btn-clear-search-ticker');
+    this.searchFeedbackMsg = document.getElementById('search-feedback-msg');
+    this.currentSuggestions = [];
+    this.selectedSuggestionIndex = -1;
     this.strategySelect = document.getElementById('strategy-select');
     this.startDateInput = document.getElementById('start-date');
     this.endDateInput = document.getElementById('end-date');
@@ -388,23 +395,31 @@ class PortfolioStudioApp {
 
   populateCatalogSelect() {
     if (!this.catalogAssetSelect) return;
-    this.catalogAssetSelect.innerHTML = '<option value="" disabled selected>-- Sélectionner un actif pour l\'ajouter --</option>';
-    
+    this.catalogAssetSelect.innerHTML = '<option value="" disabled selected>-- Sélectionner un actif du Hub --</option>';
+
+    const assetsList = (this.hubAssets && this.hubAssets.length > 0)
+      ? this.hubAssets.map((a) => ({
+          ticker: (a.symbol || a.ticker || '').toUpperCase(),
+          name: a.name || a.symbol,
+          asset_class: a.asset_class || a.sector_type || 'Actifs du Hub',
+        }))
+      : this.assetCatalog;
+
     const groups = {};
-    this.assetCatalog.forEach((item) => {
+    assetsList.forEach((item) => {
       if (item.ticker === 'CASH') return;
       const groupName = item.asset_class || 'Autres Actifs';
       if (!groups[groupName]) groups[groupName] = [];
       groups[groupName].push(item);
     });
 
-    Object.keys(groups).forEach((grpName) => {
+    Object.keys(groups).sort().forEach((grpName) => {
       const optgroup = document.createElement('optgroup');
-      optgroup.label = grpName;
+      optgroup.label = grpName.toUpperCase();
       groups[grpName].forEach((asset) => {
         const opt = document.createElement('option');
         opt.value = asset.ticker;
-        opt.textContent = `${asset.name} (${asset.ticker})`;
+        opt.textContent = `${asset.ticker} — ${asset.name}`;
         optgroup.appendChild(opt);
       });
       this.catalogAssetSelect.appendChild(optgroup);
@@ -413,6 +428,273 @@ class PortfolioStudioApp {
 
   getAssetName(ticker) {
     return this.assetNamesMap.get(ticker.toUpperCase()) || ticker.toUpperCase();
+  }
+
+  /* ==========================================================================
+     ASSET SEARCH & HUB AUTOCOMPLETE
+     ========================================================================== */
+  setupAssetSearchAutocomplete() {
+    if (!this.addTickerInput || !this.assetSearchDropdown) return;
+
+    this.currentSuggestions = [];
+    this.selectedSuggestionIndex = -1;
+
+    // Live search on input
+    this.addTickerInput.addEventListener('input', (e) => {
+      const query = e.target.value.trim();
+      if (this.btnClearSearchTicker) {
+        this.btnClearSearchTicker.classList.toggle('hidden', !query);
+      }
+      this.hideSearchFeedback();
+
+      if (!query) {
+        this.closeAssetSearchDropdown();
+        return;
+      }
+
+      this.currentSuggestions = this.getHubAssetSuggestions(query);
+      this.selectedSuggestionIndex = -1;
+      this.renderAssetSearchSuggestions(this.currentSuggestions, query);
+      this.openAssetSearchDropdown();
+    });
+
+    // Re-open suggestions on focus if query present
+    this.addTickerInput.addEventListener('focus', () => {
+      const query = this.addTickerInput.value.trim();
+      if (query) {
+        this.currentSuggestions = this.getHubAssetSuggestions(query);
+        this.renderAssetSearchSuggestions(this.currentSuggestions, query);
+        this.openAssetSearchDropdown();
+      }
+    });
+
+    // Keyboard navigation (arrows, escape)
+    this.addTickerInput.addEventListener('keydown', (e) => {
+      if (!this.assetSearchDropdown.classList.contains('hidden')) {
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          this.moveSuggestionSelection(1);
+          return;
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          this.moveSuggestionSelection(-1);
+          return;
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          this.closeAssetSearchDropdown();
+          return;
+        }
+      }
+    });
+
+    // Clear search button
+    if (this.btnClearSearchTicker) {
+      this.btnClearSearchTicker.addEventListener('click', () => {
+        this.addTickerInput.value = '';
+        this.btnClearSearchTicker.classList.add('hidden');
+        this.closeAssetSearchDropdown();
+        this.hideSearchFeedback();
+        this.addTickerInput.focus();
+      });
+    }
+
+    // Click outside to dismiss dropdown
+    document.addEventListener('click', (e) => {
+      if (
+        this.addTickerInput &&
+        !this.addTickerInput.contains(e.target) &&
+        this.assetSearchDropdown &&
+        !this.assetSearchDropdown.contains(e.target)
+      ) {
+        this.closeAssetSearchDropdown();
+      }
+    });
+  }
+
+  getHubAssetSuggestions(query) {
+    if (!query) return [];
+    const q = query.trim().toLowerCase();
+    if (!q) return [];
+
+    const results = [];
+    const pool = [...(this.hubAssets || [])];
+
+    // Include synthetic cash if matching
+    if ('cash'.includes(q) || 'liquidités'.includes(q) || 'liquidites'.includes(q)) {
+      pool.push({
+        symbol: 'CASH',
+        name: 'Liquidités USD',
+        isin: 'SYNTHÉTIQUE',
+        asset_class: 'Liquidités',
+        currency: 'USD',
+        exchange: 'SYNTHÉTIQUE',
+      });
+    }
+
+    pool.forEach((asset) => {
+      const sym = (asset.symbol || asset.ticker || '').toLowerCase();
+      const name = (asset.name || '').toLowerCase();
+      const isin = (asset.isin || '').toLowerCase();
+
+      let score = 0;
+      if (sym === q) {
+        score = 100;
+      } else if (sym.startsWith(q)) {
+        score = 80;
+      } else if (name.startsWith(q)) {
+        score = 70;
+      } else if (isin === q) {
+        score = 65;
+      } else if (isin.startsWith(q)) {
+        score = 60;
+      } else if (name.split(/\s+/).some((w) => w.startsWith(q))) {
+        score = 50;
+      } else if (sym.includes(q)) {
+        score = 40;
+      } else if (name.includes(q)) {
+        score = 30;
+      } else if (isin.includes(q)) {
+        score = 20;
+      }
+
+      if (score > 0) {
+        results.push({ asset, score });
+      }
+    });
+
+    results.sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      return (a.asset.symbol || a.asset.ticker || '').localeCompare(b.asset.symbol || b.asset.ticker || '');
+    });
+
+    return results.slice(0, 8).map((r) => r.asset);
+  }
+
+  renderAssetSearchSuggestions(suggestions, query) {
+    if (!this.assetSearchDropdown) return;
+
+    if (!suggestions || suggestions.length === 0) {
+      this.assetSearchDropdown.innerHTML = `
+        <div class="asset-search-empty">
+          <div>Aucun actif trouvé dans le Hub pour "<strong>${this.escapeHtml(query)}</strong>"</div>
+          <div class="empty-hint">Seuls les actifs présents dans votre Hub d'actifs peuvent être sélectionnés. Importez-le d'abord dans l'onglet « Hub d'actifs ».</div>
+        </div>
+      `;
+      return;
+    }
+
+    const currentTickers = new Set(this.state.assetRows.map((r) => r.ticker));
+
+    this.assetSearchDropdown.innerHTML = suggestions.map((item, idx) => {
+      const sym = (item.symbol || item.ticker || '').toUpperCase();
+      const isAlreadyAdded = currentTickers.has(sym);
+      const isinText = item.isin ? `<span class="suggestion-isin-badge">ISIN: ${this.escapeHtml(item.isin)}</span>` : '';
+      const metaParts = [];
+      if (item.currency) metaParts.push(this.escapeHtml(item.currency));
+      if (item.asset_class) metaParts.push(this.escapeHtml(item.asset_class));
+      if (item.exchange) metaParts.push(this.escapeHtml(item.exchange));
+      const metaText = metaParts.join(' · ');
+
+      return `
+        <div class="asset-suggestion-item ${idx === this.selectedSuggestionIndex ? 'is-selected' : ''}" data-symbol="${sym}" data-index="${idx}">
+          <div class="suggestion-info">
+            <span class="suggestion-symbol-badge">${this.escapeHtml(sym)}</span>
+            <div class="suggestion-text">
+              <span class="suggestion-name">${this.escapeHtml(item.name || sym)}</span>
+              <div class="suggestion-meta">
+                ${isinText}
+                ${metaText ? `<span>${metaText}</span>` : ''}
+              </div>
+            </div>
+          </div>
+          <div class="suggestion-status">
+            ${isAlreadyAdded ? '<span class="suggestion-badge-added">✓ Déjà ajouté</span>' : '<span class="suggestion-badge-add">+ Ajouter</span>'}
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    // Attach click listeners to suggestions
+    const items = this.assetSearchDropdown.querySelectorAll('.asset-suggestion-item');
+    items.forEach((itemEl) => {
+      itemEl.addEventListener('click', () => {
+        const sym = itemEl.dataset.symbol;
+        this.selectAssetFromSearch(sym);
+      });
+    });
+  }
+
+  moveSuggestionSelection(direction) {
+    const items = this.assetSearchDropdown.querySelectorAll('.asset-suggestion-item');
+    if (items.length === 0) return;
+
+    if (this.selectedSuggestionIndex >= 0 && this.selectedSuggestionIndex < items.length) {
+      items[this.selectedSuggestionIndex].classList.remove('is-selected');
+    }
+
+    this.selectedSuggestionIndex += direction;
+    if (this.selectedSuggestionIndex >= items.length) {
+      this.selectedSuggestionIndex = 0;
+    } else if (this.selectedSuggestionIndex < 0) {
+      this.selectedSuggestionIndex = items.length - 1;
+    }
+
+    const selectedItem = items[this.selectedSuggestionIndex];
+    selectedItem.classList.add('is-selected');
+    selectedItem.scrollIntoView({ block: 'nearest' });
+  }
+
+  selectAssetFromSearch(symbol) {
+    if (!symbol) return;
+    const cleanSym = symbol.toUpperCase();
+    if (this.state.assetRows.some((a) => a.ticker === cleanSym)) {
+      this.showSearchFeedback(`L'actif « ${cleanSym} » est déjà dans votre portefeuille.`);
+      this.closeAssetSearchDropdown();
+      return;
+    }
+
+    this.addAsset(cleanSym);
+    this.addTickerInput.value = '';
+    if (this.btnClearSearchTicker) this.btnClearSearchTicker.classList.add('hidden');
+    this.closeAssetSearchDropdown();
+    this.hideSearchFeedback();
+  }
+
+  openAssetSearchDropdown() {
+    if (this.assetSearchDropdown) {
+      this.assetSearchDropdown.classList.remove('hidden');
+    }
+  }
+
+  closeAssetSearchDropdown() {
+    if (this.assetSearchDropdown) {
+      this.assetSearchDropdown.classList.add('hidden');
+      this.selectedSuggestionIndex = -1;
+    }
+  }
+
+  showSearchFeedback(msg) {
+    if (this.searchFeedbackMsg) {
+      this.searchFeedbackMsg.textContent = msg;
+      this.searchFeedbackMsg.classList.remove('hidden');
+    }
+  }
+
+  hideSearchFeedback() {
+    if (this.searchFeedbackMsg) {
+      this.searchFeedbackMsg.textContent = '';
+      this.searchFeedbackMsg.classList.add('hidden');
+    }
+  }
+
+  escapeHtml(str) {
+    if (!str) return '';
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#039;');
   }
 
   bindEvents() {
@@ -594,18 +876,51 @@ class PortfolioStudioApp {
       this.catalogAssetSelect.addEventListener('change', () => handleAddCatalogAsset());
     }
 
-    // Add custom ticker
+    // Add ticker via hub search / button
     const handleAddCustomTicker = () => {
-      const raw = this.addTickerInput.value.trim().toUpperCase();
-      if (raw) {
-        this.addAsset(raw);
-        this.addTickerInput.value = '';
+      if (
+        this.selectedSuggestionIndex >= 0 &&
+        this.currentSuggestions &&
+        this.currentSuggestions[this.selectedSuggestionIndex]
+      ) {
+        const item = this.currentSuggestions[this.selectedSuggestionIndex];
+        this.selectAssetFromSearch(item.symbol || item.ticker);
+        return;
+      }
+
+      const raw = this.addTickerInput.value.trim();
+      if (!raw) return;
+
+      const q = raw.toLowerCase();
+      const exactMatch = this.hubAssets.find((a) =>
+        (a.symbol && a.symbol.toLowerCase() === q) ||
+        (a.isin && a.isin.toLowerCase() === q) ||
+        (a.name && a.name.toLowerCase() === q)
+      ) || (q === 'cash' || q === 'liquidités' || q === 'liquidites' ? { symbol: 'CASH', name: 'Liquidités USD' } : null);
+
+      if (exactMatch) {
+        this.selectAssetFromSearch(exactMatch.symbol || exactMatch.ticker);
+        return;
+      }
+
+      const suggestions = this.getHubAssetSuggestions(raw);
+      if (suggestions.length > 0) {
+        this.selectAssetFromSearch(suggestions[0].symbol || suggestions[0].ticker);
+      } else {
+        this.showSearchFeedback(`L'actif « ${raw} » n'est pas dans votre Hub d'actifs. Veuillez d'abord l'importer depuis l'onglet « Hub d'actifs ».`);
       }
     };
-    this.btnAddTicker.addEventListener('click', handleAddCustomTicker);
-    this.addTickerInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') handleAddCustomTicker();
-    });
+    if (this.btnAddTicker) {
+      this.btnAddTicker.addEventListener('click', handleAddCustomTicker);
+    }
+    if (this.addTickerInput) {
+      this.addTickerInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          handleAddCustomTicker();
+        }
+      });
+    }
 
     // Date quick ranges
     this.quickRangeBtns.forEach((btn) => {
@@ -789,7 +1104,12 @@ class PortfolioStudioApp {
     this.state.customWeights = null;
     this.presetSelect.value = 'custom';
     this.portfolioTitle.textContent = 'Allocation Personnalisée';
-    this.setConstructionMode('manual');
+    if (this.state.constructionMode === 'preset') {
+      this.setConstructionMode('manual');
+    } else {
+      this.renderTickerTags();
+      this.validateAssetRows();
+    }
   }
 
   validateAssetRows() {
@@ -3229,11 +3549,10 @@ class PortfolioStudioApp {
      HUB D'ACTIFS CONTROLLER METHODS
      ========================================================================== */
   async loadHubAssets() {
-    if (!this.hubAssetsTbody) return;
     if (this.hubLoadingIndicator) this.hubLoadingIndicator.classList.remove('hidden');
     if (this.hubEmptyState) this.hubEmptyState.classList.add('hidden');
     if (this.hubErrorState) this.hubErrorState.classList.add('hidden');
-    this.hubAssetsTbody.innerHTML = '';
+    if (this.hubAssetsTbody) this.hubAssetsTbody.innerHTML = '';
 
     try {
       const res = await fetch('/api/hub/assets');
@@ -3242,7 +3561,15 @@ class PortfolioStudioApp {
       }
       const data = await res.json();
       this.hubAssets = Array.isArray(data) ? data : [];
+      this.hubAssets.forEach((asset) => {
+        const sym = (asset.symbol || asset.ticker || '').toUpperCase();
+        if (sym) {
+          this.assetNamesMap.set(sym, asset.name || sym);
+        }
+      });
+      this.populateCatalogSelect();
       this.renderHubAssets();
+      this.renderTickerTags();
     } catch (e) {
       console.error('Erreur Hub d’actifs:', e);
       if (this.hubErrorState) {

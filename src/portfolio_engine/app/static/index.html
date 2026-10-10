@@ -192,7 +192,7 @@
             <div id="advanced-config" class="config-assets-row">
               <div class="assets-picker-bar">
                 <div class="picker-column">
-                  <label class="form-label" for="catalog-asset-select">Actifs disponibles en base</label>
+                  <label class="form-label" for="catalog-asset-select">Catalogue du Hub d'actifs</label>
                   <div class="picker-input-group">
                     <select id="catalog-asset-select" class="form-select">
                       <option value="" disabled selected>-- Sélectionner un actif pour l'ajouter --</option>
@@ -202,11 +202,20 @@
                 </div>
 
                 <div class="custom-ticker-column">
-                  <label class="form-label" for="add-ticker-input">Ajout manuel par symbole (Ticker)</label>
-                  <div class="picker-input-group">
-                    <input type="text" id="add-ticker-input" class="form-input" placeholder="Ex: MSFT, NVDA, AGG..." maxlength="12" />
+                  <label class="form-label" for="add-ticker-input">Rechercher dans le Hub d'actifs (Ticker, Nom, ISIN)</label>
+                  <div class="picker-input-group asset-search-group">
+                    <div class="asset-search-input-wrap">
+                      <svg class="search-input-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <circle cx="8.5" cy="8.5" r="5.5" />
+                        <line x1="13" y1="13" x2="18" y2="18" />
+                      </svg>
+                      <input type="text" id="add-ticker-input" class="form-input asset-search-input" placeholder="Taper pour rechercher (ex: MS, Microsoft, US5949...)" autocomplete="off" />
+                      <button type="button" id="btn-clear-search-ticker" class="btn-clear-search hidden" title="Effacer" aria-label="Effacer">×</button>
+                      <div id="asset-search-dropdown" class="asset-search-dropdown hidden" role="listbox"></div>
+                    </div>
                     <button type="button" id="btn-add-ticker" class="btn-secondary btn-compact">Ajouter</button>
                   </div>
+                  <div id="search-feedback-msg" class="search-feedback-msg hidden" role="alert"></div>
                 </div>
               </div>
 
