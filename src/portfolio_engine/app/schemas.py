@@ -836,3 +836,57 @@ class AssetLookupResponse(BaseModel):
     data_source: str = "Yahoo Finance"
     message: str | None = None
     suggestion: str | None = None
+
+
+class AssetComparisonItem(BaseModel):
+    """Calculated performance and risk metrics for a single compared asset."""
+
+    symbol: str
+    name: str
+    currency: str
+    total_return: float
+    cagr: float
+    annual_volatility: float
+    max_drawdown: float
+    sharpe_ratio: float
+    calmar_ratio: float
+    start_price: float
+    end_price: float
+    observations: int
+
+
+class AssetComparisonTimeseriesPoint(BaseModel):
+    """Point in time of normalized base 100 prices across compared assets."""
+
+    date: str
+    normalized_prices: dict[str, float]
+
+
+class AssetComparisonCorrelationMatrix(BaseModel):
+    """Pairwise correlation matrix for daily returns over the period."""
+
+    symbols: list[str]
+    matrix: list[list[float]]
+
+
+class AssetComparisonRequest(BaseModel):
+    """Request payload to compare multiple instruments over a calendar horizon."""
+
+    symbols: list[str] = Field(..., min_length=2)
+    period: Literal["YTD", "1Y", "2Y", "3Y", "5Y", "10Y", "20Y", "MAX"] = "1Y"
+    start_date: str | None = None
+    end_date: str | None = None
+    risk_free_rate: float = 0.0
+
+
+class AssetComparisonResponse(BaseModel):
+    """Comparison results across assets including KPIs, normalized trajectories, and correlation."""
+
+    symbols: list[str]
+    period: str
+    start_date: str
+    end_date: str
+    calendar_years: float
+    assets: list[AssetComparisonItem]
+    timeseries: list[AssetComparisonTimeseriesPoint]
+    correlation_matrix: AssetComparisonCorrelationMatrix

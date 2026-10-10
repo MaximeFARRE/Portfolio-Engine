@@ -57,6 +57,11 @@ from portfolio_engine.app.schemas import (
     AddHubAssetRequest,
     AnalysisAssumptions,
     AnnualReturn,
+    AssetComparisonCorrelationMatrix,
+    AssetComparisonItem,
+    AssetComparisonRequest,
+    AssetComparisonResponse,
+    AssetComparisonTimeseriesPoint,
     AssetInfo,
     AssetLookupResponse,
     AssetUniverseRequest,
@@ -2672,4 +2677,174 @@ def lookup_hub_asset_service(
         query=clean,
         message=msg,
         suggestion=suggestion,
+    )
+
+
+def compare_hub_assets_service(
+    request: AssetComparisonRequest, data_store: Any | None = None
+) -> AssetComparisonResponse:
+    """Compare multiple financial assets over a selected historical horizon.
+
+    Calculates normalized performance trajectory (base 100), key return and risk
+    indicators (CAGR, volatility, Max Drawdown, Sharpe, Calmar), and pairwise
+    correlation matrix of daily returns.
+    """
+    from portfolio_engine.data.store import get_default_datastore
+
+    store = data_store or get_default_datastore()
+    symbols = [s.strip().upper() for s in request.symbols if s.strip()]
+    symbols = list(dict.fromkeys(symbols))  # deduplicate
+    if len(symbols) < 2:
+        raise ValueError("Au moins 2 actifs distincts sont nécessaires pour la comparaison.")
+
+    today = pd.Timestamp.now().normalize()
+    end_dt = (
+        pd.Timestamp(request.end_date).normalize()
+        if request.end_date
+        else today
+    )
+
+    period_str = request.period.upper()
+    if request.start_date:
+        start_dt = pd.Timestamp(request.start_date).normalize()
+    elif period_str == "YTD":
+        start_dt = pd.Timestamp(f"{end_dt.year}-01-01")
+    elif period_str == "1Y":
+        start_dt = end_dt - pd.DateOffset(years=1)
+    elif period_str == "2Y":
+        start_dt = end_dt - pd.DateOffset(years=2)
+    elif period_str == "3Y":
+        start_dt = end_dt - pd.DateOffset(years=3)
+    elif period_str == "5Y":
+        start_dt = end_dt - pd.DateOffset(years=5)
+    elif period_str == "10Y":
+        start_dt = end_dt - pd.DateOffset(years=10)
+    elif period_str == "20Y":
+        start_dt = end_dt - pd.DateOffset(years=20)
+    elif period_str == "MAX":
+        start_dt = pd.Timestamp("1990-01-01")
+    else:
+        start_dt = end_dt - pd.DateOffset(years=1)
+
+    start_str = start_dt.strftime("%Y-%m-%d")
+    end_str = end_dt.strftime("%Y-%m-%d")
+
+    market_prices, tr_prices = store.get_aligned_prices(
+        symbols, start=start_str, end=end_str
+    )
+
+    if tr_prices.empty or len(tr_prices) < 2:
+        raise ValueError(
+            f"Données historiques insuffisantes pour comparer ces actifs sur la période {period_str}."
+        )
+
+    prices = tr_prices
+    effective_start = prices.index[0]
+    effective_end = prices.index[-1]
+    days_elapsed = (effective_end - effective_start).days
+    calendar_years = max(days_elapsed / 365.25, 1.0 / 252.0)
+
+    returns_df = prices.pct_change().dropna()
+    corr_df = returns_df.corr()
+
+    items: list[AssetComparisonItem] = []
+    for sym in symbols:
+        if sym not in prices.columns:
+            continue
+        series = prices[sym].dropna()
+        if len(series) < 2:
+            continue
+        start_p = float(series.iloc[0])
+        end_p = float(series.iloc[-1])
+        tot_ret = float(end_p / start_p - 1.0)
+        cagr_val = (
+            float((end_p / start_p) ** (1.0 / calendar_years) - 1.0)
+            if calendar_years >= 0.2
+            else tot_ret
+        )
+        s_rets = series.pct_change().dropna()
+        vol_val = (
+            float(s_rets.std(ddof=1) * np.sqrt(252.0))
+            if len(s_rets) > 1
+            else 0.0
+        )
+        peak = series.cummax()
+        dd = series / peak - 1.0
+        max_dd = float(dd.min())
+        sharpe = (
+            float((cagr_val - request.risk_free_rate) / vol_val)
+            if vol_val > 0.0
+            else 0.0
+        )
+        calmar = (
+            float(cagr_val / abs(max_dd))
+            if abs(max_dd) > 0.0001
+            else 0.0
+        )
+
+        meta = ASSET_METADATA_REGISTRY.get(sym, {})
+        name = meta.get("name") or _get_asset_name(sym)
+        curr = meta.get("currency") or "USD"
+
+        items.append(
+            AssetComparisonItem(
+                symbol=sym,
+                name=name,
+                currency=curr,
+                total_return=round(tot_ret, 4),
+                cagr=round(cagr_val, 4),
+                annual_volatility=round(vol_val, 4),
+                max_drawdown=round(max_dd, 4),
+                sharpe_ratio=round(sharpe, 2),
+                calmar_ratio=round(calmar, 2),
+                start_price=round(start_p, 2),
+                end_price=round(end_p, 2),
+                observations=len(series),
+            )
+        )
+
+    # Normalized timeseries (base 100 on start date)
+    norm_df = prices.divide(prices.iloc[0]).multiply(100.0)
+    step = max(1, len(norm_df) // 300)
+    sampled_indices = list(range(0, len(norm_df), step))
+    if len(norm_df) - 1 not in sampled_indices:
+        sampled_indices.append(len(norm_df) - 1)
+
+    timeseries: list[AssetComparisonTimeseriesPoint] = []
+    for idx in sampled_indices:
+        dt = norm_df.index[idx]
+        row_dict = {
+            s: round(float(norm_df.loc[dt, s]), 2)
+            for s in symbols
+            if s in norm_df.columns
+        }
+        timeseries.append(
+            AssetComparisonTimeseriesPoint(
+                date=dt.strftime("%Y-%m-%d"),
+                normalized_prices=row_dict,
+            )
+        )
+
+    corr_matrix_values = [
+        [
+            round(float(corr_df.loc[r, c]), 4)
+            if r in corr_df.index and c in corr_df.columns and not np.isnan(corr_df.loc[r, c])
+            else 1.0 if r == c else 0.0
+            for c in symbols
+        ]
+        for r in symbols
+    ]
+
+    return AssetComparisonResponse(
+        symbols=symbols,
+        period=period_str,
+        start_date=effective_start.strftime("%Y-%m-%d"),
+        end_date=effective_end.strftime("%Y-%m-%d"),
+        calendar_years=round(calendar_years, 2),
+        assets=items,
+        timeseries=timeseries,
+        correlation_matrix=AssetComparisonCorrelationMatrix(
+            symbols=symbols,
+            matrix=corr_matrix_values,
+        ),
     )

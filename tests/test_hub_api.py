@@ -60,17 +60,18 @@ def memory_store() -> DataStore:
                 provider="test",
             )
         )
-    # 5 days for QQQ
-    for i in range(5):
-        ts = now - timedelta(days=5 - i)
+    # 260 days for QQQ
+    for i in range(260):
+        ts = now - timedelta(days=260 - i)
+        price = 300.0 + (i * 0.4)
         bars.append(
             MarketBar(
                 symbol="QQQ",
                 timestamp=ts,
-                open=350.0,
-                high=355.0,
-                low=348.0,
-                close=352.0 + i,
+                open=price - 1.0,
+                high=price + 2.0,
+                low=price - 2.0,
+                close=price,
                 volume=500000.0,
                 provider="test",
             )
@@ -241,4 +242,57 @@ def test_lookup_api_endpoint(
     data_typo = resp_typo.json()
     assert data_typo["found"] is False
     assert data_typo["suggestion"] == "MSFT"
+
+
+def test_compare_hub_assets_service(memory_store: DataStore) -> None:
+    from portfolio_engine.app.schemas import AssetComparisonRequest
+    from portfolio_engine.app.services import compare_hub_assets_service
+
+    req = AssetComparisonRequest(
+        symbols=["SPY", "QQQ"],
+        period="1Y",
+    )
+    res = compare_hub_assets_service(req, data_store=memory_store)
+
+    assert res.period == "1Y"
+    assert len(res.symbols) == 2
+    assert len(res.assets) == 2
+    spy_asset = next(a for a in res.assets if a.symbol == "SPY")
+    qqq_asset = next(a for a in res.assets if a.symbol == "QQQ")
+    assert spy_asset.total_return > 0.0
+    assert qqq_asset.total_return > 0.0
+    assert spy_asset.annual_volatility >= 0.0
+    assert spy_asset.max_drawdown <= 0.0
+    assert len(res.timeseries) > 0
+    # First point base 100
+    assert res.timeseries[0].normalized_prices["SPY"] == pytest.approx(100.0)
+    assert res.timeseries[0].normalized_prices["QQQ"] == pytest.approx(100.0)
+    # Correlation matrix
+    corr = res.correlation_matrix
+    assert corr.symbols == ["SPY", "QQQ"]
+    assert len(corr.matrix) == 2
+    assert corr.matrix[0][0] == pytest.approx(1.0)
+    assert corr.matrix[1][1] == pytest.approx(1.0)
+
+
+def test_compare_api_endpoint(
+    monkeypatch: pytest.MonkeyPatch, memory_store: DataStore
+) -> None:
+    monkeypatch.setattr(
+        "portfolio_engine.data.store.get_default_datastore",
+        lambda *a, **kw: memory_store,
+    )
+    client = TestClient(app)
+
+    payload = {
+        "symbols": ["SPY", "QQQ"],
+        "period": "YTD",
+    }
+    resp = client.post("/api/hub/compare", json=payload)
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["period"] == "YTD"
+    assert len(data["assets"]) == 2
+    assert "correlation_matrix" in data
+    assert "timeseries" in data
 

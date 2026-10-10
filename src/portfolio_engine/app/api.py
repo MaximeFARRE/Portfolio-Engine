@@ -13,6 +13,8 @@ from fastapi.staticfiles import StaticFiles
 
 from portfolio_engine.app.schemas import (
     AddHubAssetRequest,
+    AssetComparisonRequest,
+    AssetComparisonResponse,
     AssetInfo,
     AssetLookupResponse,
     BacktestRequest,
@@ -40,6 +42,7 @@ from portfolio_engine.app.services import (
     ASSET_DATABASE,
     PRESET_PORTFOLIOS,
     add_hub_asset_service,
+    compare_hub_assets_service,
     compute_macro_regimes,
     compute_optimization_lab,
     compute_validation_simulation,
@@ -314,6 +317,19 @@ def api_delete_hub_asset(symbol: str) -> DeleteHubAssetResponse:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/hub/compare", response_model=AssetComparisonResponse)
+def api_compare_hub_assets(
+    request: AssetComparisonRequest,
+) -> AssetComparisonResponse:
+    """Compare multiple financial assets across returns, drawdown, volatility, and correlation."""
+    try:
+        return compare_hub_assets_service(request)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Comparison failed: {exc}") from exc
 
 
 if STATIC_DIR.exists():
