@@ -593,6 +593,34 @@ def test_fear_and_greed_endpoint() -> None:
     assert len(data["components"]) > 0
 
 
+def test_yield_curve_history_endpoint() -> None:
+    client = TestClient(app)
+    response = client.get("/api/yield-curve-history?period=1Y")
+    assert response.status_code == 200
+    data = response.json()
+    assert "period" in data
+    assert data["period"] == "1Y"
+    assert "current_t10y2y" in data
+    assert "is_inverted" in data
+    assert "status_label" in data
+    assert "banking_impact_label" in data
+    assert "timeseries" in data
+    assert len(data["timeseries"]) > 0
+
+
+def test_monetary_policy_history_endpoint() -> None:
+    client = TestClient(app)
+    response = client.get("/api/monetary-policy-history?period=1Y")
+    assert response.status_code == 200
+    data = response.json()
+    assert "period" in data
+    assert data["period"] == "1Y"
+    assert "current_fedfunds" in data
+    assert "policy_stance_label" in data
+    assert "timeseries" in data
+    assert len(data["timeseries"]) > 0
+
+
 def test_research_tournament_api_lifecycle(
     mock_aligned_prices: pd.DataFrame,
 ) -> None:

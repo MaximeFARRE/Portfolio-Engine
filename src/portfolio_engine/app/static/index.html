@@ -1521,6 +1521,180 @@
 
           </div>
 
+          <!-- ============================================================ -->
+          <!-- COURBES STRUCTURELLES : PENTE DES TAUX & POLITIQUE MONÉTAIRE -->
+          <!-- ============================================================ -->
+          <div class="macro-rates-row" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); gap: 16px; margin-bottom: 20px;">
+
+            <!-- Card 1: Pente & Platification de la Courbe des Taux -->
+            <div class="split-card yc-container-card" id="card-yield-curve-history">
+              <div class="card-header" style="flex-wrap: wrap; gap: 10px;">
+                <div class="header-left">
+                  <div style="display: flex; align-items: center; gap: 8px;">
+                    <div class="yc-pulse-dot" id="yc-pulse-dot"></div>
+                    <h3 style="margin: 0; font-size: 15px;">Courbe des Taux & Platification — Spread 10Y - 2Y</h3>
+                  </div>
+                  <span class="card-hint">Écart de rendement (pente de la courbe) & indicateur clé des marges d'intermédiation bancaires</span>
+                </div>
+                <div class="chart-period-tabs" id="yc-period-tabs" style="display: flex; gap: 4px;">
+                  <button type="button" class="tab-btn" data-period="1M">1M</button>
+                  <button type="button" class="tab-btn" data-period="6M">6M</button>
+                  <button type="button" class="tab-btn active" data-period="1Y">1Y</button>
+                  <button type="button" class="tab-btn" data-period="3Y">3Y</button>
+                  <button type="button" class="tab-btn" data-period="5Y">5Y</button>
+                  <button type="button" class="tab-btn" data-period="10Y">10Y</button>
+                  <button type="button" class="tab-btn" data-period="MAX">MAX</button>
+                </div>
+              </div>
+
+              <div style="padding: 16px 20px; display: flex; flex-direction: column; gap: 16px;">
+                <!-- Key Spread Metrics Row -->
+                <div class="yc-metrics-grid" style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px;">
+                  <div class="vix-stat-box">
+                    <span class="vix-stat-label">Spread 10Y - 2Y</span>
+                    <div style="display: flex; align-items: baseline; gap: 4px;">
+                      <strong class="vix-stat-value" id="yc-current-val">--%</strong>
+                    </div>
+                    <span class="badge" id="yc-status-badge" style="font-size: 10px; margin-top: 4px;">--</span>
+                  </div>
+
+                  <div class="vix-stat-box">
+                    <span class="vix-stat-label">Impact Bancaire</span>
+                    <div style="display: flex; align-items: baseline; gap: 4px;">
+                      <strong class="vix-stat-value" id="yc-bank-val" style="font-size: 13.5px;">--</strong>
+                    </div>
+                    <span style="font-size: 10.5px; color: var(--text-muted); margin-top: 4px;">Marges nettes (NIM)</span>
+                  </div>
+
+                  <div class="vix-stat-box">
+                    <span class="vix-stat-label">Moyenne Période</span>
+                    <div style="display: flex; align-items: baseline; gap: 4px;">
+                      <strong class="vix-stat-value" id="yc-period-avg">--%</strong>
+                    </div>
+                    <span style="font-size: 10.5px; color: var(--text-muted); margin-top: 4px;" id="yc-period-range">Min / Max : --</span>
+                  </div>
+
+                  <div class="vix-stat-box">
+                    <span class="vix-stat-label">Var. 1M / 1Y</span>
+                    <div style="display: flex; align-items: baseline; gap: 6px;">
+                      <span id="yc-chg-1m" style="font-size: 12px; font-weight: 600;">--</span>
+                      <span style="font-size: 11px; color: var(--text-muted);">/</span>
+                      <span id="yc-chg-1y" style="font-size: 12px; font-weight: 600;">--</span>
+                    </div>
+                    <span style="font-size: 10.5px; color: var(--text-muted); margin-top: 4px;">Dynamique de pente</span>
+                  </div>
+                </div>
+
+                <!-- Series Legend & Inversion Indicator -->
+                <div style="display: flex; justify-content: space-between; align-items: center; font-size: 11px; padding: 6px 10px; background: var(--bg-elevated); border-radius: var(--radius-sm); border: 1px solid var(--border-subtle); flex-wrap: wrap; gap: 8px;">
+                  <div style="display: flex; gap: 12px; align-items: center;">
+                    <span style="display: inline-flex; align-items: center; gap: 5px; color: #38bdf8; font-weight: 600;">
+                      <span style="width: 10px; height: 3px; background: #38bdf8; border-radius: 2px;"></span> Spread 10Y - 2Y (%)
+                    </span>
+                    <span style="display: inline-flex; align-items: center; gap: 5px; color: #a855f7; font-weight: 600;">
+                      <span style="width: 10px; height: 3px; background: #a855f7; border-radius: 2px;"></span> Spread 10Y - 3M (%)
+                    </span>
+                  </div>
+                  <div style="display: flex; align-items: center; gap: 6px;">
+                    <span style="display: inline-block; width: 8px; height: 8px; background: rgba(239, 68, 68, 0.4); border: 1px solid #ef4444; border-radius: 2px;"></span>
+                    <span style="color: #ef4444; font-weight: 600;">Zone d'Inversion (&lt; 0 %)</span>
+                  </div>
+                </div>
+
+                <!-- Yield Curve SVG Chart -->
+                <div style="position: relative;">
+                  <div class="chart-wrapper" style="height: 280px; position: relative;">
+                    <svg id="svg-yield-curve-chart" class="main-svg-chart" viewBox="0 0 700 280" preserveAspectRatio="none" style="height: 280px;"></svg>
+                    <div id="yc-tooltip" class="chart-tooltip hidden"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Card 2: Taux Directeurs & Conditions Monétaires -->
+            <div class="split-card mp-container-card" id="card-monetary-policy-history">
+              <div class="card-header" style="flex-wrap: wrap; gap: 10px;">
+                <div class="header-left">
+                  <div style="display: flex; align-items: center; gap: 8px;">
+                    <div class="mp-pulse-dot" id="mp-pulse-dot"></div>
+                    <h3 style="margin: 0; font-size: 15px;">Taux Directeurs FED & Coût Réel du Capital</h3>
+                  </div>
+                  <span class="card-hint">Taux de référence de la Réserve Fédérale (`FEDFUNDS`) et taux réels 10 ans TIPS (`DFII10`)</span>
+                </div>
+                <div class="chart-period-tabs" id="mp-period-tabs" style="display: flex; gap: 4px;">
+                  <button type="button" class="tab-btn" data-period="1M">1M</button>
+                  <button type="button" class="tab-btn" data-period="6M">6M</button>
+                  <button type="button" class="tab-btn active" data-period="1Y">1Y</button>
+                  <button type="button" class="tab-btn" data-period="3Y">3Y</button>
+                  <button type="button" class="tab-btn" data-period="5Y">5Y</button>
+                  <button type="button" class="tab-btn" data-period="10Y">10Y</button>
+                  <button type="button" class="tab-btn" data-period="MAX">MAX</button>
+                </div>
+              </div>
+
+              <div style="padding: 16px 20px; display: flex; flex-direction: column; gap: 16px;">
+                <!-- Key Monetary Metrics Row -->
+                <div class="yc-metrics-grid" style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px;">
+                  <div class="vix-stat-box">
+                    <span class="vix-stat-label">Taux FED Funds</span>
+                    <div style="display: flex; align-items: baseline; gap: 4px;">
+                      <strong class="vix-stat-value" id="mp-fed-val">--%</strong>
+                    </div>
+                    <span class="badge" id="mp-stance-badge" style="font-size: 10px; margin-top: 4px;">--</span>
+                  </div>
+
+                  <div class="vix-stat-box">
+                    <span class="vix-stat-label">Taux Réel 10Y (TIPS)</span>
+                    <div style="display: flex; align-items: baseline; gap: 4px;">
+                      <strong class="vix-stat-value" id="mp-real-val" style="color: #06b6d4;">--%</strong>
+                    </div>
+                    <span style="font-size: 10.5px; color: var(--text-muted); margin-top: 4px;">Coût du capital sans inflation</span>
+                  </div>
+
+                  <div class="vix-stat-box">
+                    <span class="vix-stat-label">Taux 10Y Nominal</span>
+                    <div style="display: flex; align-items: baseline; gap: 4px;">
+                      <strong class="vix-stat-value" id="mp-dgs10-val" style="color: #f59e0b;">--%</strong>
+                    </div>
+                    <span style="font-size: 10.5px; color: var(--text-muted); margin-top: 4px;">Trésor US 10 Ans</span>
+                  </div>
+
+                  <div class="vix-stat-box">
+                    <span class="vix-stat-label">Var. FED 1M / 1Y</span>
+                    <div style="display: flex; align-items: baseline; gap: 6px;">
+                      <span id="mp-chg-1m" style="font-size: 12px; font-weight: 600;">--</span>
+                      <span style="font-size: 11px; color: var(--text-muted);">/</span>
+                      <span id="mp-chg-1y" style="font-size: 12px; font-weight: 600;">--</span>
+                    </div>
+                    <span style="font-size: 10.5px; color: var(--text-muted); margin-top: 4px;">Cycles monétaires</span>
+                  </div>
+                </div>
+
+                <!-- Series Legend -->
+                <div style="display: flex; justify-content: flex-start; gap: 14px; font-size: 11px; padding: 6px 10px; background: var(--bg-elevated); border-radius: var(--radius-sm); border: 1px solid var(--border-subtle); flex-wrap: wrap;">
+                  <span style="display: inline-flex; align-items: center; gap: 5px; color: #7c3aed; font-weight: 600;">
+                    <span style="width: 10px; height: 3px; background: #7c3aed; border-radius: 2px;"></span> Taux FED Funds (%)
+                  </span>
+                  <span style="display: inline-flex; align-items: center; gap: 5px; color: #06b6d4; font-weight: 600;">
+                    <span style="width: 10px; height: 3px; background: #06b6d4; border-radius: 2px;"></span> Taux Réel 10 Ans TIPS (%)
+                  </span>
+                  <span style="display: inline-flex; align-items: center; gap: 5px; color: #f59e0b; font-weight: 600;">
+                    <span style="width: 10px; height: 3px; background: #f59e0b; border-radius: 2px;"></span> Taux Nominal 10 Ans (%)
+                  </span>
+                </div>
+
+                <!-- Monetary SVG Chart -->
+                <div style="position: relative;">
+                  <div class="chart-wrapper" style="height: 280px; position: relative;">
+                    <svg id="svg-monetary-chart" class="main-svg-chart" viewBox="0 0 700 280" preserveAspectRatio="none" style="height: 280px;"></svg>
+                    <div id="mp-tooltip" class="chart-tooltip hidden"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+          </div>
+
           <!-- Ray Dalio 4-Quadrant Regime Matrix -->
           <div class="split-card">
             <div class="card-header">

@@ -1969,6 +1969,94 @@ def create_mcp_server(
             ).to_dict()
 
     @tool()
+    def get_yield_curve_history(period: str = "1Y") -> dict[str, Any]:
+        """Retrieve historical yield curve spreads (10Y-2Y, 10Y-3M) and inversion metrics.
+
+        Args:
+            period: Horizon filter: '1M', '6M', '1Y', '3Y', '5Y', '10Y', or 'MAX'.
+        """
+        t0 = time.perf_counter()
+        tool_name = "get_yield_curve_history"
+        args = {"period": period}
+        try:
+            check_permission(McpRole.READ, active_role)
+            from portfolio_engine.app.services import get_yield_curve_history_service
+
+            res = get_yield_curve_history_service(period=period, data_store=data_store)
+            result = res.model_dump()
+            result["status"] = "COMPLETED"
+            if audit:
+                audit.record(
+                    tool_name=tool_name,
+                    role=active_role.name,
+                    arguments=args,
+                    status="SUCCESS",
+                    duration_ms=(time.perf_counter() - t0) * 1000.0,
+                )
+            return result
+        except McpError as exc:
+            if audit:
+                audit.record(
+                    tool_name=tool_name,
+                    role=active_role.name,
+                    arguments=args,
+                    status="ERROR",
+                    duration_ms=(time.perf_counter() - t0) * 1000.0,
+                    error_code=exc.code,
+                    error_message=exc.message,
+                )
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(
+                code=McpErrorCode.INTERNAL_ERROR,
+                message=f"Failed to fetch yield curve history: {exc}",
+            ).to_dict()
+
+    @tool()
+    def get_monetary_policy_history(period: str = "1Y") -> dict[str, Any]:
+        """Retrieve historical Fed Funds rate, real interest rate, and monetary policy stance.
+
+        Args:
+            period: Horizon filter: '1M', '6M', '1Y', '3Y', '5Y', '10Y', or 'MAX'.
+        """
+        t0 = time.perf_counter()
+        tool_name = "get_monetary_policy_history"
+        args = {"period": period}
+        try:
+            check_permission(McpRole.READ, active_role)
+            from portfolio_engine.app.services import get_monetary_policy_history_service
+
+            res = get_monetary_policy_history_service(period=period, data_store=data_store)
+            result = res.model_dump()
+            result["status"] = "COMPLETED"
+            if audit:
+                audit.record(
+                    tool_name=tool_name,
+                    role=active_role.name,
+                    arguments=args,
+                    status="SUCCESS",
+                    duration_ms=(time.perf_counter() - t0) * 1000.0,
+                )
+            return result
+        except McpError as exc:
+            if audit:
+                audit.record(
+                    tool_name=tool_name,
+                    role=active_role.name,
+                    arguments=args,
+                    status="ERROR",
+                    duration_ms=(time.perf_counter() - t0) * 1000.0,
+                    error_code=exc.code,
+                    error_message=exc.message,
+                )
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(
+                code=McpErrorCode.INTERNAL_ERROR,
+                message=f"Failed to fetch monetary policy history: {exc}",
+            ).to_dict()
+
+    @tool()
     def get_macro_series(
         series_ids: list[str],
         start_date: str = "2015-01-01",

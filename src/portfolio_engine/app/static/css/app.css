@@ -2711,20 +2711,37 @@ summary:focus-visible {
 /* ==========================================================================
    Macro Sentiment & Volatility: Fear & Greed (CNN) & VIX
    ========================================================================== */
-.macro-sentiment-row {
+.macro-sentiment-row,
+.macro-rates-row {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(460px, 1fr));
   gap: 16px;
   margin-bottom: 20px;
 }
 
-.fg-pulse-dot, .vix-pulse-dot {
+.fg-pulse-dot, .vix-pulse-dot, .yc-pulse-dot, .mp-pulse-dot {
   width: 8px;
   height: 8px;
   border-radius: 50%;
   background: #10b981;
   box-shadow: 0 0 8px rgba(16, 185, 129, 0.6);
   animation: pulse-dot 2s infinite ease-in-out;
+}
+
+.yc-pulse-dot {
+  background: #38bdf8;
+  box-shadow: 0 0 8px rgba(56, 189, 248, 0.6);
+}
+
+.mp-pulse-dot {
+  background: #a855f7;
+  box-shadow: 0 0 8px rgba(168, 85, 247, 0.6);
+}
+
+.yc-metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
 }
 
 @keyframes pulse-dot {

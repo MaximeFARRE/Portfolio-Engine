@@ -297,7 +297,26 @@ async def test_mcp_macro_tools(mem_store: DataStore) -> None:
     assert "avg_30d" in fg_data
     assert "history" in fg_data
 
-    # 6. Test refresh_macro_historical_data permission check (READ role -> error)
+    # 6. Test get_yield_curve_history
+    res_yc = await server.call_tool("get_yield_curve_history", {"period": "1Y"})
+    assert isinstance(res_yc, CallToolResult)
+    assert not res_yc.is_error
+    yc_data = res_yc.structured_content
+    assert "current_t10y2y" in yc_data
+    assert "is_inverted" in yc_data
+    assert "status_label" in yc_data
+    assert "timeseries" in yc_data
+
+    # 7. Test get_monetary_policy_history
+    res_mp = await server.call_tool("get_monetary_policy_history", {"period": "1Y"})
+    assert isinstance(res_mp, CallToolResult)
+    assert not res_mp.is_error
+    mp_data = res_mp.structured_content
+    assert "current_fedfunds" in mp_data
+    assert "policy_stance_label" in mp_data
+    assert "timeseries" in mp_data
+
+    # 8. Test refresh_macro_historical_data permission check (READ role -> error)
     res_perm_err = await server.call_tool(
         "refresh_macro_historical_data", {"start_year": 1960}
     )

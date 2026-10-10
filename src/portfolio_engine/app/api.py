@@ -39,6 +39,8 @@ from portfolio_engine.app.schemas import (
     ValidationSimulationRequest,
     ValidationSimulationResponse,
     VixHistoryResponse,
+    MonetaryPolicyHistoryResponse,
+    YieldCurveHistoryResponse,
 )
 from portfolio_engine.app.services import (
     ASSET_DATABASE,
@@ -52,7 +54,9 @@ from portfolio_engine.app.services import (
     generate_app_tearsheet,
     get_experiment_service,
     get_fear_and_greed_service,
+    get_monetary_policy_history_service,
     get_vix_history_service,
+    get_yield_curve_history_service,
     list_experiments_service,
     list_hub_assets_service,
     lookup_hub_asset_service,
@@ -132,6 +136,24 @@ def api_fear_and_greed(period: str = "1Y") -> FearAndGreedResponse:
     """Retrieve authentic CNN Fear and Greed index, historical evolution and sub-components."""
     try:
         return get_fear_and_greed_service(period=period)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/yield-curve-history", response_model=YieldCurveHistoryResponse)
+def api_yield_curve_history(period: str = "1Y") -> YieldCurveHistoryResponse:
+    """Retrieve historical yield curve spreads (10Y-2Y, 10Y-3M) and inversion metrics."""
+    try:
+        return get_yield_curve_history_service(period=period)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/monetary-policy-history", response_model=MonetaryPolicyHistoryResponse)
+def api_monetary_policy_history(period: str = "1Y") -> MonetaryPolicyHistoryResponse:
+    """Retrieve historical Fed Funds rate, real interest rate, and monetary policy stance."""
+    try:
+        return get_monetary_policy_history_service(period=period)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

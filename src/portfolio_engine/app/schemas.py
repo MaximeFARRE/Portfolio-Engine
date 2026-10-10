@@ -988,3 +988,64 @@ class FearAndGreedResponse(BaseModel):
     components: list[FearAndGreedComponent] = Field(default_factory=list)
     history: list[FearAndGreedHistoricalPoint] = Field(default_factory=list)
 
+
+class YieldCurvePoint(BaseModel):
+    """Daily yield curve slope and benchmark yields observation point."""
+
+    date: str
+    t10y2y: float | None = None
+    t10y3m: float | None = None
+    dgs10: float | None = None
+    dgs2: float | None = None
+
+
+class YieldCurveHistoryResponse(BaseModel):
+    """Historical yield curve spread observations, inversion metrics, and banking sector impact."""
+
+    period: str
+    current_date: str
+    current_t10y2y: float
+    current_t10y3m: float | None = None
+    current_dgs10: float | None = None
+    current_dgs2: float | None = None
+    is_inverted: bool
+    status_label: str
+    status_color: str
+    banking_impact_label: str
+    banking_impact_color: str
+    period_avg_t10y2y: float
+    period_min_t10y2y: float
+    period_max_t10y2y: float
+    change_1m: float | None = None
+    change_1y: float | None = None
+    observations_count: int
+    timeseries: list[YieldCurvePoint]
+
+
+class MonetaryPolicyPoint(BaseModel):
+    """Observation point for central bank policy rate, 10Y real rate and 10Y nominal yield."""
+
+    date: str
+    fedfunds: float | None = None
+    real_rate_10y: float | None = None
+    dgs10: float | None = None
+
+
+class MonetaryPolicyHistoryResponse(BaseModel):
+    """Monetary policy stance, policy rate, real interest rate, and financial conditions."""
+
+    period: str
+    current_date: str
+    current_fedfunds: float
+    current_real_rate_10y: float | None = None
+    current_dgs10: float | None = None
+    policy_stance_label: str
+    policy_stance_color: str
+    period_avg_fedfunds: float
+    period_min_fedfunds: float
+    period_max_fedfunds: float
+    change_1m: float | None = None
+    change_1y: float | None = None
+    observations_count: int
+    timeseries: list[MonetaryPolicyPoint]
+

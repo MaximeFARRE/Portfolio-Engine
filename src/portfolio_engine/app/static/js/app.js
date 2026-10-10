@@ -339,6 +339,14 @@ class PortfolioStudioApp {
     this.fgTooltip = document.getElementById('fg-tooltip');
     this.svgVixChart = document.getElementById('svg-vix-chart');
     this.vixTooltip = document.getElementById('vix-tooltip');
+    this.ycCurrentPeriod = '1Y';
+    this.mpCurrentPeriod = '1Y';
+    this.ycData = null;
+    this.mpData = null;
+    this.svgYcChart = document.getElementById('svg-yield-curve-chart');
+    this.ycTooltip = document.getElementById('yc-tooltip');
+    this.svgMpChart = document.getElementById('svg-monetary-chart');
+    this.mpTooltip = document.getElementById('mp-tooltip');
 
     // Research Studio Elements
     this.btnRunTournament = document.getElementById('btn-run-tournament');
@@ -843,6 +851,8 @@ class PortfolioStudioApp {
           this.fetchMacroRegimes();
           this.fetchFearAndGreed(this.fgCurrentPeriod || '1Y');
           this.fetchVixHistory(this.vixCurrentPeriod || '1Y');
+          this.fetchYieldCurveHistory(this.ycCurrentPeriod || '1Y');
+          this.fetchMonetaryPolicyHistory(this.mpCurrentPeriod || '1Y');
         } else if (view === 'research') {
           this.loadExperimentsList();
         } else if (view === 'assets') {
@@ -882,6 +892,34 @@ class PortfolioStudioApp {
           const p = btn.getAttribute('data-period');
           this.vixCurrentPeriod = p;
           this.fetchVixHistory(p);
+        });
+      });
+    }
+
+    // Yield Curve Period Tabs
+    const ycTabs = document.getElementById('yc-period-tabs');
+    if (ycTabs) {
+      ycTabs.querySelectorAll('.tab-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          ycTabs.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          const p = btn.getAttribute('data-period');
+          this.ycCurrentPeriod = p;
+          this.fetchYieldCurveHistory(p);
+        });
+      });
+    }
+
+    // Monetary Policy Period Tabs
+    const mpTabs = document.getElementById('mp-period-tabs');
+    if (mpTabs) {
+      mpTabs.querySelectorAll('.tab-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          mpTabs.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          const p = btn.getAttribute('data-period');
+          this.mpCurrentPeriod = p;
+          this.fetchMonetaryPolicyHistory(p);
         });
       });
     }
@@ -4229,6 +4267,485 @@ class PortfolioStudioApp {
 
     this.svgVixChart.onmouseleave = () => {
       if (this.vixTooltip) this.vixTooltip.classList.add('hidden');
+    };
+  }
+
+  // ==========================================================================
+  // YIELD CURVE & MONETARY POLICY INTERACTIVE METHODS
+  // ==========================================================================
+
+  async fetchYieldCurveHistory(period = '1Y') {
+    try {
+      const res = await fetch(`/api/yield-curve-history?period=${encodeURIComponent(period)}`);
+      if (!res.ok) throw new Error('Échec du chargement de la courbe des taux');
+      const data = await res.json();
+      this.ycData = data;
+      this.renderYieldCurveHistory(data);
+    } catch (err) {
+      console.error('Error fetching yield curve history:', err);
+    }
+  }
+
+  renderYieldCurveHistory(data) {
+    if (!data) return;
+
+    const valEl = document.getElementById('yc-current-val');
+    const statusBadge = document.getElementById('yc-status-badge');
+    const bankVal = document.getElementById('yc-bank-val');
+    const avgEl = document.getElementById('yc-period-avg');
+    const rangeEl = document.getElementById('yc-period-range');
+    const chg1mEl = document.getElementById('yc-chg-1m');
+    const chg1yEl = document.getElementById('yc-chg-1y');
+
+    if (valEl) {
+      const sign = data.current_t10y2y >= 0 ? '+' : '';
+      valEl.textContent = `${sign}${data.current_t10y2y.toFixed(2)}%`;
+      valEl.style.color = data.status_color;
+    }
+    if (statusBadge) {
+      statusBadge.textContent = data.status_label;
+      statusBadge.style.background = `${data.status_color}22`;
+      statusBadge.style.color = data.status_color;
+      statusBadge.style.border = `1px solid ${data.status_color}66`;
+    }
+    if (bankVal) {
+      bankVal.textContent = data.banking_impact_label;
+      bankVal.style.color = data.banking_impact_color;
+    }
+    if (avgEl) {
+      const signAvg = data.period_avg_t10y2y >= 0 ? '+' : '';
+      avgEl.textContent = `${signAvg}${data.period_avg_t10y2y.toFixed(2)}%`;
+    }
+    if (rangeEl) {
+      rangeEl.textContent = `Min: ${data.period_min_t10y2y.toFixed(2)}% / Max: ${data.period_max_t10y2y.toFixed(2)}%`;
+    }
+    if (chg1mEl) {
+      if (data.change_1m !== null && data.change_1m !== undefined) {
+        const sign = data.change_1m >= 0 ? '+' : '';
+        chg1mEl.textContent = `${sign}${data.change_1m.toFixed(2)} pts (1M)`;
+        chg1mEl.style.color = data.change_1m >= 0 ? '#10b981' : '#f59e0b';
+      } else {
+        chg1mEl.textContent = '--';
+      }
+    }
+    if (chg1yEl) {
+      if (data.change_1y !== null && data.change_1y !== undefined) {
+        const sign = data.change_1y >= 0 ? '+' : '';
+        chg1yEl.textContent = `${sign}${data.change_1y.toFixed(2)} pts (1Y)`;
+        chg1yEl.style.color = data.change_1y >= 0 ? '#10b981' : '#f59e0b';
+      } else {
+        chg1yEl.textContent = '--';
+      }
+    }
+
+    this.renderYieldCurveSvgChart(data.timeseries || []);
+  }
+
+  renderYieldCurveSvgChart(timeseries) {
+    if (!this.svgYcChart) return;
+    this.svgYcChart.innerHTML = '';
+    timeseries = (timeseries || []).filter((t) => t && t.t10y2y !== null && !isNaN(t.t10y2y));
+    if (timeseries.length < 2) {
+      this.svgYcChart.innerHTML = '<text x="350" y="140" fill="#64748B" font-size="12" text-anchor="middle">Historique insuffisant</text>';
+      return;
+    }
+
+    const width = 700;
+    const height = 280;
+    const padding = { top: 20, right: 45, bottom: 30, left: 45 };
+    const plotW = width - padding.left - padding.right;
+    const plotH = height - padding.top - padding.bottom;
+
+    const values = [];
+    timeseries.forEach((t) => {
+      if (t.t10y2y !== null && !isNaN(t.t10y2y)) values.push(t.t10y2y);
+      if (t.t10y3m !== null && !isNaN(t.t10y3m)) values.push(t.t10y3m);
+    });
+
+    const minVal = Math.min(...values);
+    const maxVal = Math.max(...values);
+    const domainMin = Math.min(-1.0, Math.floor(minVal - 0.5));
+    const domainMax = Math.max(1.0, Math.ceil(maxVal + 0.5));
+
+    const getY = (val) => padding.top + (1 - (val - domainMin) / (domainMax - domainMin)) * plotH;
+    const getX = (idx) => padding.left + (idx / (timeseries.length - 1)) * plotW;
+
+    // Inversion Shading Band (< 0.0 %)
+    if (domainMin < 0.0) {
+      const zeroY = getY(0.0);
+      const bottomY = getY(domainMin);
+      const invRect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      invRect.setAttribute('x', padding.left.toString());
+      invRect.setAttribute('y', zeroY.toString());
+      invRect.setAttribute('width', plotW.toString());
+      invRect.setAttribute('height', (bottomY - zeroY).toString());
+      invRect.setAttribute('fill', 'rgba(239, 68, 68, 0.08)');
+      this.svgYcChart.appendChild(invRect);
+
+      const invLabel = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      invLabel.setAttribute('x', (padding.left + 8).toString());
+      invLabel.setAttribute('y', (zeroY + 14).toString());
+      invLabel.setAttribute('fill', '#ef4444');
+      invLabel.setAttribute('font-size', '9.5');
+      invLabel.setAttribute('font-weight', '600');
+      invLabel.textContent = 'ZONE D\'INVERSION (< 0%)';
+      this.svgYcChart.appendChild(invLabel);
+    }
+
+    // Horizontal Grid Lines & Zero Line
+    const gridLevels = [];
+    for (let l = domainMin; l <= domainMax; l += 0.5) {
+      gridLevels.push(Math.round(l * 10) / 10);
+    }
+
+    gridLevels.forEach((level) => {
+      const y = getY(level);
+      const isZero = Math.abs(level) < 0.01;
+      const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+      line.setAttribute('x1', padding.left.toString());
+      line.setAttribute('y1', y.toString());
+      line.setAttribute('x2', (width - padding.right).toString());
+      line.setAttribute('y2', y.toString());
+      line.setAttribute('stroke', isZero ? '#ef4444' : '#334155');
+      line.setAttribute('stroke-dasharray', isZero ? '4,3' : '3,3');
+      line.setAttribute('stroke-width', isZero ? '1.5' : '1');
+      line.setAttribute('opacity', isZero ? '0.9' : '0.5');
+      this.svgYcChart.appendChild(line);
+
+      const label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      label.setAttribute('x', (width - padding.right + 4).toString());
+      label.setAttribute('y', (y + 3.5).toString());
+      label.setAttribute('fill', isZero ? '#ef4444' : '#64748B');
+      label.setAttribute('font-size', '9.5');
+      label.setAttribute('font-family', 'monospace');
+      label.setAttribute('font-weight', isZero ? '700' : '400');
+      label.textContent = `${level >= 0 ? '+' : ''}${level.toFixed(1)}%`;
+      this.svgYcChart.appendChild(label);
+    });
+
+    // Gradient Defs
+    const defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
+    defs.innerHTML = `
+      <linearGradient id="ycAreaGrad" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.25"/>
+        <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.0"/>
+      </linearGradient>
+    `;
+    this.svgYcChart.appendChild(defs);
+
+    // Area for T10Y2Y
+    const pts10y2y = timeseries.map((t, i) => ({ x: getX(i), y: getY(t.t10y2y) }));
+    const areaPoints = `${pts10y2y.map((p) => `${p.x},${p.y}`).join(' ')} ${pts10y2y[pts10y2y.length - 1].x},${getY(0.0)} ${pts10y2y[0].x},${getY(0.0)}`;
+    const areaPoly = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
+    areaPoly.setAttribute('points', areaPoints);
+    areaPoly.setAttribute('fill', 'url(#ycAreaGrad)');
+    this.svgYcChart.appendChild(areaPoly);
+
+    // Line 1: T10Y2Y (Cyan/Sky)
+    const poly10y2y = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+    poly10y2y.setAttribute('points', pts10y2y.map((p) => `${p.x},${p.y}`).join(' '));
+    poly10y2y.setAttribute('fill', 'none');
+    poly10y2y.setAttribute('stroke', '#38bdf8');
+    poly10y2y.setAttribute('stroke-width', '2.2');
+    poly10y2y.setAttribute('stroke-linecap', 'round');
+    this.svgYcChart.appendChild(poly10y2y);
+
+    // Line 2: T10Y3M (Purple, dashed)
+    const pts10y3m = timeseries
+      .map((t, i) => (t.t10y3m !== null && !isNaN(t.t10y3m) ? { x: getX(i), y: getY(t.t10y3m) } : null))
+      .filter(Boolean);
+    if (pts10y3m.length > 1) {
+      const poly10y3m = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+      poly10y3m.setAttribute('points', pts10y3m.map((p) => `${p.x},${p.y}`).join(' '));
+      poly10y3m.setAttribute('fill', 'none');
+      poly10y3m.setAttribute('stroke', '#a855f7');
+      poly10y3m.setAttribute('stroke-width', '1.6');
+      poly10y3m.setAttribute('stroke-dasharray', '3,2');
+      poly10y3m.setAttribute('opacity', '0.85');
+      this.svgYcChart.appendChild(poly10y3m);
+    }
+
+    // X-Axis Date Labels
+    const stepCount = 3;
+    for (let i = 0; i <= stepCount; i++) {
+      const idx = Math.min(timeseries.length - 1, Math.round((i / stepCount) * (timeseries.length - 1)));
+      const t = timeseries[idx];
+      const txt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      txt.setAttribute('x', getX(idx).toString());
+      txt.setAttribute('y', (height - 8).toString());
+      txt.setAttribute('fill', '#64748B');
+      txt.setAttribute('font-size', '10');
+      txt.setAttribute('text-anchor', i === 0 ? 'start' : (i === stepCount ? 'end' : 'middle'));
+      txt.textContent = (t.date || '').substring(0, 10);
+      this.svgYcChart.appendChild(txt);
+    }
+
+    // Tooltip Hover
+    this.svgYcChart.onmousemove = (e) => {
+      const rect = this.svgYcChart.getBoundingClientRect();
+      const mouseX = e.clientX - rect.left;
+      if (mouseX < padding.left || mouseX > width - padding.right) {
+        if (this.ycTooltip) this.ycTooltip.classList.add('hidden');
+        return;
+      }
+      const fraction = (mouseX - padding.left) / plotW;
+      const targetIdx = Math.min(timeseries.length - 1, Math.max(0, Math.round(fraction * (timeseries.length - 1))));
+      const pt = timeseries[targetIdx];
+      if (!pt || !this.ycTooltip) return;
+
+      const isInv = pt.t10y2y < 0;
+      const invLabel = isInv ? 'Courbe Inversée (<0%)' : 'Courbe Pentifiée (>0%)';
+      const invCol = isInv ? '#ef4444' : '#10b981';
+
+      let html = `
+        <div style="font-weight: 700; margin-bottom: 2px;">${(pt.date || '').substring(0, 10)}</div>
+        <div style="display: flex; flex-direction: column; gap: 2px;">
+          <div style="color: #38bdf8; font-weight: 600;">Spread 10Y-2Y : ${(pt.t10y2y >= 0 ? '+' : '') + pt.t10y2y.toFixed(2)}%</div>
+      `;
+      if (pt.t10y3m !== null && pt.t10y3m !== undefined) {
+        html += `<div style="color: #a855f7; font-weight: 500; font-size: 11px;">Spread 10Y-3M : ${(pt.t10y3m >= 0 ? '+' : '') + pt.t10y3m.toFixed(2)}%</div>`;
+      }
+      html += `
+          <div style="font-size: 10px; margin-top: 2px; padding: 1px 6px; border-radius: 4px; background: ${invCol}22; color: ${invCol}; align-self: flex-start;">
+            ${invLabel}
+          </div>
+        </div>
+      `;
+
+      this.ycTooltip.innerHTML = html;
+      this.ycTooltip.style.left = `${mouseX + 15}px`;
+      this.ycTooltip.style.top = `${e.clientY - rect.top - 10}px`;
+      this.ycTooltip.classList.remove('hidden');
+    };
+
+    this.svgYcChart.onmouseleave = () => {
+      if (this.ycTooltip) this.ycTooltip.classList.add('hidden');
+    };
+  }
+
+  async fetchMonetaryPolicyHistory(period = '1Y') {
+    try {
+      const res = await fetch(`/api/monetary-policy-history?period=${encodeURIComponent(period)}`);
+      if (!res.ok) throw new Error('Échec du chargement de la politique monétaire');
+      const data = await res.json();
+      this.mpData = data;
+      this.renderMonetaryPolicyHistory(data);
+    } catch (err) {
+      console.error('Error fetching monetary policy history:', err);
+    }
+  }
+
+  renderMonetaryPolicyHistory(data) {
+    if (!data) return;
+
+    const fedVal = document.getElementById('mp-fed-val');
+    const stanceBadge = document.getElementById('mp-stance-badge');
+    const realVal = document.getElementById('mp-real-val');
+    const dgs10Val = document.getElementById('mp-dgs10-val');
+    const chg1mEl = document.getElementById('mp-chg-1m');
+    const chg1yEl = document.getElementById('mp-chg-1y');
+
+    if (fedVal) fedVal.textContent = `${data.current_fedfunds.toFixed(2)}%`;
+    if (stanceBadge) {
+      stanceBadge.textContent = data.policy_stance_label;
+      stanceBadge.style.background = `${data.policy_stance_color}22`;
+      stanceBadge.style.color = data.policy_stance_color;
+      stanceBadge.style.border = `1px solid ${data.policy_stance_color}66`;
+    }
+    if (realVal) {
+      realVal.textContent = data.current_real_rate_10y !== null ? `${data.current_real_rate_10y.toFixed(2)}%` : '--%';
+    }
+    if (dgs10Val) {
+      dgs10Val.textContent = data.current_dgs10 !== null ? `${data.current_dgs10.toFixed(2)}%` : '--%';
+    }
+    if (chg1mEl) {
+      if (data.change_1m !== null && data.change_1m !== undefined) {
+        const sign = data.change_1m >= 0 ? '+' : '';
+        chg1mEl.textContent = `${sign}${data.change_1m.toFixed(2)} pts (1M)`;
+        chg1mEl.style.color = data.change_1m >= 0 ? '#ef4444' : '#10b981';
+      } else {
+        chg1mEl.textContent = '--';
+      }
+    }
+    if (chg1yEl) {
+      if (data.change_1y !== null && data.change_1y !== undefined) {
+        const sign = data.change_1y >= 0 ? '+' : '';
+        chg1yEl.textContent = `${sign}${data.change_1y.toFixed(2)} pts (1Y)`;
+        chg1yEl.style.color = data.change_1y >= 0 ? '#ef4444' : '#10b981';
+      } else {
+        chg1yEl.textContent = '--';
+      }
+    }
+
+    this.renderMonetaryPolicySvgChart(data.timeseries || []);
+  }
+
+  renderMonetaryPolicySvgChart(timeseries) {
+    if (!this.svgMpChart) return;
+    this.svgMpChart.innerHTML = '';
+    timeseries = (timeseries || []).filter((t) => t && t.fedfunds !== null && !isNaN(t.fedfunds));
+    if (timeseries.length < 2) {
+      this.svgMpChart.innerHTML = '<text x="350" y="140" fill="#64748B" font-size="12" text-anchor="middle">Historique insuffisant</text>';
+      return;
+    }
+
+    const width = 700;
+    const height = 280;
+    const padding = { top: 20, right: 45, bottom: 30, left: 45 };
+    const plotW = width - padding.left - padding.right;
+    const plotH = height - padding.top - padding.bottom;
+
+    const values = [];
+    timeseries.forEach((t) => {
+      if (t.fedfunds !== null && !isNaN(t.fedfunds)) values.push(t.fedfunds);
+      if (t.real_rate_10y !== null && !isNaN(t.real_rate_10y)) values.push(t.real_rate_10y);
+      if (t.dgs10 !== null && !isNaN(t.dgs10)) values.push(t.dgs10);
+    });
+
+    const minVal = Math.min(...values);
+    const maxVal = Math.max(...values);
+    const domainMin = Math.min(-1.0, Math.floor(minVal - 0.5));
+    const domainMax = Math.max(6.0, Math.ceil(maxVal + 0.5));
+
+    const getY = (val) => padding.top + (1 - (val - domainMin) / (domainMax - domainMin)) * plotH;
+    const getX = (idx) => padding.left + (idx / (timeseries.length - 1)) * plotW;
+
+    // Horizontal Grid Lines & Zero Line
+    const gridLevels = [];
+    const stepSize = domainMax - domainMin > 10 ? 2.0 : 1.0;
+    for (let l = domainMin; l <= domainMax; l += stepSize) {
+      gridLevels.push(Math.round(l * 10) / 10);
+    }
+
+    gridLevels.forEach((level) => {
+      const y = getY(level);
+      const isZero = Math.abs(level) < 0.01;
+      const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+      line.setAttribute('x1', padding.left.toString());
+      line.setAttribute('y1', y.toString());
+      line.setAttribute('x2', (width - padding.right).toString());
+      line.setAttribute('y2', y.toString());
+      line.setAttribute('stroke', isZero ? '#64748B' : '#334155');
+      line.setAttribute('stroke-dasharray', isZero ? '4,3' : '3,3');
+      line.setAttribute('stroke-width', isZero ? '1.5' : '1');
+      line.setAttribute('opacity', '0.6');
+      this.svgMpChart.appendChild(line);
+
+      const label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      label.setAttribute('x', (width - padding.right + 4).toString());
+      label.setAttribute('y', (y + 3.5).toString());
+      label.setAttribute('fill', isZero ? '#94A3B8' : '#64748B');
+      label.setAttribute('font-size', '9.5');
+      label.setAttribute('font-family', 'monospace');
+      label.textContent = `${level >= 0 ? '+' : ''}${level.toFixed(1)}%`;
+      this.svgMpChart.appendChild(label);
+    });
+
+    // Gradient Defs
+    const defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
+    defs.innerHTML = `
+      <linearGradient id="mpAreaGrad" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#7c3aed" stop-opacity="0.25"/>
+        <stop offset="100%" stop-color="#7c3aed" stop-opacity="0.0"/>
+      </linearGradient>
+    `;
+    this.svgMpChart.appendChild(defs);
+
+    // Area for FEDFUNDS
+    const ptsFed = timeseries.map((t, i) => ({ x: getX(i), y: getY(t.fedfunds) }));
+    const areaPoints = `${ptsFed.map((p) => `${p.x},${p.y}`).join(' ')} ${ptsFed[ptsFed.length - 1].x},${padding.top + plotH} ${ptsFed[0].x},${padding.top + plotH}`;
+    const areaPoly = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
+    areaPoly.setAttribute('points', areaPoints);
+    areaPoly.setAttribute('fill', 'url(#mpAreaGrad)');
+    this.svgMpChart.appendChild(areaPoly);
+
+    // Line 1: FEDFUNDS (Purple)
+    const polyFed = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+    polyFed.setAttribute('points', ptsFed.map((p) => `${p.x},${p.y}`).join(' '));
+    polyFed.setAttribute('fill', 'none');
+    polyFed.setAttribute('stroke', '#7c3aed');
+    polyFed.setAttribute('stroke-width', '2.2');
+    polyFed.setAttribute('stroke-linecap', 'round');
+    this.svgMpChart.appendChild(polyFed);
+
+    // Line 2: DFII10 (Real Rate TIPS 10Y, Cyan)
+    const ptsReal = timeseries
+      .map((t, i) => (t.real_rate_10y !== null && !isNaN(t.real_rate_10y) ? { x: getX(i), y: getY(t.real_rate_10y) } : null))
+      .filter(Boolean);
+    if (ptsReal.length > 1) {
+      const polyReal = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+      polyReal.setAttribute('points', ptsReal.map((p) => `${p.x},${p.y}`).join(' '));
+      polyReal.setAttribute('fill', 'none');
+      polyReal.setAttribute('stroke', '#06b6d4');
+      polyReal.setAttribute('stroke-width', '2.0');
+      polyReal.setAttribute('stroke-linecap', 'round');
+      this.svgMpChart.appendChild(polyReal);
+    }
+
+    // Line 3: DGS10 (Nominal 10Y, Amber dashed)
+    const ptsNom = timeseries
+      .map((t, i) => (t.dgs10 !== null && !isNaN(t.dgs10) ? { x: getX(i), y: getY(t.dgs10) } : null))
+      .filter(Boolean);
+    if (ptsNom.length > 1) {
+      const polyNom = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+      polyNom.setAttribute('points', ptsNom.map((p) => `${p.x},${p.y}`).join(' '));
+      polyNom.setAttribute('fill', 'none');
+      polyNom.setAttribute('stroke', '#f59e0b');
+      polyNom.setAttribute('stroke-width', '1.6');
+      polyNom.setAttribute('stroke-dasharray', '4,3');
+      polyNom.setAttribute('opacity', '0.85');
+      this.svgMpChart.appendChild(polyNom);
+    }
+
+    // X-Axis Date Labels
+    const stepCount = 3;
+    for (let i = 0; i <= stepCount; i++) {
+      const idx = Math.min(timeseries.length - 1, Math.round((i / stepCount) * (timeseries.length - 1)));
+      const t = timeseries[idx];
+      const txt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      txt.setAttribute('x', getX(idx).toString());
+      txt.setAttribute('y', (height - 8).toString());
+      txt.setAttribute('fill', '#64748B');
+      txt.setAttribute('font-size', '10');
+      txt.setAttribute('text-anchor', i === 0 ? 'start' : (i === stepCount ? 'end' : 'middle'));
+      txt.textContent = (t.date || '').substring(0, 10);
+      this.svgMpChart.appendChild(txt);
+    }
+
+    // Tooltip Hover
+    this.svgMpChart.onmousemove = (e) => {
+      const rect = this.svgMpChart.getBoundingClientRect();
+      const mouseX = e.clientX - rect.left;
+      if (mouseX < padding.left || mouseX > width - padding.right) {
+        if (this.mpTooltip) this.mpTooltip.classList.add('hidden');
+        return;
+      }
+      const fraction = (mouseX - padding.left) / plotW;
+      const targetIdx = Math.min(timeseries.length - 1, Math.max(0, Math.round(fraction * (timeseries.length - 1))));
+      const pt = timeseries[targetIdx];
+      if (!pt || !this.mpTooltip) return;
+
+      let html = `
+        <div style="font-weight: 700; margin-bottom: 2px;">${(pt.date || '').substring(0, 10)}</div>
+        <div style="display: flex; flex-direction: column; gap: 2px;">
+          <div style="color: #7c3aed; font-weight: 600;">FED Funds : ${pt.fedfunds.toFixed(2)}%</div>
+      `;
+      if (pt.real_rate_10y !== null && pt.real_rate_10y !== undefined) {
+        html += `<div style="color: #06b6d4; font-weight: 600;">Taux Réel 10Y : ${(pt.real_rate_10y >= 0 ? '+' : '') + pt.real_rate_10y.toFixed(2)}%</div>`;
+      }
+      if (pt.dgs10 !== null && pt.dgs10 !== undefined) {
+        html += `<div style="color: #f59e0b; font-weight: 500; font-size: 11px;">Taux Nominal 10Y : ${pt.dgs10.toFixed(2)}%</div>`;
+      }
+      html += `</div>`;
+
+      this.mpTooltip.innerHTML = html;
+      this.mpTooltip.style.left = `${mouseX + 15}px`;
+      this.mpTooltip.style.top = `${e.clientY - rect.top - 10}px`;
+      this.mpTooltip.classList.remove('hidden');
+    };
+
+    this.svgMpChart.onmouseleave = () => {
+      if (this.mpTooltip) this.mpTooltip.classList.add('hidden');
     };
   }
 
