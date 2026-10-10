@@ -3819,11 +3819,11 @@ class PortfolioStudioApp {
   }
 
   getFgRatingMeta(score) {
-    if (score < 25) return { label: 'Peur Extrême', color: '#ef4444' };
-    if (score < 45) return { label: 'Peur', color: '#f97316' };
-    if (score <= 55) return { label: 'Neutre', color: '#eab308' };
-    if (score <= 75) return { label: 'Avidité', color: '#84cc16' };
-    return { label: 'Avidité Extrême', color: '#10b981' };
+    if (score < 25) return { label: 'Extreme Fear', color: '#ef4444' };
+    if (score < 45) return { label: 'Fear', color: '#f97316' };
+    if (score <= 55) return { label: 'Neutral', color: '#eab308' };
+    if (score <= 75) return { label: 'Greed', color: '#84cc16' };
+    return { label: 'Extreme Greed', color: '#10b981' };
   }
 
   renderFearAndGreed(data) {

@@ -2619,19 +2619,19 @@ def get_fear_and_greed_service(
         ]
 
     if raw_score <= 25:
-        lbl = "Extrême Peur"
+        lbl = "Extreme Fear"
         col = "#EF4444"
     elif raw_score <= 45:
-        lbl = "Peur"
+        lbl = "Fear"
         col = "#F97316"
     elif raw_score <= 55:
-        lbl = "Neutre"
+        lbl = "Neutral"
         col = "#EAB308"
     elif raw_score <= 75:
-        lbl = "Avidité"
+        lbl = "Greed"
         col = "#84CC16"
     else:
-        lbl = "Extrême Avidité"
+        lbl = "Extreme Greed"
         col = "#10B981"
 
     return FearAndGreedResponse(
