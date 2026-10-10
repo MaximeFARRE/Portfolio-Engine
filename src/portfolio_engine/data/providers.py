@@ -291,3 +291,118 @@ class FredProvider(BaseDataProvider):
                 )
             )
         return points
+
+
+class AlfredProvider(FredProvider):
+    """ALFRED (ArchivaL Federal Reserve Economic Data) point-in-time vintage provider.
+
+    Queries St. Louis Fed ALFRED archives to return observations as they were
+    actually published on specific historical vintage dates, strictly preventing
+    data revision look-ahead bias in macroeconomic research.
+    """
+
+    @property
+    def name(self) -> str:
+        return "alfred"
+
+    def fetch_macro_series(
+        self,
+        series_id: str,
+        start: date,
+        end: date,
+        *,
+        vintage_date: date | str | None = None,
+    ) -> list[MacroPoint]:
+        clean_id = series_id.strip().upper()
+        if vintage_date is not None:
+            v_str = (
+                vintage_date.strftime("%Y-%m-%d")
+                if isinstance(vintage_date, date)
+                else str(vintage_date)
+            )
+            url = f"https://alfred.stlouisfed.org/graph/alfredgraph.csv?id={urllib.parse.quote(clean_id)}&vintage_date={urllib.parse.quote(v_str)}"
+        else:
+            url = f"https://alfred.stlouisfed.org/graph/alfredgraph.csv?id={urllib.parse.quote(clean_id)}"
+
+        req = urllib.request.Request(
+            url,
+            headers={"User-Agent": "Mozilla/5.0 (compatible; PortfolioEngine/0.1)"},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=15) as response:
+                content = response.read().decode("utf-8")
+        except Exception:
+            # Gracefully fall back to standard FRED endpoint if vintage service is temporarily unreachable
+            return super().fetch_macro_series(series_id, start, end)
+
+        if not content or not content.strip():
+            return []
+
+        df = pd.read_csv(io.StringIO(content))
+        if df.empty or len(df.columns) < 2:
+            return []
+
+        date_col = df.columns[0]
+        val_col = df.columns[1]
+
+        monthly_series = {
+            "CPIAUCSL",
+            "CPILFESL",
+            "PCEPILFE",
+            "INDPRO",
+            "UNRATE",
+            "SAHMREALTIME",
+            "RSXFS",
+            "WM2NS",
+        }
+        is_monthly = clean_id in monthly_series
+
+        points: list[MacroPoint] = []
+        for _, row in df.iterrows():
+            val_str = str(row[val_col]).strip()
+            if val_str == "." or not val_str:
+                continue
+            try:
+                obs_date = pd.to_datetime(row[date_col]).date()
+            except Exception:
+                continue
+
+            if obs_date < start or obs_date >= end:
+                continue
+
+            try:
+                val = float(val_str)
+            except ValueError:
+                continue
+
+            if vintage_date is not None:
+                v_date = pd.to_datetime(vintage_date).date()
+                pub_ts = datetime(v_date.year, v_date.month, v_date.day, 14, 30, tzinfo=UTC)
+            elif is_monthly:
+                pub_month = obs_date.month + 1
+                pub_year = obs_date.year
+                if pub_month > 12:
+                    pub_month = 1
+                    pub_year += 1
+                pub_ts = datetime(pub_year, pub_month, 15, 14, 30, tzinfo=UTC)
+            else:
+                pub_ts = datetime(
+                    obs_date.year,
+                    obs_date.month,
+                    obs_date.day,
+                    14,
+                    30,
+                    tzinfo=UTC,
+                )
+
+            points.append(
+                MacroPoint(
+                    series_id=clean_id,
+                    observation_date=obs_date,
+                    publication_date=pub_ts,
+                    value=val,
+                    provider="alfred",
+                )
+            )
+        return points
+

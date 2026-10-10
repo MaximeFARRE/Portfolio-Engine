@@ -5,6 +5,7 @@ from portfolio_engine.data.loaders import (
     load_yahoo_close,
 )
 from portfolio_engine.data.providers import (
+    AlfredProvider,
     BaseDataProvider,
     FredProvider,
     StooqProvider,
@@ -27,6 +28,7 @@ from portfolio_engine.data.types import (
 )
 
 __all__ = [
+    "AlfredProvider",
     "AssetClass",
     "BaseDataProvider",
     "CorporateAction",
