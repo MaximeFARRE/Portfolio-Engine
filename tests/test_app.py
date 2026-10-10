@@ -564,6 +564,35 @@ def test_macro_regimes_endpoint() -> None:
     assert "VIXCLS" in sids
 
 
+def test_vix_history_endpoint() -> None:
+    client = TestClient(app)
+    response = client.get("/api/vix-history?period=1Y")
+    assert response.status_code == 200
+    data = response.json()
+    assert "period" in data
+    assert data["period"] == "1Y"
+    assert "current_value" in data
+    assert "regime_label" in data
+    assert "timeseries" in data
+    assert len(data["timeseries"]) > 0
+
+
+def test_fear_and_greed_endpoint() -> None:
+    client = TestClient(app)
+    response = client.get("/api/fear-and-greed?period=1M")
+    assert response.status_code == 200
+    data = response.json()
+    assert "current_score" in data
+    assert 0 <= data["current_score"] <= 100
+    assert "current_rating" in data
+    assert "avg_7d" in data
+    assert "avg_30d" in data
+    assert "history" in data
+    assert len(data["history"]) > 0
+    assert "components" in data
+    assert len(data["components"]) > 0
+
+
 def test_research_tournament_api_lifecycle(
     mock_aligned_prices: pd.DataFrame,
 ) -> None:

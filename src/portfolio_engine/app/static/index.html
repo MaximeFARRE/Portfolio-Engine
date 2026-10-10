@@ -1336,6 +1336,191 @@
             </div>
           </div>
 
+          <!-- ============================================================ -->
+          <!-- SENTIMENT & VOLATILITÉ : FEAR & GREED (CNN) & COURBE VIX    -->
+          <!-- ============================================================ -->
+          <div class="macro-sentiment-row" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); gap: 16px; margin-bottom: 20px;">
+
+            <!-- Fear & Greed Card -->
+            <div class="split-card fg-container-card" id="card-fear-and-greed">
+              <div class="card-header" style="flex-wrap: wrap; gap: 10px;">
+                <div class="header-left">
+                  <div style="display: flex; align-items: center; gap: 8px;">
+                    <div class="fg-pulse-dot" id="fg-pulse-dot"></div>
+                    <h3 style="margin: 0; font-size: 15px;">Sentiment de Marché — Fear & Greed Index (CNN)</h3>
+                  </div>
+                  <span class="card-hint">Baromètre composite d'appétit pour le risque basé sur les 7 piliers de marché CNN</span>
+                </div>
+                <div class="chart-period-tabs" id="fg-period-tabs" style="display: flex; gap: 4px;">
+                  <button type="button" class="tab-btn" data-period="1M">1M</button>
+                  <button type="button" class="tab-btn" data-period="3M">3M</button>
+                  <button type="button" class="tab-btn" data-period="6M">6M</button>
+                  <button type="button" class="tab-btn active" data-period="1Y">1Y</button>
+                  <button type="button" class="tab-btn" data-period="3Y">3Y</button>
+                  <button type="button" class="tab-btn" data-period="5Y">5Y</button>
+                </div>
+              </div>
+
+              <div style="padding: 16px 20px; display: flex; flex-direction: column; gap: 16px;">
+                <!-- 3 Top KPI Cards: Current, Past 7d avg, Past 30d avg -->
+                <div class="fg-kpi-cards-grid" style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px;">
+                  <!-- Card 1: Fear & Greed Actuel -->
+                  <div class="fg-mini-card" id="fg-card-current">
+                    <div class="fg-mini-header">
+                      <span class="fg-mini-label">Actuel</span>
+                      <span class="badge" id="fg-badge-current" style="font-size: 10.5px; padding: 2px 7px;">--</span>
+                    </div>
+                    <div class="fg-score-display">
+                      <span class="fg-score-number" id="fg-val-current">--</span>
+                      <span class="fg-score-max">/100</span>
+                    </div>
+                    <div class="fg-mini-sub" id="fg-sub-current">Clôture veille : <strong id="fg-val-prev-close">--</strong></div>
+                  </div>
+
+                  <!-- Card 2: Moyenne Semaine Dernière (7 jours) -->
+                  <div class="fg-mini-card" id="fg-card-7d">
+                    <div class="fg-mini-header">
+                      <span class="fg-mini-label">Moy. 7 Jours (Semaine)</span>
+                      <span class="badge" id="fg-badge-7d" style="font-size: 10.5px; padding: 2px 7px;">--</span>
+                    </div>
+                    <div class="fg-score-display">
+                      <span class="fg-score-number" id="fg-val-7d">--</span>
+                      <span class="fg-score-max">/100</span>
+                    </div>
+                    <div class="fg-mini-sub" id="fg-sub-7d">Écart vs actuel : <strong id="fg-diff-7d">--</strong></div>
+                  </div>
+
+                  <!-- Card 3: Moyenne 30 Derniers Jours -->
+                  <div class="fg-mini-card" id="fg-card-30d">
+                    <div class="fg-mini-header">
+                      <span class="fg-mini-label">Moy. 30 Jours (Mois)</span>
+                      <span class="badge" id="fg-badge-30d" style="font-size: 10.5px; padding: 2px 7px;">--</span>
+                    </div>
+                    <div class="fg-score-display">
+                      <span class="fg-score-number" id="fg-val-30d">--</span>
+                      <span class="fg-score-max">/100</span>
+                    </div>
+                    <div class="fg-mini-sub" id="fg-sub-30d">Écart vs actuel : <strong id="fg-diff-30d">--</strong></div>
+                  </div>
+                </div>
+
+                <!-- Fear & Greed Visual Gauge & Zones -->
+                <div class="fg-zones-bar">
+                  <div class="fg-zone-segment seg-extreme-fear" title="0 - 25 : Peur Extrême"><span>Peur Extrême</span></div>
+                  <div class="fg-zone-segment seg-fear" title="25 - 45 : Peur"><span>Peur</span></div>
+                  <div class="fg-zone-segment seg-neutral" title="45 - 55 : Neutre"><span>Neutre</span></div>
+                  <div class="fg-zone-segment seg-greed" title="55 - 75 : Avidité"><span>Avidité</span></div>
+                  <div class="fg-zone-segment seg-extreme-greed" title="75 - 100 : Avidité Extrême"><span>Avidité Extrême</span></div>
+                  <div class="fg-cursor-needle" id="fg-cursor-needle" style="left: 50%;"></div>
+                </div>
+
+                <!-- Historical Evolution Chart -->
+                <div style="position: relative;">
+                  <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                    <span style="font-size: 12px; font-weight: 600; color: var(--text-secondary);">Évolution Historique de l'Indice CNN</span>
+                    <span id="fg-chart-obs-count" style="font-size: 11px; color: var(--text-muted);">-- observations</span>
+                  </div>
+                  <div class="chart-wrapper" style="height: 180px; position: relative;">
+                    <svg id="svg-fg-chart" class="main-svg-chart" viewBox="0 0 700 180" preserveAspectRatio="none" style="height: 180px;"></svg>
+                    <div id="fg-tooltip" class="chart-tooltip hidden"></div>
+                  </div>
+                </div>
+
+                <!-- 7 CNN Components Accordion / List -->
+                <div class="fg-components-container">
+                  <div style="font-size: 12px; font-weight: 600; color: var(--text-secondary); margin-bottom: 8px; display: flex; justify-content: space-between;">
+                    <span>Décomposition des 7 Piliers Fondamentaux (CNN)</span>
+                    <span style="font-size: 11px; color: var(--text-muted);">Composants 0 - 100</span>
+                  </div>
+                  <div class="fg-components-list" id="fg-components-list" style="display: flex; flex-direction: column; gap: 8px;">
+                    <!-- Dynamically populated -->
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- VIX Interactive Curve Card -->
+            <div class="split-card vix-container-card" id="card-vix-history">
+              <div class="card-header" style="flex-wrap: wrap; gap: 10px;">
+                <div class="header-left">
+                  <div style="display: flex; align-items: center; gap: 8px;">
+                    <div class="vix-pulse-dot" id="vix-pulse-dot"></div>
+                    <h3 style="margin: 0; font-size: 15px;">Volatilité CBOE — Courbe Historique du VIX</h3>
+                  </div>
+                  <span class="card-hint">Volatilité implicite à 30 jours des options S&P 500 (CBOE Volatility Index)</span>
+                </div>
+                <div class="chart-period-tabs" id="vix-period-tabs" style="display: flex; gap: 4px;">
+                  <button type="button" class="tab-btn" data-period="1M">1M</button>
+                  <button type="button" class="tab-btn" data-period="6M">6M</button>
+                  <button type="button" class="tab-btn active" data-period="1Y">1Y</button>
+                  <button type="button" class="tab-btn" data-period="3Y">3Y</button>
+                  <button type="button" class="tab-btn" data-period="5Y">5Y</button>
+                  <button type="button" class="tab-btn" data-period="10Y">10Y</button>
+                  <button type="button" class="tab-btn" data-period="MAX">MAX</button>
+                </div>
+              </div>
+
+              <div style="padding: 16px 20px; display: flex; flex-direction: column; gap: 16px;">
+                <!-- Key VIX Metrics Row -->
+                <div class="vix-metrics-grid" style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px;">
+                  <div class="vix-stat-box">
+                    <span class="vix-stat-label">VIX Actuel</span>
+                    <div style="display: flex; align-items: baseline; gap: 4px;">
+                      <strong class="vix-stat-value" id="vix-current-val">--</strong>
+                      <span style="font-size: 11px; color: var(--text-muted);">pts</span>
+                    </div>
+                    <span class="badge" id="vix-regime-badge" style="font-size: 10.5px; margin-top: 4px;">--</span>
+                  </div>
+
+                  <div class="vix-stat-box">
+                    <span class="vix-stat-label">Moyenne Période</span>
+                    <div style="display: flex; align-items: baseline; gap: 4px;">
+                      <strong class="vix-stat-value" id="vix-period-avg">--</strong>
+                      <span style="font-size: 11px; color: var(--text-muted);">pts</span>
+                    </div>
+                    <span style="font-size: 11px; color: var(--text-muted); margin-top: 4px;">Niveau moyen</span>
+                  </div>
+
+                  <div class="vix-stat-box">
+                    <span class="vix-stat-label">Min / Max Période</span>
+                    <div style="display: flex; align-items: baseline; gap: 4px;">
+                      <strong class="vix-stat-value" id="vix-period-range" style="font-size: 14px;">-- / --</strong>
+                    </div>
+                    <span style="font-size: 11px; color: var(--text-muted); margin-top: 4px;">Fourchette observée</span>
+                  </div>
+
+                  <div class="vix-stat-box">
+                    <span class="vix-stat-label">Var. 1M / 1Y</span>
+                    <div style="display: flex; align-items: baseline; gap: 6px;">
+                      <span id="vix-chg-1m" style="font-size: 12px; font-weight: 600;">--</span>
+                      <span style="font-size: 11px; color: var(--text-muted);">/</span>
+                      <span id="vix-chg-1y" style="font-size: 12px; font-weight: 600;">--</span>
+                    </div>
+                    <span style="font-size: 11px; color: var(--text-muted); margin-top: 4px;">Dynamique récente</span>
+                  </div>
+                </div>
+
+                <!-- Volatility Regimes Zones Guide -->
+                <div class="vix-regime-guide" style="display: flex; gap: 8px; font-size: 11px; padding: 6px 10px; background: var(--bg-elevated); border-radius: var(--radius-sm); border: 1px solid var(--border-subtle); flex-wrap: wrap;">
+                  <span style="font-weight: 600; color: var(--text-secondary);">Zones de Régime :</span>
+                  <span style="color: #10b981;">● Calme (&lt; 15)</span>
+                  <span style="color: #0ea5e9;">● Tempéré (15-20)</span>
+                  <span style="color: #f59e0b;">● Tendu (20-30)</span>
+                  <span style="color: #ef4444;">● Panique (&gt; 30)</span>
+                </div>
+
+                <!-- VIX SVG Chart -->
+                <div style="position: relative;">
+                  <div class="chart-wrapper" style="height: 280px; position: relative;">
+                    <svg id="svg-vix-chart" class="main-svg-chart" viewBox="0 0 700 280" preserveAspectRatio="none" style="height: 280px;"></svg>
+                    <div id="vix-tooltip" class="chart-tooltip hidden"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+          </div>
+
           <!-- Ray Dalio 4-Quadrant Regime Matrix -->
           <div class="split-card">
             <div class="card-header">

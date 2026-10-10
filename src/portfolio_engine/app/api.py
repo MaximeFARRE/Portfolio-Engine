@@ -20,6 +20,7 @@ from portfolio_engine.app.schemas import (
     BacktestRequest,
     BacktestResponse,
     DeleteHubAssetResponse,
+    FearAndGreedResponse,
     HubAssetItem,
     MacroRegimeAnalysis,
     McpInvokeRequest,
@@ -37,6 +38,7 @@ from portfolio_engine.app.schemas import (
     TournamentResponse,
     ValidationSimulationRequest,
     ValidationSimulationResponse,
+    VixHistoryResponse,
 )
 from portfolio_engine.app.services import (
     ASSET_DATABASE,
@@ -49,6 +51,8 @@ from portfolio_engine.app.services import (
     delete_hub_asset_service,
     generate_app_tearsheet,
     get_experiment_service,
+    get_fear_and_greed_service,
+    get_vix_history_service,
     list_experiments_service,
     list_hub_assets_service,
     lookup_hub_asset_service,
@@ -110,6 +114,24 @@ def api_refresh_macro_regimes(start_year: int = 1960) -> dict[str, Any]:
         from portfolio_engine.app.services import refresh_macro_history_service
 
         return refresh_macro_history_service(start_year=start_year)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/vix-history", response_model=VixHistoryResponse)
+def api_vix_history(period: str = "1Y") -> VixHistoryResponse:
+    """Retrieve historical VIX daily curve and volatility regime statistics for a given period."""
+    try:
+        return get_vix_history_service(period=period)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/fear-and-greed", response_model=FearAndGreedResponse)
+def api_fear_and_greed(period: str = "1Y") -> FearAndGreedResponse:
+    """Retrieve authentic CNN Fear and Greed index, historical evolution and sub-components."""
+    try:
+        return get_fear_and_greed_service(period=period)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

@@ -928,3 +928,63 @@ class AssetComparisonResponse(BaseModel):
     assets: list[AssetComparisonItem]
     timeseries: list[AssetComparisonTimeseriesPoint]
     correlation_matrix: AssetComparisonCorrelationMatrix
+
+
+class VixTimeseriesPoint(BaseModel):
+    """Daily VIX observation point."""
+
+    date: str
+    value: float
+
+
+class VixHistoryResponse(BaseModel):
+    """Historical VIX time series and volatility regime metrics."""
+
+    current_value: float
+    current_date: str
+    period: str
+    period_avg: float
+    period_min: float
+    period_max: float
+    change_1m: float | None = None
+    change_1y: float | None = None
+    regime_label: str
+    regime_color: str
+    observations_count: int
+    timeseries: list[VixTimeseriesPoint]
+
+
+class FearAndGreedHistoricalPoint(BaseModel):
+    """Historical Fear & Greed index point."""
+
+    date: str
+    score: float
+    rating: str
+
+
+class FearAndGreedComponent(BaseModel):
+    """Individual pillar component of the Fear & Greed index."""
+
+    name: str
+    score: float
+    rating: str
+    description: str
+
+
+class FearAndGreedResponse(BaseModel):
+    """CNN-style Fear & Greed Index with multi-horizon averages and historical evolution."""
+
+    current_score: float
+    current_rating: str
+    current_rating_label: str
+    rating_color: str
+    previous_close: float
+    avg_7d: float
+    avg_30d: float
+    previous_1_year: float | None = None
+    updated_at: str
+    period: str
+    observations_count: int
+    components: list[FearAndGreedComponent] = Field(default_factory=list)
+    history: list[FearAndGreedHistoricalPoint] = Field(default_factory=list)
+

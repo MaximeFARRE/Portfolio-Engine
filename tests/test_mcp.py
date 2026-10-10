@@ -277,7 +277,27 @@ async def test_mcp_macro_tools(mem_store: DataStore) -> None:
     assert isinstance(res_err, CallToolResult)
     assert res_err.structured_content["status"] == "error"
 
-    # 4. Test refresh_macro_historical_data permission check (READ role -> error)
+    # 4. Test get_vix_history
+    res_vix = await server.call_tool("get_vix_history", {"period": "1Y"})
+    assert isinstance(res_vix, CallToolResult)
+    assert not res_vix.is_error
+    vix_data = res_vix.structured_content
+    assert "current_value" in vix_data
+    assert "regime_label" in vix_data
+    assert "timeseries" in vix_data
+
+    # 5. Test get_fear_and_greed_index
+    res_fg = await server.call_tool("get_fear_and_greed_index", {"period": "1Y"})
+    assert isinstance(res_fg, CallToolResult)
+    assert not res_fg.is_error
+    fg_data = res_fg.structured_content
+    assert "current_score" in fg_data
+    assert "current_rating" in fg_data
+    assert "avg_7d" in fg_data
+    assert "avg_30d" in fg_data
+    assert "history" in fg_data
+
+    # 6. Test refresh_macro_historical_data permission check (READ role -> error)
     res_perm_err = await server.call_tool(
         "refresh_macro_historical_data", {"start_year": 1960}
     )

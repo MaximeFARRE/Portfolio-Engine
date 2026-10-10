@@ -331,6 +331,14 @@ class PortfolioStudioApp {
     };
     this.macroData = null;
     this.activeMacroFamily = 'ALL';
+    this.fgCurrentPeriod = '1Y';
+    this.vixCurrentPeriod = '1Y';
+    this.fgData = null;
+    this.vixData = null;
+    this.svgFgChart = document.getElementById('svg-fg-chart');
+    this.fgTooltip = document.getElementById('fg-tooltip');
+    this.svgVixChart = document.getElementById('svg-vix-chart');
+    this.vixTooltip = document.getElementById('vix-tooltip');
 
     // Research Studio Elements
     this.btnRunTournament = document.getElementById('btn-run-tournament');
@@ -833,6 +841,8 @@ class PortfolioStudioApp {
 
         if (view === 'macro') {
           this.fetchMacroRegimes();
+          this.fetchFearAndGreed(this.fgCurrentPeriod || '1Y');
+          this.fetchVixHistory(this.vixCurrentPeriod || '1Y');
         } else if (view === 'research') {
           this.loadExperimentsList();
         } else if (view === 'assets') {
@@ -845,6 +855,34 @@ class PortfolioStudioApp {
     if (btnRefreshMacro) {
       btnRefreshMacro.addEventListener('click', () => {
         this.refreshMacroDeepHistory();
+      });
+    }
+
+    // Fear & Greed Period Tabs
+    const fgTabs = document.getElementById('fg-period-tabs');
+    if (fgTabs) {
+      fgTabs.querySelectorAll('.tab-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          fgTabs.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          const p = btn.getAttribute('data-period');
+          this.fgCurrentPeriod = p;
+          this.fetchFearAndGreed(p);
+        });
+      });
+    }
+
+    // VIX Period Tabs
+    const vixTabs = document.getElementById('vix-period-tabs');
+    if (vixTabs) {
+      vixTabs.querySelectorAll('.tab-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          vixTabs.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          const p = btn.getAttribute('data-period');
+          this.vixCurrentPeriod = p;
+          this.fetchVixHistory(p);
+        });
       });
     }
 
@@ -3724,6 +3762,473 @@ class PortfolioStudioApp {
     };
 
     this.svgMacroChart.onmouseleave = () => this.macroTooltip.classList.add('hidden');
+  }
+
+  // ==========================================================================
+  // FEAR & GREED (CNN) & VIX INTERACTIVE METHODS
+  // ==========================================================================
+
+  async fetchFearAndGreed(period = '1Y') {
+    try {
+      const res = await fetch(`/api/fear-and-greed?period=${encodeURIComponent(period)}`);
+      if (!res.ok) throw new Error('Échec du chargement du Fear & Greed');
+      const data = await res.json();
+      this.fgData = data;
+      this.renderFearAndGreed(data);
+    } catch (err) {
+      console.error('Error fetching Fear and Greed:', err);
+    }
+  }
+
+  getFgRatingMeta(score) {
+    if (score < 25) return { label: 'Peur Extrême', color: '#ef4444' };
+    if (score < 45) return { label: 'Peur', color: '#f97316' };
+    if (score <= 55) return { label: 'Neutre', color: '#eab308' };
+    if (score <= 75) return { label: 'Avidité', color: '#84cc16' };
+    return { label: 'Avidité Extrême', color: '#10b981' };
+  }
+
+  renderFearAndGreed(data) {
+    if (!data) return;
+
+    // 1. Current Score & Rating
+    const valCurrent = document.getElementById('fg-val-current');
+    const badgeCurrent = document.getElementById('fg-badge-current');
+    const prevCloseEl = document.getElementById('fg-val-prev-close');
+    const needleEl = document.getElementById('fg-cursor-needle');
+
+    if (valCurrent) valCurrent.textContent = Math.round(data.current_score);
+    if (badgeCurrent) {
+      badgeCurrent.textContent = data.current_rating_label;
+      badgeCurrent.style.background = `${data.rating_color}22`;
+      badgeCurrent.style.color = data.rating_color;
+      badgeCurrent.style.border = `1px solid ${data.rating_color}66`;
+    }
+    if (prevCloseEl) {
+      prevCloseEl.textContent = data.previous_close !== null ? `${Math.round(data.previous_close)}/100` : '--';
+    }
+
+    // Needle position
+    if (needleEl) {
+      const clamped = Math.max(2, Math.min(98, data.current_score));
+      needleEl.style.left = `${clamped}%`;
+    }
+
+    // 2. 7-Day Average
+    const val7d = document.getElementById('fg-val-7d');
+    const badge7d = document.getElementById('fg-badge-7d');
+    const diff7d = document.getElementById('fg-diff-7d');
+    if (val7d) val7d.textContent = Math.round(data.avg_7d);
+    if (badge7d) {
+      const rating7d = this.getFgRatingMeta(data.avg_7d);
+      badge7d.textContent = rating7d.label;
+      badge7d.style.background = `${rating7d.color}22`;
+      badge7d.style.color = rating7d.color;
+      badge7d.style.border = `1px solid ${rating7d.color}66`;
+    }
+    if (diff7d) {
+      const delta7 = data.current_score - data.avg_7d;
+      const sign = delta7 >= 0 ? '+' : '';
+      diff7d.textContent = `${sign}${delta7.toFixed(1)} pts`;
+      diff7d.style.color = delta7 >= 0 ? '#10b981' : '#ef4444';
+    }
+
+    // 3. 30-Day Average
+    const val30d = document.getElementById('fg-val-30d');
+    const badge30d = document.getElementById('fg-badge-30d');
+    const diff30d = document.getElementById('fg-diff-30d');
+    if (val30d) val30d.textContent = Math.round(data.avg_30d);
+    if (badge30d) {
+      const rating30d = this.getFgRatingMeta(data.avg_30d);
+      badge30d.textContent = rating30d.label;
+      badge30d.style.background = `${rating30d.color}22`;
+      badge30d.style.color = rating30d.color;
+      badge30d.style.border = `1px solid ${rating30d.color}66`;
+    }
+    if (diff30d) {
+      const delta30 = data.current_score - data.avg_30d;
+      const sign = delta30 >= 0 ? '+' : '';
+      diff30d.textContent = `${sign}${delta30.toFixed(1)} pts`;
+      diff30d.style.color = delta30 >= 0 ? '#10b981' : '#ef4444';
+    }
+
+    // 4. Observations count
+    const obsCountEl = document.getElementById('fg-chart-obs-count');
+    if (obsCountEl) {
+      obsCountEl.textContent = `${data.observations_count || (data.history ? data.history.length : 0)} observations`;
+    }
+
+    // 5. Render Historical SVG Chart
+    this.renderFgSvgChart(data.history || []);
+
+    // 6. Render 7 Components
+    const compContainer = document.getElementById('fg-components-list');
+    if (compContainer && data.components && data.components.length > 0) {
+      compContainer.innerHTML = data.components
+        .map((comp) => {
+          const meta = this.getFgRatingMeta(comp.score);
+          return `
+            <div class="fg-component-row">
+              <div class="fg-comp-info">
+                <div class="fg-comp-name">
+                  <span>${comp.name}</span>
+                  <span style="font-family: var(--font-mono); font-weight: 700; color: ${meta.color};">${Math.round(comp.score)} <span style="font-size: 10px; color: var(--text-muted); font-weight: 400;">/100</span></span>
+                </div>
+                <div class="fg-comp-desc">${comp.description}</div>
+                <div class="fg-comp-bar-wrapper">
+                  <div class="fg-comp-bar-fill" style="width: ${Math.max(3, Math.min(100, comp.score))}%; background: ${meta.color};"></div>
+                </div>
+              </div>
+              <span class="badge" style="font-size: 10px; padding: 2px 8px; background: ${meta.color}22; color: ${meta.color}; border: 1px solid ${meta.color}55; white-space: nowrap;">
+                ${meta.label}
+              </span>
+            </div>
+          `;
+        })
+        .join('');
+    }
+  }
+
+  renderFgSvgChart(history) {
+    if (!this.svgFgChart) return;
+    this.svgFgChart.innerHTML = '';
+    if (!history || history.length < 2) {
+      this.svgFgChart.innerHTML = '<text x="350" y="90" fill="#64748B" font-size="12" text-anchor="middle">Historique insuffisant</text>';
+      return;
+    }
+
+    const width = 700;
+    const height = 180;
+    const padding = { top: 15, right: 35, bottom: 25, left: 35 };
+    const plotW = width - padding.left - padding.right;
+    const plotH = height - padding.top - padding.bottom;
+
+    const getY = (val) => padding.top + (1 - Math.max(0, Math.min(100, val)) / 100) * plotH;
+    const getX = (idx) => padding.left + (idx / (history.length - 1)) * plotW;
+
+    // Draw 5 background zone bands
+    const zones = [
+      { y1: 100, y2: 75, fill: 'rgba(16, 185, 129, 0.08)' },
+      { y1: 75, y2: 55, fill: 'rgba(132, 204, 22, 0.06)' },
+      { y1: 55, y2: 45, fill: 'rgba(234, 179, 8, 0.05)' },
+      { y1: 45, y2: 25, fill: 'rgba(249, 115, 22, 0.06)' },
+      { y1: 25, y2: 0, fill: 'rgba(239, 68, 68, 0.08)' },
+    ];
+
+    zones.forEach((z) => {
+      const topY = getY(z.y1);
+      const botY = getY(z.y2);
+      const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      rect.setAttribute('x', padding.left.toString());
+      rect.setAttribute('y', topY.toString());
+      rect.setAttribute('width', plotW.toString());
+      rect.setAttribute('height', (botY - topY).toString());
+      rect.setAttribute('fill', z.fill);
+      this.svgFgChart.appendChild(rect);
+    });
+
+    // Horizontal threshold lines (25, 45, 55, 75)
+    [25, 45, 55, 75].forEach((level) => {
+      const y = getY(level);
+      const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+      line.setAttribute('x1', padding.left.toString());
+      line.setAttribute('y1', y.toString());
+      line.setAttribute('x2', (width - padding.right).toString());
+      line.setAttribute('y2', y.toString());
+      line.setAttribute('stroke', '#334155');
+      line.setAttribute('stroke-dasharray', '3,3');
+      line.setAttribute('stroke-width', '1');
+      line.setAttribute('opacity', '0.6');
+      this.svgFgChart.appendChild(line);
+
+      const label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      label.setAttribute('x', (width - padding.right + 4).toString());
+      label.setAttribute('y', (y + 3.5).toString());
+      label.setAttribute('fill', '#64748B');
+      label.setAttribute('font-size', '9.5');
+      label.setAttribute('font-family', 'monospace');
+      label.textContent = level.toString();
+      this.svgFgChart.appendChild(label);
+    });
+
+    // Chart defs (Gradient fill)
+    const defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
+    defs.innerHTML = `
+      <linearGradient id="fgAreaGrad" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.3"/>
+        <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.0"/>
+      </linearGradient>
+    `;
+    this.svgFgChart.appendChild(defs);
+
+    // Plot Points & Area
+    const pts = history.map((h, i) => ({ x: getX(i), y: getY(h.score) }));
+    const areaPoints = `${pts.map((p) => `${p.x},${p.y}`).join(' ')} ${pts[pts.length - 1].x},${padding.top + plotH} ${pts[0].x},${padding.top + plotH}`;
+    const areaPoly = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
+    areaPoly.setAttribute('points', areaPoints);
+    areaPoly.setAttribute('fill', 'url(#fgAreaGrad)');
+    this.svgFgChart.appendChild(areaPoly);
+
+    const polyline = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+    polyline.setAttribute('points', pts.map((p) => `${p.x},${p.y}`).join(' '));
+    polyline.setAttribute('fill', 'none');
+    polyline.setAttribute('stroke', '#38bdf8');
+    polyline.setAttribute('stroke-width', '2');
+    polyline.setAttribute('stroke-linecap', 'round');
+    polyline.setAttribute('stroke-linejoin', 'round');
+    this.svgFgChart.appendChild(polyline);
+
+    // X-Axis dates (first, middle, last)
+    const dateIndices = [0, Math.floor(history.length / 2), history.length - 1];
+    dateIndices.forEach((idx, i) => {
+      const h = history[idx];
+      const txt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      txt.setAttribute('x', getX(idx).toString());
+      txt.setAttribute('y', (height - 8).toString());
+      txt.setAttribute('fill', '#64748B');
+      txt.setAttribute('font-size', '9.5');
+      txt.setAttribute('text-anchor', i === 0 ? 'start' : (i === 2 ? 'end' : 'middle'));
+      txt.textContent = (h.date || '').substring(0, 10);
+      this.svgFgChart.appendChild(txt);
+    });
+
+    // Tooltip hover tracking
+    this.svgFgChart.onmousemove = (e) => {
+      const rect = this.svgFgChart.getBoundingClientRect();
+      const mouseX = e.clientX - rect.left;
+      if (mouseX < padding.left || mouseX > width - padding.right) {
+        if (this.fgTooltip) this.fgTooltip.classList.add('hidden');
+        return;
+      }
+      const fraction = (mouseX - padding.left) / plotW;
+      const targetIdx = Math.min(history.length - 1, Math.max(0, Math.round(fraction * (history.length - 1))));
+      const pt = history[targetIdx];
+      if (!pt || !this.fgTooltip) return;
+
+      const meta = this.getFgRatingMeta(pt.score);
+      this.fgTooltip.innerHTML = `
+        <div style="font-weight: 700; margin-bottom: 2px;">${(pt.date || '').substring(0, 10)}</div>
+        <div style="display: flex; align-items: center; gap: 6px;">
+          <span>Score : <strong style="color: ${meta.color};">${Math.round(pt.score)}/100</strong></span>
+          <span style="font-size: 10px; padding: 1px 6px; border-radius: 4px; background: ${meta.color}22; color: ${meta.color};">${meta.label}</span>
+        </div>
+      `;
+      this.fgTooltip.style.left = `${mouseX + 15}px`;
+      this.fgTooltip.style.top = `${e.clientY - rect.top - 10}px`;
+      this.fgTooltip.classList.remove('hidden');
+    };
+
+    this.svgFgChart.onmouseleave = () => {
+      if (this.fgTooltip) this.fgTooltip.classList.add('hidden');
+    };
+  }
+
+  async fetchVixHistory(period = '1Y') {
+    try {
+      const res = await fetch(`/api/vix-history?period=${encodeURIComponent(period)}`);
+      if (!res.ok) throw new Error('Échec du chargement du VIX');
+      const data = await res.json();
+      this.vixData = data;
+      this.renderVixHistory(data);
+    } catch (err) {
+      console.error('Error fetching VIX history:', err);
+    }
+  }
+
+  renderVixHistory(data) {
+    if (!data) return;
+
+    // Metrics Row
+    const valEl = document.getElementById('vix-current-val');
+    const badgeEl = document.getElementById('vix-regime-badge');
+    const avgEl = document.getElementById('vix-period-avg');
+    const rangeEl = document.getElementById('vix-period-range');
+    const chg1mEl = document.getElementById('vix-chg-1m');
+    const chg1yEl = document.getElementById('vix-chg-1y');
+
+    if (valEl) valEl.textContent = data.current_value.toFixed(2);
+    if (badgeEl) {
+      badgeEl.textContent = data.regime_label;
+      badgeEl.style.background = `${data.regime_color}22`;
+      badgeEl.style.color = data.regime_color;
+      badgeEl.style.border = `1px solid ${data.regime_color}66`;
+    }
+    if (avgEl) avgEl.textContent = data.period_avg.toFixed(2);
+    if (rangeEl) rangeEl.textContent = `${data.period_min.toFixed(1)} / ${data.period_max.toFixed(1)}`;
+
+    if (chg1mEl) {
+      if (data.change_1m !== null && data.change_1m !== undefined) {
+        const sign = data.change_1m >= 0 ? '+' : '';
+        chg1mEl.textContent = `${sign}${data.change_1m.toFixed(2)} pts (1M)`;
+        chg1mEl.style.color = data.change_1m >= 0 ? '#ef4444' : '#10b981';
+      } else {
+        chg1mEl.textContent = '--';
+      }
+    }
+    if (chg1yEl) {
+      if (data.change_1y !== null && data.change_1y !== undefined) {
+        const sign = data.change_1y >= 0 ? '+' : '';
+        chg1yEl.textContent = `${sign}${data.change_1y.toFixed(2)} pts (1Y)`;
+        chg1yEl.style.color = data.change_1y >= 0 ? '#ef4444' : '#10b981';
+      } else {
+        chg1yEl.textContent = '--';
+      }
+    }
+
+    // Render VIX Chart
+    this.renderVixSvgChart(data.timeseries || []);
+  }
+
+  renderVixSvgChart(timeseries) {
+    if (!this.svgVixChart) return;
+    this.svgVixChart.innerHTML = '';
+    if (!timeseries || timeseries.length < 2) {
+      this.svgVixChart.innerHTML = '<text x="350" y="140" fill="#64748B" font-size="12" text-anchor="middle">Historique insuffisant</text>';
+      return;
+    }
+
+    const width = 700;
+    const height = 280;
+    const padding = { top: 20, right: 40, bottom: 30, left: 40 };
+    const plotW = width - padding.left - padding.right;
+    const plotH = height - padding.top - padding.bottom;
+
+    const values = timeseries.map((t) => t.value);
+    const minVal = Math.min(...values);
+    const maxVal = Math.max(...values);
+    const domainMin = Math.max(0, Math.floor(minVal - 2));
+    const domainMax = Math.max(35, Math.ceil(maxVal + 3));
+
+    const getY = (val) => padding.top + (1 - (val - domainMin) / (domainMax - domainMin)) * plotH;
+    const getX = (idx) => padding.left + (idx / (timeseries.length - 1)) * plotW;
+
+    // Background Volatility Regime Bands
+    const regimeBands = [
+      { min: 30, max: domainMax, fill: 'rgba(239, 68, 68, 0.08)' }, // Crise
+      { min: 20, max: 30, fill: 'rgba(245, 158, 11, 0.06)' },        // Tendu
+      { min: 15, max: 20, fill: 'rgba(14, 165, 233, 0.05)' },        // Tempéré
+      { min: domainMin, max: 15, fill: 'rgba(16, 185, 129, 0.06)' }, // Calme
+    ];
+
+    regimeBands.forEach((b) => {
+      if (domainMax >= b.min && domainMin <= b.max) {
+        const topVal = Math.min(domainMax, b.max);
+        const botVal = Math.max(domainMin, b.min);
+        const topY = getY(topVal);
+        const botY = getY(botVal);
+        const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        rect.setAttribute('x', padding.left.toString());
+        rect.setAttribute('y', topY.toString());
+        rect.setAttribute('width', plotW.toString());
+        rect.setAttribute('height', Math.max(0, botY - topY).toString());
+        rect.setAttribute('fill', b.fill);
+        this.svgVixChart.appendChild(rect);
+      }
+    });
+
+    // Reference lines at 15, 20, 30
+    [15, 20, 30].forEach((level) => {
+      if (level >= domainMin && level <= domainMax) {
+        const y = getY(level);
+        const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+        line.setAttribute('x1', padding.left.toString());
+        line.setAttribute('y1', y.toString());
+        line.setAttribute('x2', (width - padding.right).toString());
+        line.setAttribute('y2', y.toString());
+        line.setAttribute('stroke', '#334155');
+        line.setAttribute('stroke-dasharray', '3,3');
+        line.setAttribute('stroke-width', '1');
+        line.setAttribute('opacity', '0.7');
+        this.svgVixChart.appendChild(line);
+
+        const label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        label.setAttribute('x', (width - padding.right + 4).toString());
+        label.setAttribute('y', (y + 3.5).toString());
+        label.setAttribute('fill', '#64748B');
+        label.setAttribute('font-size', '10');
+        label.setAttribute('font-family', 'monospace');
+        label.textContent = `${level}`;
+        this.svgVixChart.appendChild(label);
+      }
+    });
+
+    // Chart Defs Gradient
+    const defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
+    defs.innerHTML = `
+      <linearGradient id="vixAreaGrad" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#f43f5e" stop-opacity="0.35"/>
+        <stop offset="60%" stop-color="#f59e0b" stop-opacity="0.15"/>
+        <stop offset="100%" stop-color="#0ea5e9" stop-opacity="0.0"/>
+      </linearGradient>
+    `;
+    this.svgVixChart.appendChild(defs);
+
+    // Plot Points & Area
+    const pts = timeseries.map((t, i) => ({ x: getX(i), y: getY(t.value) }));
+    const areaPoints = `${pts.map((p) => `${p.x},${p.y}`).join(' ')} ${pts[pts.length - 1].x},${padding.top + plotH} ${pts[0].x},${padding.top + plotH}`;
+    const areaPoly = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
+    areaPoly.setAttribute('points', areaPoints);
+    areaPoly.setAttribute('fill', 'url(#vixAreaGrad)');
+    this.svgVixChart.appendChild(areaPoly);
+
+    const polyline = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+    polyline.setAttribute('points', pts.map((p) => `${p.x},${p.y}`).join(' '));
+    polyline.setAttribute('fill', 'none');
+    polyline.setAttribute('stroke', '#f43f5e');
+    polyline.setAttribute('stroke-width', '2');
+    polyline.setAttribute('stroke-linecap', 'round');
+    polyline.setAttribute('stroke-linejoin', 'round');
+    this.svgVixChart.appendChild(polyline);
+
+    // X-Axis dates (4 labels)
+    const stepCount = 3;
+    for (let i = 0; i <= stepCount; i++) {
+      const idx = Math.min(timeseries.length - 1, Math.round((i / stepCount) * (timeseries.length - 1)));
+      const t = timeseries[idx];
+      const txt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      txt.setAttribute('x', getX(idx).toString());
+      txt.setAttribute('y', (height - 8).toString());
+      txt.setAttribute('fill', '#64748B');
+      txt.setAttribute('font-size', '10');
+      txt.setAttribute('text-anchor', i === 0 ? 'start' : (i === stepCount ? 'end' : 'middle'));
+      txt.textContent = (t.date || '').substring(0, 10);
+      this.svgVixChart.appendChild(txt);
+    }
+
+    // Tooltip hover
+    this.svgVixChart.onmousemove = (e) => {
+      const rect = this.svgVixChart.getBoundingClientRect();
+      const mouseX = e.clientX - rect.left;
+      if (mouseX < padding.left || mouseX > width - padding.right) {
+        if (this.vixTooltip) this.vixTooltip.classList.add('hidden');
+        return;
+      }
+      const fraction = (mouseX - padding.left) / plotW;
+      const targetIdx = Math.min(timeseries.length - 1, Math.max(0, Math.round(fraction * (timeseries.length - 1))));
+      const pt = timeseries[targetIdx];
+      if (!pt || !this.vixTooltip) return;
+
+      let regLabel = 'Calme (<15)';
+      let regCol = '#10b981';
+      if (pt.value >= 30) { regLabel = 'Crise / Panique (>30)'; regCol = '#ef4444'; }
+      else if (pt.value >= 20) { regLabel = 'Tendu (20-30)'; regCol = '#f59e0b'; }
+      else if (pt.value >= 15) { regLabel = 'Tempéré (15-20)'; regCol = '#0ea5e9'; }
+
+      this.vixTooltip.innerHTML = `
+        <div style="font-weight: 700; margin-bottom: 2px;">${(pt.date || '').substring(0, 10)}</div>
+        <div style="display: flex; align-items: center; gap: 6px;">
+          <span>VIX : <strong style="color: ${regCol};">${pt.value.toFixed(2)} pts</strong></span>
+          <span style="font-size: 10px; padding: 1px 6px; border-radius: 4px; background: ${regCol}22; color: ${regCol};">${regLabel}</span>
+        </div>
+      `;
+      this.vixTooltip.style.left = `${mouseX + 15}px`;
+      this.vixTooltip.style.top = `${e.clientY - rect.top - 10}px`;
+      this.vixTooltip.classList.remove('hidden');
+    };
+
+    this.svgVixChart.onmouseleave = () => {
+      if (this.vixTooltip) this.vixTooltip.classList.add('hidden');
+    };
   }
 
   // ==========================================================================

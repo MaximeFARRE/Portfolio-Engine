@@ -2708,6 +2708,230 @@ summary:focus-visible {
   font-weight: 600;
 }
 
+/* ==========================================================================
+   Macro Sentiment & Volatility: Fear & Greed (CNN) & VIX
+   ========================================================================== */
+.macro-sentiment-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(460px, 1fr));
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.fg-pulse-dot, .vix-pulse-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #10b981;
+  box-shadow: 0 0 8px rgba(16, 185, 129, 0.6);
+  animation: pulse-dot 2s infinite ease-in-out;
+}
+
+@keyframes pulse-dot {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.3); opacity: 0.6; }
+}
+
+.fg-kpi-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+
+.fg-mini-card {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  transition: var(--transition);
+}
+
+.fg-mini-card:hover {
+  border-color: var(--border-light);
+  transform: translateY(-1px);
+}
+
+.fg-mini-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.fg-mini-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.fg-score-display {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+
+.fg-score-number {
+  font-family: var(--font-mono);
+  font-size: 26px;
+  font-weight: 800;
+  line-height: 1.1;
+  color: var(--text-primary);
+}
+
+.fg-score-max {
+  font-size: 12px;
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.fg-mini-sub {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.fg-zones-bar {
+  display: flex;
+  position: relative;
+  height: 22px;
+  border-radius: 9999px;
+  overflow: visible;
+  background: var(--bg-card);
+  padding: 2px;
+  border: 1px solid var(--border-subtle);
+}
+
+.fg-zone-segment {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #ffffff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+  transition: opacity 0.2s;
+}
+
+.fg-zone-segment.seg-extreme-fear {
+  background: linear-gradient(90deg, #dc2626, #ef4444);
+  border-top-left-radius: 9999px;
+  border-bottom-left-radius: 9999px;
+}
+.fg-zone-segment.seg-fear {
+  background: linear-gradient(90deg, #ea580c, #f97316);
+}
+.fg-zone-segment.seg-neutral {
+  background: linear-gradient(90deg, #d97706, #eab308);
+}
+.fg-zone-segment.seg-greed {
+  background: linear-gradient(90deg, #65a30d, #84cc16);
+}
+.fg-zone-segment.seg-extreme-greed {
+  background: linear-gradient(90deg, #16a34a, #10b981);
+  border-top-right-radius: 9999px;
+  border-bottom-right-radius: 9999px;
+}
+
+.fg-cursor-needle {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 4px;
+  background: #ffffff;
+  border: 1px solid #0f172a;
+  border-radius: 2px;
+  box-shadow: 0 0 6px rgba(0, 0, 0, 0.6);
+  transform: translateX(-50%);
+  transition: left 0.5s ease-out;
+  pointer-events: none;
+}
+
+.fg-component-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  font-size: 11.5px;
+}
+
+.fg-comp-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.fg-comp-name {
+  font-weight: 600;
+  color: var(--text-primary);
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 2px;
+}
+
+.fg-comp-desc {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fg-comp-bar-wrapper {
+  width: 110px;
+  height: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 9999px;
+  overflow: hidden;
+  margin-top: 4px;
+}
+
+.fg-comp-bar-fill {
+  height: 100%;
+  border-radius: 9999px;
+  transition: width 0.4s ease;
+}
+
+/* VIX Metrics Box */
+.vix-metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+}
+
+.vix-stat-box {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+}
+
+.vix-stat-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  letter-spacing: 0.04em;
+  margin-bottom: 4px;
+}
+
+.vix-stat-value {
+  font-family: var(--font-mono);
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
 /* Ray Dalio 2x2 Quadrants Matrix */
 .dalio-matrix-container {
   display: flex;
