@@ -1839,6 +1839,48 @@ def create_mcp_server(
             ).to_dict()
 
     @tool()
+    def refresh_macro_historical_data(start_year: int = 1960) -> dict[str, Any]:
+        """Fetch and backfill deep historical Point-in-Time macroeconomic data (up to 50-70 years) from ALFRED into DuckDB.
+
+        Args:
+            start_year: Earliest year to request from ALFRED (default: 1960 for 65+ years).
+        """
+        t0 = time.perf_counter()
+        tool_name = "refresh_macro_historical_data"
+        args = {"start_year": start_year}
+        try:
+            check_permission(McpRole.WRITE, active_role)
+            from portfolio_engine.app.services import refresh_macro_history_service
+
+            res = refresh_macro_history_service(start_year=start_year, data_store=data_store)
+            if audit:
+                audit.record(
+                    tool_name=tool_name,
+                    role=active_role.name,
+                    arguments=args,
+                    status="SUCCESS",
+                    duration_ms=(time.perf_counter() - t0) * 1000.0,
+                )
+            return res
+        except McpError as exc:
+            if audit:
+                audit.record(
+                    tool_name=tool_name,
+                    role=active_role.name,
+                    arguments=args,
+                    status="ERROR",
+                    duration_ms=(time.perf_counter() - t0) * 1000.0,
+                    error_code=exc.code,
+                    error_message=exc.message,
+                )
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(
+                code=McpErrorCode.INTERNAL_ERROR,
+                message=f"Failed to refresh historical macro data: {exc}",
+            ).to_dict()
+
+    @tool()
     def get_macro_series(
         series_ids: list[str],
         start_date: str = "2015-01-01",

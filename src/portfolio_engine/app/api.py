@@ -103,6 +103,17 @@ def api_macro_regimes() -> MacroRegimeAnalysis:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@app.post("/api/macro-regimes/refresh")
+def api_refresh_macro_regimes(start_year: int = 1960) -> dict[str, Any]:
+    """Force backfill and refresh all 18 macro series with maximum historical Point-in-Time depth."""
+    try:
+        from portfolio_engine.app.services import refresh_macro_history_service
+
+        return refresh_macro_history_service(start_year=start_year)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @app.post("/api/optimize", response_model=OptimizationResponse)
 def api_optimize(request: OptimizationRequest) -> OptimizationResponse:
     """Optimize portfolio weights according to chosen mathematical algorithm."""

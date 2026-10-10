@@ -1781,7 +1781,7 @@ def compute_macro_regimes(data_store: Any = None) -> MacroRegimeAnalysis:
     from portfolio_engine.data.store import get_default_datastore
 
     today = date.today()
-    start_dt = date(today.year - 10, 1, 1)
+    start_dt = date(1960, 1, 1)
     store = data_store or get_default_datastore()
 
     series_meta = [
@@ -2249,6 +2249,71 @@ def compute_macro_regimes(data_store: Any = None) -> MacroRegimeAnalysis:
         financial_stress_alert=stress_alert,
         indicators=indicators,
     )
+
+
+def refresh_macro_history_service(
+    start_year: int = 1960, data_store: Any = None
+) -> dict[str, Any]:
+    """Fetch maximum Point-in-Time history from ALFRED and cache into DuckDB."""
+    from portfolio_engine.data.providers import AlfredProvider
+    from portfolio_engine.data.store import get_default_datastore
+
+    store = data_store or get_default_datastore()
+    provider = AlfredProvider()
+    start_date = date(start_year, 1, 1)
+    end_date = date.today()
+
+    series_ids = [
+        "T10Y2Y",
+        "T10Y3M",
+        "DGS10",
+        "DGS2",
+        "DFII10",
+        "FEDFUNDS",
+        "CPIAUCSL",
+        "CPILFESL",
+        "PCEPILFE",
+        "T5YIE",
+        "BAMLH0A0HYM2",
+        "BAMLC0A0CM",
+        "WALCL",
+        "WM2NS",
+        "INDPRO",
+        "UNRATE",
+        "SAHMREALTIME",
+        "VIXCLS",
+    ]
+
+    summary: list[dict[str, Any]] = []
+    total_new_points = 0
+    for sid in series_ids:
+        try:
+            pts = provider.fetch_macro_series(sid, start_date, end_date)
+            if pts:
+                store.insert_macro_series(pts)
+                total_new_points += len(pts)
+                summary.append(
+                    {
+                        "series_id": sid,
+                        "count": len(pts),
+                        "earliest_date": str(pts[0].observation_date),
+                        "latest_date": str(pts[-1].observation_date),
+                        "provider": "alfred",
+                    }
+                )
+            else:
+                summary.append({"series_id": sid, "count": 0, "status": "EMPTY"})
+        except Exception as err:
+            logger.warning("Failed to backfill historical series %s: %s", sid, err)
+            summary.append({"series_id": sid, "error": str(err)})
+
+    return {
+        "status": "COMPLETED",
+        "total_series": len(series_ids),
+        "total_points_loaded": total_new_points,
+        "earliest_requested_year": start_year,
+        "series": summary,
+    }
 
 
 def _candidate_record_to_dto(c: CandidateRecord) -> CandidateDto:

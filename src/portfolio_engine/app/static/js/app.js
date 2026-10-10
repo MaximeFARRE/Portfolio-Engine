@@ -841,6 +841,13 @@ class PortfolioStudioApp {
       });
     });
 
+    const btnRefreshMacro = document.getElementById('btn-refresh-macro-deep');
+    if (btnRefreshMacro) {
+      btnRefreshMacro.addEventListener('click', () => {
+        this.refreshMacroDeepHistory();
+      });
+    }
+
     // Hub d'Actifs Events
     if (this.hubSearchInput) {
       this.hubSearchInput.addEventListener('input', (e) => {
@@ -3215,6 +3222,34 @@ class PortfolioStudioApp {
         this.macroActiveRegimeName.style.color = '#DC2626';
       }
       if (this.macroLatestDate) this.macroLatestDate.textContent = 'Indisponible';
+    }
+  }
+
+  async refreshMacroDeepHistory() {
+    const btn = document.getElementById('btn-refresh-macro-deep');
+    if (btn) {
+      btn.disabled = true;
+      btn.innerHTML = '<span>Synchronisation ALFRED (50+ ans)...</span>';
+    }
+    try {
+      const res = await fetch('/api/macro-regimes/refresh?start_year=1960', { method: 'POST' });
+      if (!res.ok) throw new Error('Échec du rafraîchissement');
+      const data = await res.json();
+      this.macroData = null;
+      await this.fetchMacroRegimes();
+      if (btn) {
+        btn.innerHTML = `<span>✓ ${Number(data.total_points_loaded || 0).toLocaleString()} obs Point-in-Time</span>`;
+        setTimeout(() => {
+          btn.disabled = false;
+          btn.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg> Actualiser ALFRED (50+ ans)';
+        }, 4000);
+      }
+    } catch (err) {
+      console.error(err);
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = '<span>Erreur synchronisation</span>';
+      }
     }
   }
 

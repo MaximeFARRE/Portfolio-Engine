@@ -376,13 +376,14 @@ class DataStore:
         end: str | date | datetime,
         *,
         provider: BaseDataProvider | None = None,
+        force: bool = False,
     ) -> None:
         """Ensure macroeconomic series observations are cached in DuckDB.
 
-        Queries the macro data provider (default: FredProvider) for missing or stale
-        observations and persists them into the `macro_series` table.
+        Queries the macro data provider (default: AlfredProvider for Point-in-Time data)
+        for missing, historical, or stale observations and persists them into the `macro_series` table.
         """
-        from portfolio_engine.data.providers import FredProvider
+        from portfolio_engine.data.providers import AlfredProvider
 
         series_list: list[str] = (
             [series_ids] if isinstance(series_ids, str) else [str(s) for s in series_ids]
@@ -399,20 +400,26 @@ class DataStore:
             clean_id = sid.strip().upper()
             row = self._conn.execute(
                 """
-                SELECT COUNT(*), MAX(observation_date)
+                SELECT COUNT(*), MIN(observation_date), MAX(observation_date)
                 FROM macro_series
-                WHERE series_id = ? AND observation_date >= ?
+                WHERE series_id = ?
                 """,
-                [clean_id, start_date],
+                [clean_id],
             ).fetchone()
             count = row[0] if row else 0
-            max_obs = row[1] if row else None
+            min_obs = row[1] if row else None
+            max_obs = row[2] if row else None
 
-            # Refresh if missing or if latest observation is older than 5 days
+            # Refresh if missing, stale (>5 days), or cached history doesn't reach back
             is_stale = max_obs is None or (end_date - max_obs).days > 5
-            if count < 5 or is_stale:
+            needs_older = (
+                min_obs is not None
+                and start_date < min_obs
+                and min_obs > date(2015, 1, 1)
+            )
+            if force or count < 5 or is_stale or needs_older:
                 if active_provider is None:
-                    active_provider = provider or FredProvider()
+                    active_provider = provider or AlfredProvider()
                 try:
                     pts = active_provider.fetch_macro_series(clean_id, start_date, end_date)
                     if pts:

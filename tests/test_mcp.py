@@ -277,6 +277,29 @@ async def test_mcp_macro_tools(mem_store: DataStore) -> None:
     assert isinstance(res_err, CallToolResult)
     assert res_err.structured_content["status"] == "error"
 
+    # 4. Test refresh_macro_historical_data permission check (READ role -> error)
+    res_perm_err = await server.call_tool(
+        "refresh_macro_historical_data", {"start_year": 1960}
+    )
+    assert isinstance(res_perm_err, CallToolResult)
+    assert res_perm_err.structured_content["status"] == "error"
+
+    # 5. Test refresh_macro_historical_data with WRITE role
+    write_server = create_mcp_server(role=McpRole.WRITE, store=mem_store)
+    from unittest.mock import patch
+
+    with patch(
+        "portfolio_engine.data.providers.AlfredProvider.fetch_macro_series",
+        return_value=[],
+    ):
+        res_refresh = await write_server.call_tool(
+            "refresh_macro_historical_data", {"start_year": 1960}
+        )
+        assert isinstance(res_refresh, CallToolResult)
+        assert not res_refresh.is_error
+        assert res_refresh.structured_content["status"] == "COMPLETED"
+        assert res_refresh.structured_content["earliest_requested_year"] == 1960
+
 
 @pytest.mark.anyio
 async def test_mcp_portfolio_macro_attribution(mem_store: DataStore) -> None:
