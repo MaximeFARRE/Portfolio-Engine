@@ -1176,9 +1176,14 @@
           <!-- Macro Header Card -->
           <div class="dashboard-header-card">
             <div class="header-main-info">
-              <div class="portfolio-meta-title">
-                <span class="meta-label">Module Conjoncturel & Régimes de Marché</span>
-                <h2 class="meta-portfolio-name">Surveillance Macroéconomique & All-Weather Regimes</h2>
+              <div class="portfolio-meta-title" style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 10px;">
+                <div>
+                  <span class="meta-label">Module Conjoncturel & Régimes de Marché</span>
+                  <h2 class="meta-portfolio-name">Surveillance Macroéconomique & All-Weather Regimes</h2>
+                </div>
+                <div id="macro-stress-badge-container">
+                  <span id="macro-stress-badge" class="badge" style="background: rgba(16, 185, 129, 0.15); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.3); font-size: 12px; padding: 4px 10px; font-weight: 600; border-radius: 9999px;">Conditions Sereines</span>
+                </div>
               </div>
               <div class="meta-summary-chips">
                 <div class="summary-chip">
@@ -1186,23 +1191,27 @@
                   <strong class="chip-value">FRED (St. Louis Fed)</strong>
                 </div>
                 <div class="summary-chip">
-                  <span class="chip-label">Période d'Historique</span>
-                  <strong class="chip-value">10 Ans Glissants</strong>
-                </div>
-                <div class="summary-chip">
-                  <span class="chip-label">Dernière observation</span>
+                  <span class="chip-label">Fraîcheur des Cotations</span>
                   <strong class="chip-value" id="macro-latest-date">—</strong>
                 </div>
                 <div class="summary-chip">
+                  <span class="chip-label">Dynamique Croissance</span>
+                  <strong class="chip-value" id="macro-growth-score" style="color: #10b981;">--</strong>
+                </div>
+                <div class="summary-chip">
+                  <span class="chip-label">Dynamique Inflation</span>
+                  <strong class="chip-value" id="macro-inflation-score" style="color: #3b82f6;">--</strong>
+                </div>
+                <div class="summary-chip">
                   <span class="chip-label">Régime Actuel Détecté</span>
-                  <strong class="chip-value" id="macro-active-regime-name" style="color: #2563EB;">Chargement...</strong>
+                  <strong class="chip-value" id="macro-active-regime-name" style="color: #3b82f6;">Chargement...</strong>
                 </div>
               </div>
             </div>
           </div>
 
-          <!-- Macro Scorecards Grid (4 Key Indicators) -->
-          <div class="macro-kpi-grid">
+          <!-- Macro Scorecards Grid (6 Key Indicators) -->
+          <div class="macro-kpi-grid" style="grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));">
             <div class="macro-kpi-card" id="card-macro-t10y2y">
               <div class="macro-kpi-header">
                 <span class="macro-kpi-title">Courbe 10Y - 2Y (Pente)</span>
@@ -1217,23 +1226,37 @@
               </div>
             </div>
 
-            <div class="macro-kpi-card" id="card-macro-fedfunds">
+            <div class="macro-kpi-card" id="card-macro-dfii10">
               <div class="macro-kpi-header">
-                <span class="macro-kpi-title">Taux Directeur FED (Fed Funds)</span>
-                <span class="macro-badge" id="macro-fedfunds-status">--</span>
+                <span class="macro-kpi-title">Taux Réel 10 Ans (TIPS)</span>
+                <span class="macro-badge" id="macro-dfii10-status">--</span>
               </div>
               <div class="macro-kpi-body">
-                <div class="macro-kpi-value" id="macro-fedfunds-val">--%</div>
+                <div class="macro-kpi-value" id="macro-dfii10-val">--%</div>
                 <div class="macro-kpi-sub">
                   <span class="sub-label">Variation 1 an :</span>
-                  <strong id="macro-fedfunds-chg" class="sub-val">--</strong>
+                  <strong id="macro-dfii10-chg" class="sub-val">--</strong>
+                </div>
+              </div>
+            </div>
+
+            <div class="macro-kpi-card" id="card-macro-hy-spread">
+              <div class="macro-kpi-header">
+                <span class="macro-kpi-title">Spread High Yield US</span>
+                <span class="macro-badge" id="macro-hy-status">--</span>
+              </div>
+              <div class="macro-kpi-body">
+                <div class="macro-kpi-value" id="macro-hy-val">--%</div>
+                <div class="macro-kpi-sub">
+                  <span class="sub-label">Variation 1 an :</span>
+                  <strong id="macro-hy-chg" class="sub-val">--</strong>
                 </div>
               </div>
             </div>
 
             <div class="macro-kpi-card" id="card-macro-cpi">
               <div class="macro-kpi-header">
-                <span class="macro-kpi-title">Inflation CPI YoY (États-Unis)</span>
+                <span class="macro-kpi-title">Inflation CPI YoY</span>
                 <span class="macro-badge" id="macro-cpi-status">--</span>
               </div>
               <div class="macro-kpi-body">
@@ -1245,9 +1268,23 @@
               </div>
             </div>
 
+            <div class="macro-kpi-card" id="card-macro-fedfunds">
+              <div class="macro-kpi-header">
+                <span class="macro-kpi-title">Taux FED (Fed Funds)</span>
+                <span class="macro-badge" id="macro-fedfunds-status">--</span>
+              </div>
+              <div class="macro-kpi-body">
+                <div class="macro-kpi-value" id="macro-fedfunds-val">--%</div>
+                <div class="macro-kpi-sub">
+                  <span class="sub-label">Variation 1 an :</span>
+                  <strong id="macro-fedfunds-chg" class="sub-val">--</strong>
+                </div>
+              </div>
+            </div>
+
             <div class="macro-kpi-card" id="card-macro-vix">
               <div class="macro-kpi-header">
-                <span class="macro-kpi-title">Indice de Volatilité CBOE (VIX)</span>
+                <span class="macro-kpi-title">Volatilité CBOE (VIX)</span>
                 <span class="macro-badge" id="macro-vix-status">--</span>
               </div>
               <div class="macro-kpi-body">
@@ -1265,7 +1302,7 @@
             <div class="card-header">
               <div class="header-left">
                 <h3>Matrice des 4 Régimes Macroéconomiques de Ray Dalio</h3>
-                <span class="card-hint">Classification systématique selon la dynamique de Croissance (Axe Vertical) et d'Inflation (Axe Horizontal)</span>
+                <span class="card-hint">Classification systématique selon la dynamique composite de Croissance (Axe Vertical) et d'Inflation (Axe Horizontal)</span>
               </div>
             </div>
 
@@ -1308,7 +1345,7 @@
                   <div class="quadrant-card" id="quadrant-overheating">
                     <div class="quadrant-badge">RÉGIME 2</div>
                     <div class="quadrant-active-banner hidden">RÉGIME ACTUEL DÉTECTÉ</div>
-                    <h4 class="quadrant-title">Surchauffe & Inflation</h4>
+                    <h4 class="quadrant-title">Surchauffe & Reflation</h4>
                     <p class="quadrant-subtitle">Croissance Forte + Inflation Accélérée</p>
                     <p class="quadrant-desc">Économie sous pression capacitaire, poussée des salaires et matières premières, hausses de taux directeurs par les banques centrales.</p>
                     <div class="quadrant-assets">
@@ -1331,10 +1368,10 @@
                   </div>
 
                   <!-- Quadrant 4: Recession / Deflation -->
-                  <div class="quadrant-card" id="quadrant-recession">
+                  <div class="quadrant-card" id="quadrant-deflation">
                     <div class="quadrant-badge">RÉGIME 4</div>
                     <div class="quadrant-active-banner hidden">RÉGIME ACTUEL DÉTECTÉ</div>
-                    <h4 class="quadrant-title">Déflation & Récession</h4>
+                    <h4 class="quadrant-title">Contraction & Déflation</h4>
                     <p class="quadrant-subtitle">Contraction de l'Activité + Baisse de l'Inflation</p>
                     <p class="quadrant-desc">Chute de la demande globale, baisses d'urgence des taux, compression des marges et fuite massive vers la qualité souveraine sans risque.</p>
                     <div class="quadrant-assets">
@@ -1387,19 +1424,100 @@
             </div>
           </div>
 
+          <!-- Macro x Portfolio Behavior Card -->
+          <div class="split-card" id="macro-portfolio-card">
+            <div class="card-header">
+              <div class="header-left">
+                <h3>Macro × Portefeuille — Sensibilités & Comportement de Marché</h3>
+                <span class="card-hint">Évalue comment les actifs sélectionnés réagissent aux variations des grands facteurs économiques</span>
+              </div>
+            </div>
+            <div class="macro-portfolio-content" style="padding: 16px 20px; display: flex; flex-direction: column; gap: 16px;">
+              <div class="macro-sensitivities-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px;">
+                <div class="macro-kpi-card" style="padding: 12px 14px;">
+                  <div style="font-size: 11px; text-transform: uppercase; color: var(--text-muted); font-weight: 600;">Sensibilité Taux Réels 10Y (TIPS)</div>
+                  <div style="font-size: 16px; font-weight: 700; color: #38bdf8; margin: 4px 0;" id="macro-sens-rates">Équilibrée</div>
+                  <div style="font-size: 11px; color: var(--text-muted);">Impact d'une hausse des taux réels DFII10</div>
+                </div>
+                <div class="macro-kpi-card" style="padding: 12px 14px;">
+                  <div style="font-size: 11px; text-transform: uppercase; color: var(--text-muted); font-weight: 600;">Sensibilité Inflation (CPI)</div>
+                  <div style="font-size: 16px; font-weight: 700; color: #10b981; margin: 4px 0;" id="macro-sens-inflation">Couverture Modérée</div>
+                  <div style="font-size: 11px; color: var(--text-muted);">Résilience en phase de surchauffe des prix</div>
+                </div>
+                <div class="macro-kpi-card" style="padding: 12px 14px;">
+                  <div style="font-size: 11px; text-transform: uppercase; color: var(--text-muted); font-weight: 600;">Sensibilité Spreads Crédit (HY)</div>
+                  <div style="font-size: 16px; font-weight: 700; color: #f59e0b; margin: 4px 0;" id="macro-sens-credit">Exposition Modérée</div>
+                  <div style="font-size: 11px; color: var(--text-muted);">Vulnérabilité face aux tensions de liquidité</div>
+                </div>
+                <div class="macro-kpi-card" style="padding: 12px 14px;">
+                  <div style="font-size: 11px; text-transform: uppercase; color: var(--text-muted); font-weight: 600;">Sensibilité Volatilité (VIX)</div>
+                  <div style="font-size: 16px; font-weight: 700; color: #a855f7; margin: 4px 0;" id="macro-sens-vol">Bêta Standard</div>
+                  <div style="font-size: 11px; color: var(--text-muted);">Comportement lors des chocs de volatilité</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Complete 18 Indicators Catalog Table -->
+          <div class="split-card">
+            <div class="card-header" style="flex-wrap: wrap; gap: 12px;">
+              <div class="header-left">
+                <h3>Tableau de Bord des 18 Indicateurs Macroéconomiques</h3>
+                <span class="card-hint">Données officielles synchronisées dans DuckDB avec suivi de fraîcheur et variations</span>
+              </div>
+              <div class="macro-family-filters" id="macro-family-filters" style="display: flex; gap: 6px; flex-wrap: wrap;">
+                <button type="button" class="btn-sm active" data-family="ALL">Tous (18)</button>
+                <button type="button" class="btn-sm" data-family="Taux & Courbe">Taux</button>
+                <button type="button" class="btn-sm" data-family="Inflation">Inflation</button>
+                <button type="button" class="btn-sm" data-family="Crédit & Liquidité">Crédit</button>
+                <button type="button" class="btn-sm" data-family="Croissance & Activité">Croissance</button>
+                <button type="button" class="btn-sm" data-family="Volatilité & Sentiment">Volatilité</button>
+              </div>
+            </div>
+            <div class="table-wrapper" style="padding: 12px 20px; overflow-x: auto;">
+              <table class="compare-metrics-table" id="macro-indicators-full-table">
+                <thead>
+                  <tr>
+                    <th style="text-align: left;">Indicateur</th>
+                    <th style="text-align: left;">Famille</th>
+                    <th style="text-align: center;">Fréquence</th>
+                    <th style="text-align: right;">Dernière Valeur</th>
+                    <th style="text-align: right;">Var. 1 Mois</th>
+                    <th style="text-align: right;">Var. 1 An</th>
+                    <th style="text-align: left;">Diagnostic</th>
+                    <th style="text-align: center;">Fraîcheur</th>
+                  </tr>
+                </thead>
+                <tbody id="macro-indicators-tbody">
+                  <!-- Dynamically populated -->
+                </tbody>
+              </table>
+            </div>
+          </div>
+
           <!-- Historical Macro Time Series Chart -->
           <div class="split-card">
             <div class="card-header">
               <div class="header-left">
                 <h3>Historique Multi-Indicateurs FRED (10 Ans)</h3>
-                <span class="card-hint">Évolution historique synchronisée de la pente 10Y-2Y, des taux directeurs, de l'inflation CPI et de la volatilité</span>
+                <span class="card-hint">Évolution historique synchronisée de la courbe, des taux réels, des spreads, de l'inflation et de la volatilité</span>
               </div>
               <div class="chart-controls">
-                <div class="macro-chart-toggles">
+                <div class="macro-chart-toggles" style="display: flex; gap: 10px; flex-wrap: wrap;">
                   <label class="macro-toggle-checkbox">
                     <input type="checkbox" id="toggle-macro-t10y2y" checked />
                     <span class="toggle-indicator-color" style="background-color: #2563EB;"></span>
-                    <span>10Y-2Y Spread (%)</span>
+                    <span>10Y-2Y (%)</span>
+                  </label>
+                  <label class="macro-toggle-checkbox">
+                    <input type="checkbox" id="toggle-macro-dfii10" checked />
+                    <span class="toggle-indicator-color" style="background-color: #06B6D4;"></span>
+                    <span>Taux Réel 10Y (%)</span>
+                  </label>
+                  <label class="macro-toggle-checkbox">
+                    <input type="checkbox" id="toggle-macro-hy" checked />
+                    <span class="toggle-indicator-color" style="background-color: #F59E0B;"></span>
+                    <span>HY Spread (%)</span>
                   </label>
                   <label class="macro-toggle-checkbox">
                     <input type="checkbox" id="toggle-macro-fedfunds" checked />
@@ -1407,9 +1525,9 @@
                     <span>FED Funds (%)</span>
                   </label>
                   <label class="macro-toggle-checkbox">
-                    <input type="checkbox" id="toggle-macro-cpi" checked />
+                    <input type="checkbox" id="toggle-macro-cpi" />
                     <span class="toggle-indicator-color" style="background-color: #D97706;"></span>
-                    <span>Inflation CPI (Indice)</span>
+                    <span>CPI (Indice)</span>
                   </label>
                   <label class="macro-toggle-checkbox">
                     <input type="checkbox" id="toggle-macro-vix" checked />

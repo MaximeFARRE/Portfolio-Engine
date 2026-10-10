@@ -268,6 +268,9 @@ class PortfolioStudioApp {
     this.tearsheetIframe = document.getElementById('tearsheet-iframe');
 
     // Macro Terminal Elements
+    this.macroStressBadge = document.getElementById('macro-stress-badge');
+    this.macroGrowthScore = document.getElementById('macro-growth-score');
+    this.macroInflationScore = document.getElementById('macro-inflation-score');
     this.macroActiveRegimeName = document.getElementById('macro-active-regime-name');
     this.macroLatestDate = document.getElementById('macro-latest-date');
     this.macroScorecards = {
@@ -275,6 +278,16 @@ class PortfolioStudioApp {
         val: document.getElementById('macro-t10y2y-val'),
         status: document.getElementById('macro-t10y2y-status'),
         chg: document.getElementById('macro-t10y2y-chg'),
+      },
+      dfii10: {
+        val: document.getElementById('macro-dfii10-val'),
+        status: document.getElementById('macro-dfii10-status'),
+        chg: document.getElementById('macro-dfii10-chg'),
+      },
+      hy: {
+        val: document.getElementById('macro-hy-val'),
+        status: document.getElementById('macro-hy-status'),
+        chg: document.getElementById('macro-hy-chg'),
       },
       fedfunds: {
         val: document.getElementById('macro-fedfunds-val'),
@@ -295,18 +308,27 @@ class PortfolioStudioApp {
     this.quadrantCards = {
       goldilocks: document.getElementById('quadrant-goldilocks'),
       overheating: document.getElementById('quadrant-overheating'),
-      recession: document.getElementById('quadrant-recession'),
       stagflation: document.getElementById('quadrant-stagflation'),
+      deflation: document.getElementById('quadrant-deflation') || document.getElementById('quadrant-recession'),
     };
+    this.macroSensRates = document.getElementById('macro-sens-rates');
+    this.macroSensInflation = document.getElementById('macro-sens-inflation');
+    this.macroSensCredit = document.getElementById('macro-sens-credit');
+    this.macroSensVol = document.getElementById('macro-sens-vol');
+    this.macroFamilyFilters = document.getElementById('macro-family-filters');
+    this.macroIndicatorsTbody = document.getElementById('macro-indicators-tbody');
     this.svgMacroChart = document.getElementById('svg-macro-chart');
     this.macroTooltip = document.getElementById('macro-tooltip');
     this.macroToggles = {
       T10Y2Y: document.getElementById('toggle-macro-t10y2y'),
+      DFII10: document.getElementById('toggle-macro-dfii10'),
+      BAMLH0A0HYM2: document.getElementById('toggle-macro-hy'),
       FEDFUNDS: document.getElementById('toggle-macro-fedfunds'),
       CPIAUCSL: document.getElementById('toggle-macro-cpi'),
       VIXCLS: document.getElementById('toggle-macro-vix'),
     };
     this.macroData = null;
+    this.activeMacroFamily = 'ALL';
 
     // Research Studio Elements
     this.btnRunTournament = document.getElementById('btn-run-tournament');
@@ -918,6 +940,18 @@ class PortfolioStudioApp {
         });
       }
     });
+
+    // Macro Catalog Family Filter Buttons
+    if (this.macroFamilyFilters) {
+      this.macroFamilyFilters.addEventListener('click', (e) => {
+        const btn = e.target.closest('button[data-family]');
+        if (!btn) return;
+        this.activeMacroFamily = btn.dataset.family;
+        this.macroFamilyFilters.querySelectorAll('button').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        this.filterMacroIndicatorsTable();
+      });
+    }
 
     // Preset selector
     this.presetSelect.addEventListener('change', (e) => {
@@ -1540,6 +1574,9 @@ class PortfolioStudioApp {
     // 7. Deep Dive (Stress & Factors)
     this.renderStressScenarios(data.stress_scenarios);
     this.renderFactorDecomposition(data.factor_decomposition);
+
+    // 8. Macro Portfolio Sensitivities
+    this.updateMacroPortfolioSensitivities();
   }
 
   openRebalanceModal(reb) {
@@ -3106,18 +3143,45 @@ class PortfolioStudioApp {
   renderMacroRegimes(data) {
     if (!data) return;
 
-    // 1. Header Active Regime Name
+    // 1. Header Badges & Scores
+    if (this.macroStressBadge) {
+      if (data.financial_stress_alert) {
+        this.macroStressBadge.textContent = '⚠️ Alerte Stress Financier (HY / Vol)';
+        this.macroStressBadge.style.background = 'rgba(239, 68, 68, 0.15)';
+        this.macroStressBadge.style.color = '#ef4444';
+        this.macroStressBadge.style.borderColor = 'rgba(239, 68, 68, 0.3)';
+      } else {
+        this.macroStressBadge.textContent = 'Conditions Sereines';
+        this.macroStressBadge.style.background = 'rgba(16, 185, 129, 0.15)';
+        this.macroStressBadge.style.color = '#10b981';
+        this.macroStressBadge.style.borderColor = 'rgba(16, 185, 129, 0.3)';
+      }
+    }
+
+    if (this.macroGrowthScore) {
+      const gs = data.growth_score ?? 0;
+      this.macroGrowthScore.textContent = `${gs >= 0 ? '+' : ''}${gs.toFixed(2)} (${data.growth_status})`;
+      this.macroGrowthScore.style.color = gs >= 0 ? '#10b981' : '#ef4444';
+    }
+
+    if (this.macroInflationScore) {
+      const is = data.inflation_score ?? 0;
+      this.macroInflationScore.textContent = `${is >= 0 ? '+' : ''}${is.toFixed(2)} (${data.inflation_status})`;
+      this.macroInflationScore.style.color = is >= 0 ? '#f59e0b' : '#3b82f6';
+    }
+
     if (this.macroActiveRegimeName) {
       this.macroActiveRegimeName.textContent = data.quadrant_label;
       this.macroActiveRegimeName.style.color = '#2563EB';
     }
+
     if (this.macroLatestDate) {
       const dates = (data.indicators || []).map((indicator) => indicator.latest_date).filter(Boolean);
       this.macroLatestDate.textContent = dates.length ? dates.sort().at(-1) : '—';
     }
 
-    // 2. Scorecards
-    if (this.macroScorecards.t10y2y.val) {
+    // 2. Scorecards (6 Key Indicators)
+    if (this.macroScorecards.t10y2y && this.macroScorecards.t10y2y.val) {
       const v = data.yield_curve_spread_10y_2y;
       this.macroScorecards.t10y2y.val.textContent = `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`;
       this.macroScorecards.t10y2y.val.style.color = v < 0 ? '#DC2626' : '#059669';
@@ -3131,19 +3195,35 @@ class PortfolioStudioApp {
       }
     }
 
-    if (this.macroScorecards.fedfunds.val) {
-      const v = data.fed_funds_rate;
-      this.macroScorecards.fedfunds.val.textContent = `${v.toFixed(2)}%`;
-      const ffInd = (data.indicators || []).find((i) => i.series_id === 'FEDFUNDS');
-      if (ffInd) {
-        this.macroScorecards.fedfunds.status.textContent = ffInd.status_label;
-        this.macroScorecards.fedfunds.status.style.color = ffInd.status_color;
-        const chg = ffInd.change_1y;
-        this.macroScorecards.fedfunds.chg.textContent = `${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%`;
+    if (this.macroScorecards.dfii10 && this.macroScorecards.dfii10.val) {
+      const v = data.real_yield_10y ?? 0;
+      this.macroScorecards.dfii10.val.textContent = `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`;
+      this.macroScorecards.dfii10.val.style.color = v > 2.0 ? '#D97706' : (v < 0 ? '#DC2626' : '#059669');
+      
+      const dfiiInd = (data.indicators || []).find((i) => i.series_id === 'DFII10');
+      if (dfiiInd) {
+        this.macroScorecards.dfii10.status.textContent = dfiiInd.status_label;
+        this.macroScorecards.dfii10.status.style.color = dfiiInd.status_color;
+        const chg = dfiiInd.change_1y;
+        this.macroScorecards.dfii10.chg.textContent = `${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%`;
       }
     }
 
-    if (this.macroScorecards.cpi.val) {
+    if (this.macroScorecards.hy && this.macroScorecards.hy.val) {
+      const v = data.credit_spread_hy ?? 0;
+      this.macroScorecards.hy.val.textContent = `${v.toFixed(2)}%`;
+      this.macroScorecards.hy.val.style.color = v > 5.0 ? '#DC2626' : '#059669';
+      
+      const hyInd = (data.indicators || []).find((i) => i.series_id === 'BAMLH0A0HYM2');
+      if (hyInd) {
+        this.macroScorecards.hy.status.textContent = hyInd.status_label;
+        this.macroScorecards.hy.status.style.color = hyInd.status_color;
+        const chg = hyInd.change_1y;
+        this.macroScorecards.hy.chg.textContent = `${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%`;
+      }
+    }
+
+    if (this.macroScorecards.cpi && this.macroScorecards.cpi.val) {
       const v = data.cpi_inflation_yoy;
       this.macroScorecards.cpi.val.textContent = `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`;
       this.macroScorecards.cpi.val.style.color = v > 3.2 ? '#D97706' : '#059669';
@@ -3157,7 +3237,19 @@ class PortfolioStudioApp {
       }
     }
 
-    if (this.macroScorecards.vix.val) {
+    if (this.macroScorecards.fedfunds && this.macroScorecards.fedfunds.val) {
+      const v = data.fed_funds_rate;
+      this.macroScorecards.fedfunds.val.textContent = `${v.toFixed(2)}%`;
+      const ffInd = (data.indicators || []).find((i) => i.series_id === 'FEDFUNDS');
+      if (ffInd) {
+        this.macroScorecards.fedfunds.status.textContent = ffInd.status_label;
+        this.macroScorecards.fedfunds.status.style.color = ffInd.status_color;
+        const chg = ffInd.change_1y;
+        this.macroScorecards.fedfunds.chg.textContent = `${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%`;
+      }
+    }
+
+    if (this.macroScorecards.vix && this.macroScorecards.vix.val) {
       const v = data.vix_index;
       this.macroScorecards.vix.val.textContent = `${v.toFixed(1)} Pts`;
       const vixInd = (data.indicators || []).find((i) => i.series_id === 'VIXCLS');
@@ -3186,18 +3278,189 @@ class PortfolioStudioApp {
       if (banner) banner.classList.remove('hidden');
     }
 
-    // 4. Render Multi-indicator historical chart
+    // 4. Update Portfolio Macro Sensitivities
+    this.updateMacroPortfolioSensitivities();
+
+    // 5. Render Full 18 Indicators Catalog Table
+    if (this.macroIndicatorsTbody && data.indicators) {
+      this.macroIndicatorsTbody.innerHTML = data.indicators.map((ind) => {
+        const mChg = ind.change_1m ?? 0;
+        const yChg = ind.change_1y ?? 0;
+        const mSign = mChg > 0 ? '+' : '';
+        const ySign = yChg > 0 ? '+' : '';
+        const mColor = Math.abs(mChg) < 0.001 ? 'var(--text-muted)' : (mChg > 0 ? '#10b981' : '#ef4444');
+        const yColor = Math.abs(yChg) < 0.001 ? 'var(--text-muted)' : (yChg > 0 ? '#10b981' : '#ef4444');
+        
+        let freshnessBadge = ind.latest_date;
+        let freshBg = 'rgba(100, 116, 139, 0.1)';
+        let freshCol = 'var(--text-secondary)';
+        if (ind.data_freshness_days <= 7) {
+          freshnessBadge = `J-${ind.data_freshness_days}`;
+          freshBg = 'rgba(16, 185, 129, 0.15)';
+          freshCol = '#10b981';
+        } else if (ind.data_freshness_days <= 45) {
+          freshnessBadge = `${ind.latest_date.slice(0, 7)}`;
+          freshBg = 'rgba(59, 130, 246, 0.12)';
+          freshCol = '#3b82f6';
+        }
+
+        return `
+          <tr data-family="${ind.category}">
+            <td>
+              <div style="display: flex; flex-direction: column;">
+                <strong style="color: var(--text-primary); font-size: 13px;">${ind.name}</strong>
+                <span style="font-size: 11px; color: var(--text-muted); font-family: var(--font-mono);">${ind.series_id} · ${ind.source}</span>
+              </div>
+            </td>
+            <td>
+              <span class="badge" style="background: rgba(59, 130, 246, 0.1); color: #3b82f6; font-size: 11px; padding: 2px 8px; border-radius: 9999px;">${ind.category}</span>
+            </td>
+            <td style="text-align: center; font-size: 12px; color: var(--text-secondary);">${ind.frequency}</td>
+            <td style="text-align: right; font-weight: 700; font-family: var(--font-mono); font-size: 13.5px; color: var(--text-primary);">${ind.latest_value.toFixed(2)} ${ind.unit}</td>
+            <td style="text-align: right; font-family: var(--font-mono); font-size: 12px; color: ${mColor};">${mSign}${mChg.toFixed(2)}</td>
+            <td style="text-align: right; font-family: var(--font-mono); font-size: 12px; color: ${yColor};">${ySign}${yChg.toFixed(2)}</td>
+            <td>
+              <span class="macro-badge" style="color: ${ind.status_color}; border: 1px solid ${ind.status_color}44; background: ${ind.status_color}18; font-size: 11px; padding: 2px 8px; border-radius: 6px;">${ind.status_label}</span>
+            </td>
+            <td style="text-align: center;">
+              <span title="Dernière observation : ${ind.latest_date}" style="font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 4px; background: ${freshBg}; color: ${freshCol};">${freshnessBadge}</span>
+            </td>
+          </tr>
+        `;
+      }).join('');
+      this.filterMacroIndicatorsTable();
+    }
+
+    // 6. Render Multi-indicator historical chart
     if (data.indicators) {
       this.renderMacroChart(data.indicators);
+    }
+  }
+
+  filterMacroIndicatorsTable() {
+    if (!this.macroIndicatorsTbody) return;
+    const filter = this.activeMacroFamily || 'ALL';
+    const rows = this.macroIndicatorsTbody.querySelectorAll('tr');
+    rows.forEach((row) => {
+      const rowFamily = row.dataset.family;
+      row.style.display = (filter === 'ALL' || rowFamily === filter) ? '' : 'none';
+    });
+  }
+
+  updateMacroPortfolioSensitivities() {
+    if (!this.macroSensRates || !this.macroSensInflation || !this.macroSensCredit || !this.macroSensVol) return;
+    
+    let weights = [];
+    if (this.state && this.state.currentResult && this.state.currentResult.weights) {
+      weights = this.state.currentResult.weights;
+    } else if (this.state && this.state.assetRows && this.state.assetRows.length) {
+      const rows = this.state.assetRows;
+      const totalW = rows.reduce((acc, r) => acc + (r.targetWeight ?? 1 / rows.length), 0) || 1;
+      weights = rows.map((r) => ({
+        ticker: r.ticker,
+        weight: (r.targetWeight ?? 1 / rows.length) / totalW,
+      }));
+    }
+
+    if (!weights.length) {
+      this.macroSensRates.textContent = 'Non configuré';
+      this.macroSensInflation.textContent = 'Non configuré';
+      this.macroSensCredit.textContent = 'Non configuré';
+      this.macroSensVol.textContent = 'Non configuré';
+      return;
+    }
+
+    const bondTickers = new Set(['TLT', 'IEF', 'SHY', 'BND', 'AGG', 'GOVT', 'VGIT', 'VGLT', 'BIL']);
+    const tipsTickers = new Set(['TIPS', 'VTIP', 'STIP', 'TIP']);
+    const inflCommoditiesTickers = new Set(['GLD', 'IAU', 'SLV', 'DBC', 'GSG', 'PDBC', 'USO', 'XLE']);
+    const creditTickers = new Set(['HYG', 'JNK', 'LQD', 'VCIT', 'VCLT', 'EMB', 'BKLN']);
+
+    let bondWeight = 0;
+    let tipsWeight = 0;
+    let commodityWeight = 0;
+    let equityWeight = 0;
+    let creditWeight = 0;
+
+    weights.forEach((w) => {
+      const t = (w.ticker || '').toUpperCase();
+      const wt = w.weight || 0;
+      if (bondTickers.has(t)) bondWeight += wt;
+      else if (tipsTickers.has(t)) tipsWeight += wt;
+      else if (inflCommoditiesTickers.has(t)) commodityWeight += wt;
+      else if (creditTickers.has(t)) creditWeight += wt;
+      else equityWeight += wt;
+    });
+
+    // 1. Taux Réels 10Y (TIPS) Sensitivity
+    if (bondWeight > 0.40) {
+      this.macroSensRates.textContent = 'Sensible (Duration longue)';
+      this.macroSensRates.style.color = '#ef4444';
+    } else if (bondWeight > 0.15 || tipsWeight > 0.15) {
+      this.macroSensRates.textContent = 'Équilibrée (Duration modérée)';
+      this.macroSensRates.style.color = '#38bdf8';
+    } else {
+      this.macroSensRates.textContent = 'Faible (Prédominance actions)';
+      this.macroSensRates.style.color = '#10b981';
+    }
+
+    // 2. Inflation (CPI) Hedging
+    const inflHedge = commodityWeight + tipsWeight;
+    if (inflHedge >= 0.20) {
+      this.macroSensInflation.textContent = 'Excellente Couverture (Actifs réels)';
+      this.macroSensInflation.style.color = '#10b981';
+    } else if (inflHedge >= 0.08) {
+      this.macroSensInflation.textContent = 'Couverture Modérée';
+      this.macroSensInflation.style.color = '#38bdf8';
+    } else {
+      this.macroSensInflation.textContent = 'Vulnérable aux Chocs de Prix';
+      this.macroSensInflation.style.color = '#f59e0b';
+    }
+
+    // 3. Spreads Crédit (HY)
+    const riskCredit = creditWeight + equityWeight;
+    if (creditWeight > 0.25 || riskCredit > 0.75) {
+      this.macroSensCredit.textContent = 'Exposition Significative';
+      this.macroSensCredit.style.color = '#f59e0b';
+    } else if (bondWeight > 0.45) {
+      this.macroSensCredit.textContent = 'Faible (Refuge souverain)';
+      this.macroSensCredit.style.color = '#10b981';
+    } else {
+      this.macroSensCredit.textContent = 'Exposition Modérée';
+      this.macroSensCredit.style.color = '#38bdf8';
+    }
+
+    // 4. Volatilité (VIX)
+    const vol = this.state?.currentResult?.kpis?.annual_volatility;
+    if (vol !== undefined) {
+      if (vol > 0.18) {
+        this.macroSensVol.textContent = 'Bêta Élevé (Forte sensibilité)';
+        this.macroSensVol.style.color = '#ef4444';
+      } else if (vol > 0.10) {
+        this.macroSensVol.textContent = 'Bêta Standard (Modéré)';
+        this.macroSensVol.style.color = '#38bdf8';
+      } else {
+        this.macroSensVol.textContent = 'Défensif (Amortisseur VIX)';
+        this.macroSensVol.style.color = '#10b981';
+      }
+    } else {
+      if (equityWeight > 0.60) {
+        this.macroSensVol.textContent = 'Bêta Élevé (Profil actions)';
+        this.macroSensVol.style.color = '#ef4444';
+      } else {
+        this.macroSensVol.textContent = 'Bêta Modéré (Multi-actifs)';
+        this.macroSensVol.style.color = '#10b981';
+      }
     }
   }
 
   renderMacroChart(indicators) {
     if (!this.svgMacroChart || !indicators || !indicators.length) return;
 
-    // Filter enabled series
+    // Filter enabled series across 6 available indicators
     const seriesConfigs = [
-      { id: 'T10Y2Y', color: '#2563EB', strokeWidth: 2.2, label: '10Y-2Y Spread (%)' },
+      { id: 'T10Y2Y', color: '#2563EB', strokeWidth: 2.2, label: 'Courbe 10Y-2Y (%)' },
+      { id: 'DFII10', color: '#06B6D4', strokeWidth: 2.0, label: 'Taux Réel 10Y TIPS (%)' },
+      { id: 'BAMLH0A0HYM2', color: '#F59E0B', strokeWidth: 2.0, label: 'Spread HY US (%)' },
       { id: 'FEDFUNDS', color: '#7C3AED', strokeWidth: 2.0, label: 'FED Funds (%)' },
       { id: 'CPIAUCSL', color: '#D97706', strokeWidth: 2.0, label: 'CPI (Indice)' },
       { id: 'VIXCLS', color: '#DC2626', strokeWidth: 1.8, label: 'VIX (Pts)' },
