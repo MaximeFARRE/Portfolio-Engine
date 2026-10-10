@@ -2120,6 +2120,7 @@ def create_mcp_server(
 
     @tool()
     def get_regional_equity_monitor(
+        region: str | None = None,
         as_of: str | None = None,
         force_refresh: bool = False,
     ) -> dict[str, Any]:
@@ -2136,12 +2137,13 @@ def create_mcp_server(
         - Relative Spreads: P/E ratios and discounts vs US, relative CLI acceleration, ERP spreads.
 
         Args:
+            region: Optional specific region filter: 'us', 'europe', 'japan', 'em', or None for all regions.
             as_of: Optional Point-in-Time observation cutoff (YYYY-MM-DD) preventing look-ahead bias.
             force_refresh: Force bypass cache and recompute metrics.
         """
         t0 = time.perf_counter()
         tool_name = "get_regional_equity_monitor"
-        args = {"as_of": as_of, "force_refresh": force_refresh}
+        args = {"region": region, "as_of": as_of, "force_refresh": force_refresh}
         try:
             check_permission(McpRole.READ, active_role)
             from portfolio_engine.app.services import (
@@ -2153,6 +2155,18 @@ def create_mcp_server(
             )
             result = res.model_dump()
             result["status"] = "COMPLETED"
+
+            clean_reg = region.strip().lower() if region and region.strip() else None
+            if clean_reg:
+                if clean_reg not in result["regions"]:
+                    raise McpError(
+                        code=McpErrorCode.INVALID_ARGUMENTS,
+                        message=f"Unknown region '{clean_reg}'. Must be one of: {list(result['regions'].keys())}",
+                        suggestion="Choose from: 'us', 'europe', 'japan', 'em'.",
+                    )
+                result["filtered_region"] = clean_reg
+                result["selected_region_profile"] = result["regions"][clean_reg]
+
             if audit:
                 audit.record(
                     tool_name=tool_name,
@@ -2179,6 +2193,7 @@ def create_mcp_server(
                 code=McpErrorCode.INTERNAL_ERROR,
                 message=f"Failed to fetch regional equity monitor: {exc}",
             ).to_dict()
+
 
 
     @tool()

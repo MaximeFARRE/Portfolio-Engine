@@ -498,6 +498,25 @@ async def test_mcp_regional_equity_monitor(mem_store: DataStore) -> None:
     assert "cross_variable_insights" in data
     assert len(data["methodology_notes"]) >= 4
 
+    # 2. Query with specific region
+    res_eu = await server.call_tool(
+        "get_regional_equity_monitor", {"region": "europe"}
+    )
+    assert isinstance(res_eu, CallToolResult)
+    assert not res_eu.is_error
+    data_eu = res_eu.structured_content
+    assert data_eu["filtered_region"] == "europe"
+    assert data_eu["selected_region_profile"]["region_id"] == "europe"
+
+    # 3. Query with invalid region
+    res_err = await server.call_tool(
+        "get_regional_equity_monitor", {"region": "mars"}
+    )
+    assert isinstance(res_err, CallToolResult)
+    assert res_err.structured_content["status"] == "error"
+    assert res_err.structured_content["error_code"] == "INVALID_ARGUMENTS"
+
+
 
 
 
