@@ -207,6 +207,10 @@ def test_analysis_service_and_endpoint(mock_aligned_prices: pd.DataFrame) -> Non
     assert "monthly_returns" in res
     assert res["assumptions"] == {
         "transaction_cost_bps": 5.0,
+        "buy_cost_bps": None,
+        "sell_cost_bps": None,
+        "fixed_buy_cost": 0.0,
+        "fixed_sell_cost": 0.0,
         "slippage_bps": 2.0,
         "risk_free_rate": 0.015,
         "rebalance_frequency": "monthly",
@@ -219,6 +223,10 @@ def test_analysis_service_and_endpoint(mock_aligned_prices: pd.DataFrame) -> Non
     assert res["trading_summary"]["fill_count"] > 0
     assert res["trading_summary"]["total_transaction_cost"] > 0.0
     assert res["trading_summary"]["annualized_turnover"] > 0.0
+    assert "rebalance_stats" in res
+    assert res["rebalance_stats"] is not None
+    assert res["rebalance_stats"]["total_rebalances"] >= 0
+    assert len(res["rebalance_stats"]["events"]) > 0
     assert res["data_source"] == "Yahoo Finance (unversioned)"
     assert (
         res["execution_price_convention"]
@@ -239,6 +247,45 @@ def test_analysis_service_and_endpoint(mock_aligned_prices: pd.DataFrame) -> Non
     allocation = res["assets_breakdown"]
     assert all(row["final_weight"] is not None for row in allocation)
     assert all(row["weight_drift"] is not None for row in allocation)
+
+
+def test_analysis_with_buy_and_hold_and_asymmetric_fees(
+    mock_aligned_prices: pd.DataFrame,
+) -> None:
+    client = TestClient(app)
+    payload = {
+        "tickers": ["SPY", "TLT"],
+        "strategy": "fixed_allocation",
+        "custom_weights": {"SPY": 0.6, "TLT": 0.4},
+        "benchmark": "SPY",
+        "start_date": "2020-01-01",
+        "end_date": "2020-06-01",
+        "initial_capital": 10000.0,
+        "rebalance_frequency": "none",
+        "transaction_cost_bps": 5.0,
+        "buy_cost_bps": 10.0,
+        "sell_cost_bps": 15.0,
+        "fixed_buy_cost": 2.50,
+        "fixed_sell_cost": 1.00,
+        "slippage_bps": 2.0,
+        "risk_free_rate": 0.0,
+    }
+
+    response = client.post("/api/analyze", json=payload)
+    assert response.status_code == 200
+    res = response.json()
+
+    reb = res["rebalance_stats"]
+    assert reb["is_buy_and_hold"] is True
+    assert reb["total_rebalances"] == 0
+    assert reb["rebalances_per_year"] == 0.0
+    # Inception event should have 2 buy trades and 0 sell trades
+    assert len(reb["events"]) == 1
+    assert reb["events"][0]["event_type"] == "initial_allocation"
+    assert reb["events"][0]["buy_trades"] == 2
+    assert reb["events"][0]["sell_trades"] == 0
+    assert reb["buy_trades"] == 2
+    assert reb["sell_trades"] == 0
 
 
 def test_analysis_rejects_incomplete_custom_weights() -> None:

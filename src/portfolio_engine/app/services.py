@@ -85,6 +85,8 @@ from portfolio_engine.app.schemas import (
     OptimizationResponse,
     PresetPortfolio,
     RefreshHubAssetRequest,
+    RebalanceEvent,
+    RebalanceStats,
     RevealHoldoutRequest,
     StressScenarioResult,
     TearsheetRequest,
@@ -570,6 +572,8 @@ def studio_rebalance_signals(
     index = pd.DatetimeIndex(prices.index)
     signal_dates = {pd.Timestamp(index[0])}
     period_frequency = {
+        "daily": "D",
+        "weekly": "W",
         "monthly": "M",
         "quarterly": "Q",
         "annual": "Y",
@@ -1223,6 +1227,18 @@ def run_studio_analysis(request: BacktestRequest) -> BacktestResponse:
         initial_cash=request.initial_capital,
         execution_config=ExecutionConfig(
             transaction_cost_rate=request.transaction_cost_bps / 10_000.0,
+            buy_cost_rate=(
+                request.buy_cost_bps / 10_000.0
+                if request.buy_cost_bps is not None
+                else None
+            ),
+            sell_cost_rate=(
+                request.sell_cost_bps / 10_000.0
+                if request.sell_cost_bps is not None
+                else None
+            ),
+            fixed_buy_cost=request.fixed_buy_cost,
+            fixed_sell_cost=request.fixed_sell_cost,
             slippage_rate=request.slippage_bps / 10_000.0,
             annual_cash_rate=request.risk_free_rate,
         ),
@@ -1560,6 +1576,65 @@ def run_studio_analysis(request: BacktestRequest) -> BacktestResponse:
             monthly_data[year_str] = {}
         monthly_data[year_str][month_str] = float(m_ret)
 
+    # Rebalance analytics
+    fills_by_date: dict[str, list[Any]] = {}
+    for f in portfolio_result.fills:
+        d_str = str(f.timestamp.date())
+        fills_by_date.setdefault(d_str, []).append(f)
+
+    date_keys = sorted(fills_by_date.keys())
+    is_buy_and_hold = request.rebalance_frequency in ("none", "never")
+    rebalance_dates_list = (
+        date_keys[1:] if not is_buy_and_hold and len(date_keys) > 1 else []
+    )
+    total_rebalances = len(rebalance_dates_list)
+    years = (
+        (portfolio_nav.index[-1] - portfolio_nav.index[0]).days / 365.25
+        if len(portfolio_nav) > 1
+        else 1.0
+    )
+    rebalances_per_year = round(total_rebalances / max(years, 1.0 / 12.0), 2)
+
+    total_buys = sum(1 for f in portfolio_result.fills if f.fill.order.quantity > 0)
+    total_sells = sum(1 for f in portfolio_result.fills if f.fill.order.quantity < 0)
+    total_trades = total_buys + total_sells
+    avg_trades_per_rebal = (
+        round(total_trades / total_rebalances, 1) if total_rebalances > 0 else 0.0
+    )
+
+    rebalance_events: list[RebalanceEvent] = []
+    for idx, d_str in enumerate(date_keys):
+        day_fills = fills_by_date[d_str]
+        b_cnt = sum(1 for f in day_fills if f.fill.order.quantity > 0)
+        s_cnt = sum(1 for f in day_fills if f.fill.order.quantity < 0)
+        day_cost = sum(f.fill.transaction_cost for f in day_fills)
+        rebalance_events.append(
+            RebalanceEvent(
+                date=d_str,
+                event_type="initial_allocation" if idx == 0 else "rebalance",
+                buy_trades=b_cnt,
+                sell_trades=s_cnt,
+                total_trades=b_cnt + s_cnt,
+                total_cost=round(day_cost, 2),
+                traded_symbols=sorted(
+                    list({f.fill.order.instrument.symbol for f in day_fills})
+                ),
+            )
+        )
+
+    rebalance_stats = RebalanceStats(
+        is_buy_and_hold=is_buy_and_hold,
+        rebalance_frequency=request.rebalance_frequency,
+        total_rebalances=total_rebalances,
+        rebalances_per_year=rebalances_per_year,
+        total_trades=total_trades,
+        buy_trades=total_buys,
+        sell_trades=total_sells,
+        avg_trades_per_rebalance=avg_trades_per_rebal,
+        total_transaction_cost=round(total_transaction_cost(portfolio_result), 2),
+        events=rebalance_events,
+    )
+
     run_id = uuid4().hex
     response = BacktestResponse(
         run_id=run_id,
@@ -1573,6 +1648,10 @@ def run_studio_analysis(request: BacktestRequest) -> BacktestResponse:
         data_end_date=market_prices.index[-1].strftime("%Y-%m-%d"),
         assumptions=AnalysisAssumptions(
             transaction_cost_bps=request.transaction_cost_bps,
+            buy_cost_bps=request.buy_cost_bps,
+            sell_cost_bps=request.sell_cost_bps,
+            fixed_buy_cost=request.fixed_buy_cost,
+            fixed_sell_cost=request.fixed_sell_cost,
             slippage_bps=request.slippage_bps,
             risk_free_rate=request.risk_free_rate,
             rebalance_frequency=request.rebalance_frequency,
@@ -1594,7 +1673,10 @@ def run_studio_analysis(request: BacktestRequest) -> BacktestResponse:
             fill_count=len(portfolio_result.fills),
             total_transaction_cost=total_transaction_cost(portfolio_result),
             annualized_turnover=annualized_turnover(portfolio_result, PERIODS_PER_YEAR),
+            rebalance_count=total_rebalances,
+            rebalances_per_year=rebalances_per_year,
         ),
+        rebalance_stats=rebalance_stats,
         strategy=request.strategy,
         strategy_label=strategy_label,
         tickers=request.tickers,

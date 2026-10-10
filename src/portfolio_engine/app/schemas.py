@@ -413,9 +413,23 @@ class BacktestRequest(AssetUniverseRequest):
     start_date: str = "2015-01-01"
     end_date: str = "2025-01-01"
     initial_capital: float = 10_000.0
-    rebalance_frequency: Literal["none", "monthly", "quarterly", "annual"] = "monthly"
+    rebalance_frequency: Literal[
+        "none", "daily", "weekly", "monthly", "quarterly", "annual"
+    ] = "monthly"
     transaction_cost_bps: float = Field(
         default=5.0, ge=0.0, description="Transaction fee in basis points"
+    )
+    buy_cost_bps: float | None = Field(
+        default=None, ge=0.0, description="Optional buy fee in basis points"
+    )
+    sell_cost_bps: float | None = Field(
+        default=None, ge=0.0, description="Optional sell fee in basis points"
+    )
+    fixed_buy_cost: float = Field(
+        default=0.0, ge=0.0, description="Fixed buy fee per trade (in base currency)"
+    )
+    fixed_sell_cost: float = Field(
+        default=0.0, ge=0.0, description="Fixed sell fee per trade (in base currency)"
     )
     slippage_bps: float = Field(
         default=2.0, ge=0.0, description="Slippage in basis points"
@@ -580,9 +594,15 @@ class AnalysisAssumptions(BaseModel):
     """Execution and statistical assumptions applied to one analysis run."""
 
     transaction_cost_bps: float
+    buy_cost_bps: float | None = None
+    sell_cost_bps: float | None = None
+    fixed_buy_cost: float = 0.0
+    fixed_sell_cost: float = 0.0
     slippage_bps: float
     risk_free_rate: float
-    rebalance_frequency: Literal["none", "monthly", "quarterly", "annual"]
+    rebalance_frequency: Literal[
+        "none", "daily", "weekly", "monthly", "quarterly", "annual"
+    ]
     periods_per_year: float
     return_estimation: Literal["historical", "black_litterman"] = "historical"
     black_litterman_risk_aversion: float | None = None
@@ -596,6 +616,35 @@ class TradingSummary(BaseModel):
     fill_count: int
     total_transaction_cost: float
     annualized_turnover: float
+    rebalance_count: int = 0
+    rebalances_per_year: float = 0.0
+
+
+class RebalanceEvent(BaseModel):
+    """Execution event detail for one rebalance date."""
+
+    date: str
+    event_type: str = "rebalance"
+    buy_trades: int
+    sell_trades: int
+    total_trades: int
+    total_cost: float
+    traded_symbols: list[str] = Field(default_factory=list)
+
+
+class RebalanceStats(BaseModel):
+    """Comprehensive analytics and audit of portfolio rebalancings."""
+
+    is_buy_and_hold: bool
+    rebalance_frequency: str
+    total_rebalances: int
+    rebalances_per_year: float
+    total_trades: int
+    buy_trades: int
+    sell_trades: int
+    avg_trades_per_rebalance: float
+    total_transaction_cost: float
+    events: list[RebalanceEvent] = Field(default_factory=list)
 
 
 class BacktestResponse(BaseModel):
@@ -612,6 +661,7 @@ class BacktestResponse(BaseModel):
     data_end_date: str
     assumptions: AnalysisAssumptions
     trading_summary: TradingSummary
+    rebalance_stats: RebalanceStats | None = None
     strategy: str
     strategy_label: str
     tickers: list[str]
