@@ -3870,18 +3870,17 @@ class PortfolioStudioApp {
           return `
             <div class="fg-component-row">
               <div class="fg-comp-info">
-                <div class="fg-comp-name">
-                  <span>${comp.name}</span>
-                  <span style="font-family: var(--font-mono); font-weight: 700; color: ${meta.color};">${Math.round(comp.score)} <span style="font-size: 10px; color: var(--text-muted); font-weight: 400;">/100</span></span>
-                </div>
+                <div class="fg-comp-name">${comp.name}</div>
                 <div class="fg-comp-desc">${comp.description}</div>
-                <div class="fg-comp-bar-wrapper">
-                  <div class="fg-comp-bar-fill" style="width: ${Math.max(3, Math.min(100, comp.score))}%; background: ${meta.color};"></div>
-                </div>
               </div>
-              <span class="badge" style="font-size: 10px; padding: 2px 8px; background: ${meta.color}22; color: ${meta.color}; border: 1px solid ${meta.color}55; white-space: nowrap;">
-                ${meta.label}
-              </span>
+              <div class="fg-comp-metrics" style="display: flex; align-items: center; gap: 8px; flex-shrink: 0;">
+                <span style="font-family: var(--font-mono); font-weight: 700; font-size: 13.5px; color: ${meta.color};">
+                  ${Math.round(comp.score)}<span style="font-size: 10.5px; color: var(--text-muted); font-weight: 400;">/100</span>
+                </span>
+                <span class="badge" style="font-size: 10px; padding: 2px 7px; background: ${meta.color}22; color: ${meta.color}; border: 1px solid ${meta.color}55; white-space: nowrap;">
+                  ${meta.label}
+                </span>
+              </div>
             </div>
           `;
         })
