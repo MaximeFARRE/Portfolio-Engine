@@ -198,6 +198,7 @@ class PortfolioStudioApp {
 
     // Performance & Moments Elements
     this.monthlyContainer = document.getElementById('monthly-matrix-container');
+    this.annualReturnsTableBody = document.getElementById('annual-returns-table-body');
     this.comprehensiveTableBody = document.getElementById('comprehensive-table-body');
     this.tailriskContainer = document.getElementById('tailrisk-container');
 
@@ -1080,6 +1081,7 @@ class PortfolioStudioApp {
     this.renderOverviewAllocation(data.assets_breakdown);
 
     // 5. Performance (Heatmap & Metrics)
+    this.renderAnnualReturnsTable(data.annual_returns);
     this.renderMonthlyMatrix(data.monthly_returns);
     this.renderComprehensiveTable(kpi, bKpi, bComp, data.assumptions);
     this.renderTailRisk(kpi);
@@ -1484,15 +1486,42 @@ class PortfolioStudioApp {
     breakdown.forEach((item, idx) => {
       const color = ASSET_COLORS[idx % ASSET_COLORS.length];
       const fullName = item.name || this.getAssetName(item.ticker);
+      const finalWeight = item.final_weight ?? item.weight;
+      const drift = item.weight_drift ?? 0;
+      const driftColor = Math.abs(drift) >= 0.05 ? '#D97706' : '#475569';
       const tr = document.createElement('tr');
       tr.innerHTML = `
         <td style="color: ${color}; font-weight: 700;">${item.ticker}</td>
         <td style="font-weight: 500; color: #334155;">${fullName}</td>
         <td class="text-right" style="font-weight: 600;">${(item.weight * 100).toFixed(2)}%</td>
+        <td class="text-right" style="font-weight: 600;">${(finalWeight * 100).toFixed(2)}%</td>
+        <td class="text-right" style="color: ${driftColor}; font-weight: 600;">${drift >= 0 ? '+' : ''}${(drift * 100).toFixed(2)}</td>
         <td class="text-right" style="color: #7C3AED; font-weight: 600;">${(item.risk_contribution * 100).toFixed(2)}%</td>
         <td class="text-right">${item.marginal_risk.toFixed(4)}</td>
       `;
       this.allocationTableBody.appendChild(tr);
+    });
+  }
+
+  renderAnnualReturnsTable(rows) {
+    this.annualReturnsTableBody.innerHTML = '';
+    if (!rows || !rows.length) {
+      this.annualReturnsTableBody.innerHTML = '<tr><td colspan="4" class="empty-table-cell">Aucun rendement annuel disponible.</td></tr>';
+      return;
+    }
+    rows.slice().reverse().forEach((row) => {
+      const active = row.active_return;
+      const activeColor = active === null || active === undefined
+        ? '#64748B'
+        : active >= 0 ? '#059669' : '#DC2626';
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td style="font-weight: 700;">${row.year}</td>
+        <td class="text-right" style="font-weight: 600;">${(row.portfolio_return * 100).toFixed(2)}%</td>
+        <td class="text-right">${row.benchmark_return === null || row.benchmark_return === undefined ? '--' : `${(row.benchmark_return * 100).toFixed(2)}%`}</td>
+        <td class="text-right" style="color: ${activeColor}; font-weight: 700;">${active === null || active === undefined ? '--' : `${active >= 0 ? '+' : ''}${(active * 100).toFixed(2)} pts`}</td>
+      `;
+      this.annualReturnsTableBody.appendChild(tr);
     });
   }
 

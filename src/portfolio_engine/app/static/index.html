@@ -494,8 +494,8 @@
             <!-- Tableau d'allocation détaillée -->
             <div class="split-card">
               <div class="card-header">
-                <h3>Composition Détaillée & Sensibilités Marginales</h3>
-                <span class="card-hint">Pondérations cibles et sensibilités estimées sur la période in-sample</span>
+                <h3>Allocation cible, finale et dérive</h3>
+                <span class="card-hint">La dérive est mesurée à la dernière valorisation avant le prochain rebalancement</span>
               </div>
               <div class="table-responsive">
                 <table class="data-table" id="allocation-table">
@@ -503,7 +503,9 @@
                     <tr>
                       <th>Symbole</th>
                       <th>Nom de l'Instrument</th>
-                      <th class="text-right">Poids Capital (%)</th>
+                      <th class="text-right">Cible (%)</th>
+                      <th class="text-right">Final (%)</th>
+                      <th class="text-right">Dérive (pts)</th>
                       <th class="text-right">Part de Risque (%)</th>
                       <th class="text-right">Risque Marginal</th>
                     </tr>
@@ -519,6 +521,26 @@
           <!-- SUBTAB 3: PERFORMANCE & CALENDRIER                               -->
           <!-- ================================================================= -->
           <div class="subtab-pane" id="subtab-performance">
+
+            <div class="split-card">
+              <div class="card-header">
+                <h3>Rendements annuels contre le benchmark</h3>
+                <span class="card-hint">Rendements calendaires composés ; l’écart est le rendement actif annuel, pas un alpha statistique</span>
+              </div>
+              <div class="table-responsive">
+                <table class="data-table" id="annual-returns-table">
+                  <thead>
+                    <tr>
+                      <th>Année</th>
+                      <th class="text-right">Portefeuille</th>
+                      <th class="text-right">Benchmark (<span class="bench-label-bind">SPY</span>)</th>
+                      <th class="text-right">Écart (pts)</th>
+                    </tr>
+                  </thead>
+                  <tbody id="annual-returns-table-body"></tbody>
+                </table>
+              </div>
+            </div>
 
             <!-- Heatmap Mensuelle -->
             <div class="split-card">
