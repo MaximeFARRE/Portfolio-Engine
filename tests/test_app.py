@@ -729,3 +729,40 @@ def test_economic_calendar_endpoint() -> None:
     assert len(first_ev["explanation"]) > 10
     assert first_ev["market_impact"] in ["positive", "negative", "neutral", "pending"]
 
+
+def test_regional_equity_monitor_endpoint() -> None:
+    client = TestClient(app)
+    response = client.get("/api/equity-monitor")
+    assert response.status_code == 200
+    data = response.json()
+    assert "as_of_date" in data
+    assert "regions" in data
+    assert set(data["regions"].keys()) == {"us", "europe", "japan", "em"}
+
+    us = data["regions"]["us"]
+    assert us["region_id"] == "us"
+    assert us["region_name"] == "États-Unis"
+    assert "valuation" in us
+    assert "fundamentals" in us
+    assert "macro_cycle" in us
+    assert "monetary_rates" in us
+    assert "credit" in us
+    assert "momentum" in us
+    assert "currency" in us
+    assert us["valuation"]["trailing_pe"] is not None
+
+    europe = data["regions"]["europe"]
+    assert europe["valuation"]["relative_pe_vs_us"] is not None
+
+    assert "relative_spreads_vs_us" in data
+    assert len(data["relative_spreads_vs_us"]) == 3
+    for sp in data["relative_spreads_vs_us"]:
+        assert "relative_pe_ratio" in sp
+        assert "pe_discount_vs_us_pct" in sp
+        assert "earnings_yield_spread_pct" in sp
+
+    assert "cross_variable_insights" in data
+    assert "methodology_notes" in data
+    assert len(data["methodology_notes"]) >= 4
+
+

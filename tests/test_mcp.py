@@ -465,4 +465,39 @@ async def test_mcp_economic_calendar(mem_store: DataStore) -> None:
         assert ev["category"] == "central_bank"
 
 
+@pytest.mark.anyio
+async def test_mcp_regional_equity_monitor(mem_store: DataStore) -> None:
+    server = create_mcp_server(
+        role=McpRole.READ,
+        store=mem_store,
+    )
+    res = await server.call_tool("get_regional_equity_monitor", {})
+    assert isinstance(res, CallToolResult)
+    assert not res.is_error
+    data = res.structured_content
+    assert data["status"] == "COMPLETED"
+    assert "as_of_date" in data
+    assert "regions" in data
+    assert set(data["regions"].keys()) == {"us", "europe", "japan", "em"}
+
+    us = data["regions"]["us"]
+    assert us["region_name"] == "États-Unis"
+    assert "valuation" in us
+    assert "fundamentals" in us
+    assert "macro_cycle" in us
+    assert "monetary_rates" in us
+    assert "credit" in us
+    assert "momentum" in us
+    assert "currency" in us
+
+    europe = data["regions"]["europe"]
+    assert europe["valuation"]["relative_pe_vs_us"] is not None
+
+    assert "relative_spreads_vs_us" in data
+    assert len(data["relative_spreads_vs_us"]) == 3
+    assert "cross_variable_insights" in data
+    assert len(data["methodology_notes"]) >= 4
+
+
+
 

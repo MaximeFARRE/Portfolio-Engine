@@ -118,6 +118,17 @@ from portfolio_engine.app.schemas import (
     EconomicCalendarResponse,
     EconomicCalendarDay,
     EconomicEventItem,
+    RegionalEquityMonitorResponse,
+    RegionalEquityProfileItem,
+    RegionalRelativeSpreadItem,
+    CrossVariableInsightItem,
+    RegionalValuationItem,
+    RegionalFundamentalsItem,
+    RegionalMacroCycleItem,
+    RegionalMonetaryRatesItem,
+    RegionalCreditItem,
+    RegionalMomentumItem,
+    RegionalCurrencyItem,
 )
 from portfolio_engine.backtest import annualized_turnover, total_transaction_cost
 from portfolio_engine.data import FredProvider, InstrumentRecord, MacroPoint
@@ -4525,3 +4536,72 @@ def get_economic_calendar_service(
 
     _ECONOMIC_CALENDAR_CACHE[cache_key] = (now_ts, response)
     return response
+
+
+# ============================================================================
+# REGIONAL EQUITY MONITOR SERVICE
+# ============================================================================
+
+_REGIONAL_EQUITY_CACHE: dict[str, tuple[float, RegionalEquityMonitorResponse]] = {}
+_REGIONAL_EQUITY_CACHE_TTL = 300.0  # 5 minutes cache TTL
+
+
+def get_regional_equity_monitor_service(
+    data_store: Any = None,
+    as_of: str | None = None,
+    force_refresh: bool = False,
+) -> RegionalEquityMonitorResponse:
+    """Compute and format multi-regional Equity Market Monitor (US, Europe, Japan, EM)."""
+    from portfolio_engine.analytics.regional_equity import (
+        compute_regional_equity_monitor,
+    )
+    from portfolio_engine.data.store import get_default_datastore
+
+    cache_key = f"{as_of or 'latest'}"
+    now_ts = time.time()
+    if (
+        not force_refresh
+        and cache_key in _REGIONAL_EQUITY_CACHE
+        and (now_ts - _REGIONAL_EQUITY_CACHE[cache_key][0]) < _REGIONAL_EQUITY_CACHE_TTL
+    ):
+        return _REGIONAL_EQUITY_CACHE[cache_key][1]
+
+    store = data_store or get_default_datastore()
+    result = compute_regional_equity_monitor(store, as_of=as_of)
+
+    # Convert dataclasses to Pydantic models
+    regions_dict: dict[str, RegionalEquityProfileItem] = {}
+    for rid, prof in result.regions.items():
+        regions_dict[rid] = RegionalEquityProfileItem(
+            region_id=prof.region_id,
+            region_name=prof.region_name,
+            benchmark_symbol=prof.benchmark_symbol,
+            valuation=RegionalValuationItem(**prof.valuation.__dict__),
+            fundamentals=RegionalFundamentalsItem(**prof.fundamentals.__dict__),
+            macro_cycle=RegionalMacroCycleItem(**prof.macro_cycle.__dict__),
+            monetary_rates=RegionalMonetaryRatesItem(**prof.monetary_rates.__dict__),
+            credit=RegionalCreditItem(**prof.credit.__dict__),
+            momentum=RegionalMomentumItem(**prof.momentum.__dict__),
+            currency=RegionalCurrencyItem(**prof.currency.__dict__),
+        )
+
+    spread_items = [
+        RegionalRelativeSpreadItem(**sp.__dict__)
+        for sp in result.relative_spreads_vs_us
+    ]
+    insight_items = [
+        CrossVariableInsightItem(**ins)
+        for ins in result.cross_variable_insights
+    ]
+
+    response = RegionalEquityMonitorResponse(
+        as_of_date=result.as_of_date,
+        regions=regions_dict,
+        relative_spreads_vs_us=spread_items,
+        cross_variable_insights=insight_items,
+        methodology_notes=result.methodology_notes,
+    )
+
+    _REGIONAL_EQUITY_CACHE[cache_key] = (now_ts, response)
+    return response
+

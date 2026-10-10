@@ -2119,6 +2119,69 @@ def create_mcp_server(
             ).to_dict()
 
     @tool()
+    def get_regional_equity_monitor(
+        as_of: str | None = None,
+        force_refresh: bool = False,
+    ) -> dict[str, Any]:
+        """Retrieve multi-regional Equity Market Monitor across US, Europe, Japan/Asia, and EM.
+
+        Provides 6 comparative analytical pillars per region:
+        - Valuation: Trailing P/E, Forward P/E, P/B, Dividend Yield, Earnings Yield, ERP, expanding percentiles.
+        - Fundamentals: Realized trailing EPS growth YoY and ROE (with PIT consensus disclosures).
+        - Macro Cycle: OECD CLI level, 3m direction, 6m acceleration, and 4-quadrant phase.
+        - Monetary & Rates: Policy rates, 10Y sovereign yields, curve slope (10Y-2Y), real rates.
+        - Credit: HY spreads, credit stress levels, and historical data notes.
+        - Momentum: Trailing returns (1m, 3m, 6m, 12m), price vs SMA200/50, 60d realized vol.
+        - Currency: Local return vs EUR total return translation for EUR-based investors.
+        - Relative Spreads: P/E ratios and discounts vs US, relative CLI acceleration, ERP spreads.
+
+        Args:
+            as_of: Optional Point-in-Time observation cutoff (YYYY-MM-DD) preventing look-ahead bias.
+            force_refresh: Force bypass cache and recompute metrics.
+        """
+        t0 = time.perf_counter()
+        tool_name = "get_regional_equity_monitor"
+        args = {"as_of": as_of, "force_refresh": force_refresh}
+        try:
+            check_permission(McpRole.READ, active_role)
+            from portfolio_engine.app.services import (
+                get_regional_equity_monitor_service,
+            )
+
+            res = get_regional_equity_monitor_service(
+                data_store=data_store, as_of=as_of, force_refresh=force_refresh
+            )
+            result = res.model_dump()
+            result["status"] = "COMPLETED"
+            if audit:
+                audit.record(
+                    tool_name=tool_name,
+                    role=active_role.name,
+                    arguments=args,
+                    status="SUCCESS",
+                    duration_ms=(time.perf_counter() - t0) * 1000.0,
+                )
+            return result
+        except McpError as exc:
+            if audit:
+                audit.record(
+                    tool_name=tool_name,
+                    role=active_role.name,
+                    arguments=args,
+                    status="ERROR",
+                    duration_ms=(time.perf_counter() - t0) * 1000.0,
+                    error_code=exc.code,
+                    error_message=exc.message,
+                )
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(
+                code=McpErrorCode.INTERNAL_ERROR,
+                message=f"Failed to fetch regional equity monitor: {exc}",
+            ).to_dict()
+
+
+    @tool()
     def get_macro_series(
         series_ids: list[str],
         start_date: str = "2015-01-01",

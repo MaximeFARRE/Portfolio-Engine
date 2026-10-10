@@ -1105,3 +1105,144 @@ class EconomicCalendarResponse(BaseModel):
     days: list[EconomicCalendarDay]
     all_events: list[EconomicEventItem]
 
+
+# ============================================================================
+# REGIONAL EQUITY MONITOR SCHEMAS (US, EUROPE, JAPAN, EMERGING MARKETS)
+# ============================================================================
+
+
+class RegionalValuationItem(BaseModel):
+    """Valuation metrics, historical percentiles, and relative valuation."""
+
+    trailing_pe: float | None = None
+    forward_pe: float | None = None
+    price_to_book: float | None = None
+    dividend_yield_pct: float | None = None
+    earnings_yield_pct: float | None = None
+    equity_risk_premium_pct: float | None = None
+    pe_percentile_vs_history: float | None = None
+    pe_zscore_vs_history: float | None = None
+    dy_percentile_vs_history: float | None = None
+    relative_pe_vs_us: float | None = None
+    valuation_status: str
+    status_summary: str
+
+
+class RegionalFundamentalsItem(BaseModel):
+    """Realized earnings growth, fundamentals and consensus transparency."""
+
+    trailing_eps_growth_yoy: float | None = None
+    trailing_eps_growth_3y_cagr: float | None = None
+    roe_pct: float | None = None
+    has_pit_forward_consensus: bool = False
+    consensus_note: str
+
+
+class RegionalMacroCycleItem(BaseModel):
+    """OECD CLI amplitude-adjusted leading indicator dynamics and cycle phase."""
+
+    cli_level: float | None = None
+    cli_direction_3m: float | None = None
+    cli_direction_12m: float | None = None
+    cli_acceleration_6m: float | None = None
+    cycle_phase: str
+    cycle_phase_label: str
+    relative_cli_accel_vs_us: float | None = None
+    latest_cli_date: str | None = None
+
+
+class RegionalMonetaryRatesItem(BaseModel):
+    """Central bank policy rates, sovereign yields, real yields and curve slope."""
+
+    policy_rate_pct: float | None = None
+    sovereign_10y_yield_pct: float | None = None
+    curve_slope_10y_2y_pct: float | None = None
+    real_rate_10y_pct: float | None = None
+    monetary_stance: str
+
+
+class RegionalCreditItem(BaseModel):
+    """Credit spreads, stress indicators, and data limitation disclosures."""
+
+    hy_spread_bps: float | None = None
+    hy_spread_zscore: float | None = None
+    credit_stress_level: str
+    data_source_limitation_note: str | None = None
+
+
+class RegionalMomentumItem(BaseModel):
+    """Price trend filters, performance and realized volatility."""
+
+    return_1m_pct: float | None = None
+    return_3m_pct: float | None = None
+    return_6m_pct: float | None = None
+    return_12m_pct: float | None = None
+    price_vs_sma200_pct: float | None = None
+    price_vs_sma50_pct: float | None = None
+    realized_vol_60d_pct: float | None = None
+    relative_return_12m_vs_us_pct: float | None = None
+    trend_regime: str
+
+
+class RegionalCurrencyItem(BaseModel):
+    """FX spot and total return translation for an EUR-based investor."""
+
+    currency_code: str
+    fx_pair: str | None = None
+    fx_spot: float | None = None
+    fx_change_12m_pct: float | None = None
+    total_return_in_eur_12m_pct: float | None = None
+    local_vs_eur_differential_pct: float | None = None
+
+
+class RegionalEquityProfileItem(BaseModel):
+    """Comprehensive 6-pillar profile for one geographic equity market."""
+
+    region_id: str
+    region_name: str
+    benchmark_symbol: str
+    valuation: RegionalValuationItem
+    fundamentals: RegionalFundamentalsItem
+    macro_cycle: RegionalMacroCycleItem
+    monetary_rates: RegionalMonetaryRatesItem
+    credit: RegionalCreditItem
+    momentum: RegionalMomentumItem
+    currency: RegionalCurrencyItem
+
+
+class RegionalRelativeSpreadItem(BaseModel):
+    """Pairwise valuation and macro spread relative to the US anchor market."""
+
+    region_id: str
+    region_name: str
+    relative_pe_ratio: float | None = None
+    pe_discount_vs_us_pct: float | None = None
+    relative_pe_percentile_history: float | None = None
+    earnings_yield_spread_pct: float | None = None
+    macro_acceleration_spread: float | None = None
+    relative_return_12m_pct: float | None = None
+    equity_risk_premium_spread: float | None = None
+    attractive_valuation_signal: bool
+    macro_accelerating_signal: bool
+
+
+class CrossVariableInsightItem(BaseModel):
+    """Synthesized qualitative-quantitative analytical interaction."""
+
+    region_id: str
+    dimension: str
+    title: str
+    assessment: str
+    narrative: str
+
+
+class RegionalEquityMonitorResponse(BaseModel):
+    """Multi-regional Equity Market Monitor response across US, Europe, Japan, and EM."""
+
+    as_of_date: str
+    regions: dict[str, RegionalEquityProfileItem]
+    relative_spreads_vs_us: list[RegionalRelativeSpreadItem]
+    cross_variable_insights: list[CrossVariableInsightItem]
+    methodology_notes: list[str]
+
+

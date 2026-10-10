@@ -42,6 +42,7 @@ from portfolio_engine.app.schemas import (
     MonetaryPolicyHistoryResponse,
     YieldCurveHistoryResponse,
     EconomicCalendarResponse,
+    RegionalEquityMonitorResponse,
 )
 from portfolio_engine.app.services import (
     ASSET_DATABASE,
@@ -59,6 +60,7 @@ from portfolio_engine.app.services import (
     get_monetary_policy_history_service,
     get_vix_history_service,
     get_yield_curve_history_service,
+    get_regional_equity_monitor_service,
     list_experiments_service,
     list_hub_assets_service,
     lookup_hub_asset_service,
@@ -397,6 +399,20 @@ def api_get_economic_calendar(force_refresh: bool = False) -> EconomicCalendarRe
     except Exception as exc:
         raise HTTPException(
             status_code=500, detail=f"Economic calendar retrieval failed: {exc}"
+        ) from exc
+
+
+@app.get("/api/equity-monitor", response_model=RegionalEquityMonitorResponse)
+def api_get_regional_equity_monitor(
+    as_of: str | None = None,
+    force_refresh: bool = False,
+) -> RegionalEquityMonitorResponse:
+    """Retrieve multi-regional Equity Market Monitor across US, Europe, Japan, and Emerging Markets."""
+    try:
+        return get_regional_equity_monitor_service(as_of=as_of, force_refresh=force_refresh)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Regional equity monitor failed: {exc}"
         ) from exc
 
 
