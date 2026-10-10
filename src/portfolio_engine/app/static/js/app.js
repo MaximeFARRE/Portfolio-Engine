@@ -200,6 +200,12 @@ class PortfolioStudioApp {
 
     // Allocation Elements
     this.weightRiskBarsContainer = document.getElementById('weight-risk-bars-container');
+    this.svgPieCapital = document.getElementById('svg-pie-capital');
+    this.pieCapitalCenter = document.getElementById('pie-capital-center');
+    this.pieCapitalLegend = document.getElementById('pie-capital-legend');
+    this.svgPieRisk = document.getElementById('svg-pie-risk');
+    this.pieRiskCenter = document.getElementById('pie-risk-center');
+    this.pieRiskLegend = document.getElementById('pie-risk-legend');
     this.overviewAllocationSummary = document.getElementById('overview-allocation-summary');
     this.allocationTableBody = document.getElementById('allocation-table-body');
 
@@ -1395,8 +1401,8 @@ class PortfolioStudioApp {
     this.renderMainChart();
     this.renderDrawdownChart();
 
-    // 4. Allocation (Horizontal Double Bars & Detailed Table)
-    this.renderAllocationDoubleBars(data.assets_breakdown);
+    // 4. Allocation (Camemberts Capital/Risque & Detailed Table)
+    this.renderAllocationDonuts(data.assets_breakdown);
     this.renderAllocationTable(data.assets_breakdown);
     this.renderOverviewAllocation(data.assets_breakdown);
 
@@ -1471,18 +1477,23 @@ class PortfolioStudioApp {
   }
 
   renderOverviewAllocation(assets) {
+    if (!this.overviewAllocationSummary) return;
     this.overviewAllocationSummary.innerHTML = '';
     [...assets]
       .sort((left, right) => right.risk_contribution - left.risk_contribution)
       .slice(0, 4)
       .forEach((asset) => {
+        const fullName = asset.name || this.getAssetName(asset.ticker);
         const row = document.createElement('div');
         row.className = 'overview-allocation-row';
         row.innerHTML = `
-          <strong>${asset.ticker}</strong>
+          <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 3px;">
+            <strong style="font-size: 12px; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 170px;" title="${fullName}">${fullName}</strong>
+            <span style="font-family: var(--font-mono); font-size: 10.5px; color: var(--text-secondary); background: var(--bg-elevated); padding: 1px 4px; border-radius: 3px;">${asset.ticker}</span>
+          </div>
           <div class="overview-allocation-track">
-            <span class="capital-bar" style="width:${asset.weight * 100}%"></span>
-            <span class="risk-bar" style="width:${asset.risk_contribution * 100}%"></span>
+            <span class="capital-bar" style="width:${asset.weight * 100}%" title="Capital: ${(asset.weight * 100).toFixed(1)}%"></span>
+            <span class="risk-bar" style="width:${Math.max(0, asset.risk_contribution) * 100}%" title="Risque: ${(asset.risk_contribution * 100).toFixed(1)}%"></span>
           </div>
           <span>${(asset.weight * 100).toFixed(1)}% capital · ${(asset.risk_contribution * 100).toFixed(1)}% risque</span>
         `;
@@ -1768,37 +1779,205 @@ class PortfolioStudioApp {
     this.chartTooltip.classList.remove('hidden');
   }
 
-  renderAllocationDoubleBars(breakdown) {
-    this.weightRiskBarsContainer.innerHTML = '';
-    breakdown.forEach((item) => {
-      const fullName = item.name || this.getAssetName(item.ticker);
-      const wPct = (item.weight * 100).toFixed(1);
-      const rPct = (item.risk_contribution * 100).toFixed(1);
+  renderAllocationDonuts(breakdown) {
+    if (!breakdown || !breakdown.length) return;
+    this.renderCapitalPieChart(breakdown);
+    this.renderRiskPieChart(breakdown);
+  }
 
-      const row = document.createElement('div');
-      row.className = 'bar-row-item';
-      row.innerHTML = `
-        <div class="bar-header-meta">
-          <span class="bar-asset-title">${item.ticker} <span style="font-weight: 400; color: #64748B;">— ${fullName}</span></span>
-          <span class="bar-stat-values">Poids: <strong>${wPct}%</strong> | Risque: <strong style="color: #7C3AED;">${rPct}%</strong></span>
-        </div>
-        <div class="double-bar-wrapper">
-          <div class="bar-subtrack">
-            <span class="bar-subtrack-label" style="color: #2563EB;">Capital</span>
-            <div class="bar-subtrack-line">
-              <div class="bar-fill-capital" style="width: ${wPct}%;"></div>
-            </div>
-          </div>
-          <div class="bar-subtrack">
-            <span class="bar-subtrack-label" style="color: #7C3AED;">Risque</span>
-            <div class="bar-subtrack-line">
-              <div class="bar-fill-risk" style="width: ${rPct}%;"></div>
-            </div>
-          </div>
-        </div>
-      `;
-      this.weightRiskBarsContainer.appendChild(row);
+  renderCapitalPieChart(breakdown) {
+    if (!this.svgPieCapital || !this.pieCapitalLegend) return;
+    this.renderDonutChart({
+      svg: this.svgPieCapital,
+      centerEl: this.pieCapitalCenter,
+      legendEl: this.pieCapitalLegend,
+      items: breakdown.map((item, idx) => ({
+        ticker: item.ticker,
+        name: item.name || this.getAssetName(item.ticker),
+        value: Math.max(0, item.weight || 0),
+        color: ASSET_COLORS[idx % ASSET_COLORS.length],
+        secondaryInfo: `Cible : ${((item.weight || 0) * 100).toFixed(1)}%`,
+      })),
+      defaultCenterValue: '100%',
+      defaultCenterLabel: 'Capital Total',
+      valueFormatter: (pct) => `${(pct * 100).toFixed(1)}%`,
     });
+  }
+
+  renderRiskPieChart(breakdown) {
+    if (!this.svgPieRisk || !this.pieRiskLegend) return;
+    this.renderDonutChart({
+      svg: this.svgPieRisk,
+      centerEl: this.pieRiskCenter,
+      legendEl: this.pieRiskLegend,
+      items: breakdown.map((item, idx) => {
+        const rawRc = item.risk_contribution || 0;
+        const displayPct = (rawRc * 100).toFixed(1);
+        return {
+          ticker: item.ticker,
+          name: item.name || this.getAssetName(item.ticker),
+          value: Math.max(0, rawRc),
+          rawPercent: rawRc,
+          color: ASSET_COLORS[idx % ASSET_COLORS.length],
+          secondaryInfo: rawRc <= 0
+            ? '0.0% (Amortisseur)'
+            : `Part : ${displayPct}%`,
+        };
+      }),
+      defaultCenterValue: '100%',
+      defaultCenterLabel: 'Risque Global',
+      valueFormatter: (pct, item) => {
+        if (item && item.rawPercent !== undefined) {
+          return `${(item.rawPercent * 100).toFixed(1)}%`;
+        }
+        return `${(pct * 100).toFixed(1)}%`;
+      },
+    });
+  }
+
+  renderDonutChart({ svg, centerEl, legendEl, items, defaultCenterValue, defaultCenterLabel, valueFormatter }) {
+    svg.innerHTML = '';
+    legendEl.innerHTML = '';
+
+    const cx = 120;
+    const cy = 120;
+    const rOuter = 100;
+    const rInner = 58;
+
+    const total = items.reduce((sum, it) => sum + it.value, 0);
+
+    const resetCenter = () => {
+      if (centerEl) {
+        centerEl.innerHTML = `
+          <span class="pie-center-value">${defaultCenterValue}</span>
+          <span class="pie-center-label">${defaultCenterLabel}</span>
+        `;
+      }
+    };
+    resetCenter();
+
+    if (total <= 1e-6) {
+      svg.innerHTML = `
+        <circle cx="${cx}" cy="${cy}" r="${rOuter}" fill="none" stroke="#E2E8F0" stroke-width="${rOuter - rInner}" />
+        <text x="${cx}" y="${cy}" text-anchor="middle" dominant-baseline="middle" fill="#94A3B8" font-size="12">Aucune donnée</text>
+      `;
+      return;
+    }
+
+    let startAngle = -Math.PI / 2; // 12 o'clock
+
+    // Draw slices
+    items.forEach((item, idx) => {
+      if (item.value <= 1e-6) return;
+
+      const fraction = item.value / total;
+      const angleSpan = fraction * 2 * Math.PI;
+      const endAngle = startAngle + angleSpan;
+
+      const pathD = this.getDonutSlicePath(cx, cy, rInner, rOuter, startAngle, endAngle);
+      startAngle = endAngle;
+
+      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      path.setAttribute('d', pathD);
+      path.setAttribute('fill', item.color);
+      path.setAttribute('stroke', '#FFFFFF');
+      path.setAttribute('stroke-width', '2');
+      path.setAttribute('class', 'pie-slice');
+      path.setAttribute('data-index', idx.toString());
+      path.style.cursor = 'pointer';
+
+      const highlight = () => {
+        path.setAttribute('stroke-width', '3.5');
+        path.style.opacity = '0.92';
+        if (centerEl) {
+          const valText = valueFormatter ? valueFormatter(fraction, item) : `${(fraction * 100).toFixed(1)}%`;
+          centerEl.innerHTML = `
+            <span class="pie-center-value" style="color: ${item.color}">${valText}</span>
+            <span class="pie-center-label" title="${item.name}">${item.name}</span>
+          `;
+        }
+        const legItem = legendEl.querySelector(`[data-legend-index="${idx}"]`);
+        if (legItem) legItem.classList.add('is-hovered');
+      };
+
+      const unhighlight = () => {
+        path.setAttribute('stroke-width', '2');
+        path.style.opacity = '1';
+        resetCenter();
+        const legItem = legendEl.querySelector(`[data-legend-index="${idx}"]`);
+        if (legItem) legItem.classList.remove('is-hovered');
+      };
+
+      path.addEventListener('mouseenter', highlight);
+      path.addEventListener('mouseleave', unhighlight);
+
+      svg.appendChild(path);
+    });
+
+    // Create Legend Items
+    items.forEach((item, idx) => {
+      const fraction = total > 0 ? (item.value / total) : 0;
+      const valText = valueFormatter ? valueFormatter(fraction, item) : `${(fraction * 100).toFixed(1)}%`;
+
+      const legRow = document.createElement('div');
+      legRow.className = 'pie-legend-item';
+      legRow.setAttribute('data-legend-index', idx.toString());
+
+      legRow.innerHTML = `
+        <div class="legend-color-indicator" style="background-color: ${item.color};"></div>
+        <div class="legend-asset-info">
+          <div class="legend-asset-name" title="${item.name}">${item.name}</div>
+          <div class="legend-asset-meta">
+            <span class="legend-ticker-tag">${item.ticker}</span>
+            <span class="legend-sub-text">${item.secondaryInfo || ''}</span>
+          </div>
+        </div>
+        <div class="legend-asset-value">${valText}</div>
+      `;
+
+      const slicePath = svg.querySelector(`[data-index="${idx}"]`);
+      legRow.addEventListener('mouseenter', () => {
+        legRow.classList.add('is-hovered');
+        if (slicePath) {
+          slicePath.setAttribute('stroke-width', '3.5');
+          slicePath.style.opacity = '0.92';
+        }
+        if (centerEl) {
+          centerEl.innerHTML = `
+            <span class="pie-center-value" style="color: ${item.color}">${valText}</span>
+            <span class="pie-center-label" title="${item.name}">${item.name}</span>
+          `;
+        }
+      });
+
+      legRow.addEventListener('mouseleave', () => {
+        legRow.classList.remove('is-hovered');
+        if (slicePath) {
+          slicePath.setAttribute('stroke-width', '2');
+          slicePath.style.opacity = '1';
+        }
+        resetCenter();
+      });
+
+      legendEl.appendChild(legRow);
+    });
+  }
+
+  getDonutSlicePath(cx, cy, rInner, rOuter, startAngle, endAngle) {
+    const diff = endAngle - startAngle;
+    if (diff >= 2 * Math.PI - 1e-4) {
+      return `M ${cx} ${cy - rOuter} A ${rOuter} ${rOuter} 0 1 1 ${cx} ${cy + rOuter} A ${rOuter} ${rOuter} 0 1 1 ${cx} ${cy - rOuter} M ${cx} ${cy - rInner} A ${rInner} ${rInner} 0 1 0 ${cx} ${cy + rInner} A ${rInner} ${rInner} 0 1 0 ${cx} ${cy - rInner} Z`;
+    }
+    const x1 = cx + rOuter * Math.cos(startAngle);
+    const y1 = cy + rOuter * Math.sin(startAngle);
+    const x2 = cx + rOuter * Math.cos(endAngle);
+    const y2 = cy + rOuter * Math.sin(endAngle);
+    const x3 = cx + rInner * Math.cos(endAngle);
+    const y3 = cy + rInner * Math.sin(endAngle);
+    const x4 = cx + rInner * Math.cos(startAngle);
+    const y4 = cy + rInner * Math.sin(startAngle);
+    const largeArc = diff > Math.PI ? 1 : 0;
+    return `M ${x1} ${y1} A ${rOuter} ${rOuter} 0 ${largeArc} 1 ${x2} ${y2} L ${x3} ${y3} A ${rInner} ${rInner} 0 ${largeArc} 0 ${x4} ${y4} Z`;
   }
 
   renderAllocationTable(breakdown) {

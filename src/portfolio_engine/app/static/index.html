@@ -489,14 +489,48 @@
           <!-- ================================================================= -->
           <div class="subtab-pane" id="subtab-allocation">
 
-            <!-- Graphique Double : Poids du Capital vs Part de Risque -->
-            <div class="split-card">
+            <!-- Graphiques en Camembert : Poids du Capital & Répartition des Risques -->
+            <div class="split-card allocation-pies-card">
               <div class="card-header">
-                <h3>Poids du Capital vs Contribution au Risque (Euler)</h3>
-                <span class="card-hint">Mise en évidence de la déconnexion entre pondération en capital et risque effectif</span>
+                <h3>Répartition du Portefeuille : Poids du Capital & Contribution au Risque</h3>
+                <span class="card-hint">Visualisation en camembert des pondérations de capital et de leur contribution réelle au risque global (Euler)</span>
               </div>
-              <div class="horizontal-allocation-bars" id="weight-risk-bars-container">
-                <!-- Dynamically populated with horizontal bars -->
+              <div class="allocation-pies-container">
+                <!-- Camembert 1: Poids du Capital -->
+                <div class="pie-card-item">
+                  <div class="pie-card-header">
+                    <h4>Répartition du Capital</h4>
+                    <span class="pie-card-subtitle">Pondération notionnelle (% portefeuille)</span>
+                  </div>
+                  <div class="pie-visual-wrap">
+                    <div class="pie-svg-wrapper">
+                      <svg id="svg-pie-capital" class="pie-svg" viewBox="0 0 240 240" preserveAspectRatio="xMidYMid meet"></svg>
+                      <div id="pie-capital-center" class="pie-center-content">
+                        <span class="pie-center-value">100%</span>
+                        <span class="pie-center-label">Capital Total</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div id="pie-capital-legend" class="pie-legend-container"></div>
+                </div>
+
+                <!-- Camembert 2: Répartition des Risques -->
+                <div class="pie-card-item">
+                  <div class="pie-card-header">
+                    <h4>Répartition des Risques (Euler)</h4>
+                    <span class="pie-card-subtitle">Part dans la volatilité globale (% risque)</span>
+                  </div>
+                  <div class="pie-visual-wrap">
+                    <div class="pie-svg-wrapper">
+                      <svg id="svg-pie-risk" class="pie-svg" viewBox="0 0 240 240" preserveAspectRatio="xMidYMid meet"></svg>
+                      <div id="pie-risk-center" class="pie-center-content">
+                        <span class="pie-center-value">100%</span>
+                        <span class="pie-center-label">Risque Global</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div id="pie-risk-legend" class="pie-legend-container"></div>
+                </div>
               </div>
             </div>
 
