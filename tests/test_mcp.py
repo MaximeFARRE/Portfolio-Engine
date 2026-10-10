@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 import pytest
 from mcp.types import CallToolResult
@@ -11,6 +11,7 @@ from portfolio_engine.data.store import DataStore
 from portfolio_engine.data.types import (
     CorporateAction,
     InstrumentRecord,
+    MacroPoint,
     MarketBar,
 )
 from portfolio_engine.mcp.audit import AuditTrail
@@ -220,3 +221,58 @@ async def test_mcp_compare_instruments(mem_store: DataStore) -> None:
     res_empty = await server.call_tool("compare_instruments", {"symbols": []})
     assert isinstance(res_empty, CallToolResult)
     assert res_empty.structured_content["status"] == "error"
+
+
+@pytest.mark.anyio
+async def test_mcp_macro_tools(mem_store: DataStore) -> None:
+    # Insert mock macro observation in store
+    mem_store.insert_macro_series(
+        [
+            MacroPoint(
+                series_id="T10Y2Y",
+                observation_date=date(2026, 10, 8),
+                publication_date=datetime(2026, 10, 8, 14, 30, tzinfo=UTC),
+                value=0.42,
+                provider="fred",
+            ),
+            MacroPoint(
+                series_id="BAMLH0A0HYM2",
+                observation_date=date(2026, 10, 8),
+                publication_date=datetime(2026, 10, 8, 14, 30, tzinfo=UTC),
+                value=3.15,
+                provider="fred",
+            ),
+        ]
+    )
+
+    server = create_mcp_server(role=McpRole.READ, store=mem_store)
+
+    # 1. Test get_macro_snapshot
+    res_snap = await server.call_tool("get_macro_snapshot", {})
+    assert isinstance(res_snap, CallToolResult)
+    assert not res_snap.is_error
+    snap = res_snap.structured_content
+    assert snap["status"] == "COMPLETED"
+    assert "active_quadrant" in snap
+    assert "credit_spread_hy" in snap
+    assert "yield_curve_spread_10y_2y" in snap
+
+    # 2. Test get_macro_series
+    res_series = await server.call_tool(
+        "get_macro_series",
+        {"series_ids": ["T10Y2Y", "BAMLH0A0HYM2"], "start_date": "2026-10-01"},
+    )
+    assert isinstance(res_series, CallToolResult)
+    assert not res_series.is_error
+    series_data = res_series.structured_content
+    assert series_data["status"] == "COMPLETED"
+    assert series_data["count"] >= 2
+    sids = [obs["series_id"] for obs in series_data["observations"]]
+    assert "T10Y2Y" in sids
+    assert "BAMLH0A0HYM2" in sids
+
+    # 3. Test empty series validation error
+    res_err = await server.call_tool("get_macro_series", {"series_ids": []})
+    assert isinstance(res_err, CallToolResult)
+    assert res_err.structured_content["status"] == "error"
+

@@ -379,8 +379,12 @@ class MacroIndicatorSeries(BaseModel):
     latest_value: float
     latest_date: str
     change_1y: float
+    change_1m: float = 0.0
     status_label: str
     status_color: str
+    frequency: str = "Journalier"
+    source: str = "St. Louis Fed (FRED)"
+    data_freshness_days: int = 0
     timeseries: list[MacroPointDto]
 
 
@@ -389,6 +393,8 @@ class MacroRegimeAnalysis(BaseModel):
 
     growth_status: str
     inflation_status: str
+    growth_score: float = 0.0
+    inflation_score: float = 0.0
     active_quadrant: str
     quadrant_label: str
     quadrant_description: str
@@ -399,6 +405,9 @@ class MacroRegimeAnalysis(BaseModel):
     fed_funds_rate: float
     cpi_inflation_yoy: float
     vix_index: float
+    credit_spread_hy: float = 0.0
+    real_yield_10y: float = 0.0
+    financial_stress_alert: bool = False
     indicators: list[MacroIndicatorSeries]
 
 

@@ -1782,6 +1782,148 @@ def create_mcp_server(
             ).to_dict()
 
     @tool()
+    def get_macro_snapshot() -> dict[str, Any]:
+        """Retrieve executive macroeconomic snapshot: quadrant, credit stress, yield curve, and alert status."""
+        t0 = time.perf_counter()
+        tool_name = "get_macro_snapshot"
+        try:
+            check_permission(McpRole.READ, active_role)
+            from portfolio_engine.app.services import compute_macro_regimes
+
+            regimes = compute_macro_regimes()
+            result = {
+                "status": "COMPLETED",
+                "active_quadrant": regimes.active_quadrant,
+                "quadrant_label": regimes.quadrant_label,
+                "quadrant_description": regimes.quadrant_description,
+                "growth_score": regimes.growth_score,
+                "growth_status": regimes.growth_status,
+                "inflation_score": regimes.inflation_score,
+                "inflation_status": regimes.inflation_status,
+                "yield_curve_spread_10y_2y": regimes.yield_curve_spread_10y_2y,
+                "yield_curve_inverted": regimes.yield_curve_inverted,
+                "real_yield_10y": regimes.real_yield_10y,
+                "credit_spread_hy": regimes.credit_spread_hy,
+                "vix_index": regimes.vix_index,
+                "fed_funds_rate": regimes.fed_funds_rate,
+                "cpi_inflation_yoy": regimes.cpi_inflation_yoy,
+                "financial_stress_alert": regimes.financial_stress_alert,
+                "favorable_assets": regimes.favorable_assets,
+                "unfavorable_assets": regimes.unfavorable_assets,
+            }
+            if audit:
+                audit.record(
+                    tool_name=tool_name,
+                    role=active_role.name,
+                    arguments={},
+                    status="SUCCESS",
+                    duration_ms=(time.perf_counter() - t0) * 1000.0,
+                )
+            return result
+        except McpError as exc:
+            if audit:
+                audit.record(
+                    tool_name=tool_name,
+                    role=active_role.name,
+                    arguments={},
+                    status="ERROR",
+                    duration_ms=(time.perf_counter() - t0) * 1000.0,
+                    error_code=exc.code,
+                    error_message=exc.message,
+                )
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(
+                code=McpErrorCode.INTERNAL_ERROR,
+                message=f"Failed to retrieve macro snapshot: {exc}",
+            ).to_dict()
+
+    @tool()
+    def get_macro_series(
+        series_ids: list[str],
+        start_date: str = "2015-01-01",
+        end_date: str | None = None,
+        as_of: str | None = None,
+    ) -> dict[str, Any]:
+        """Fetch point-in-time historical macroeconomic observations from DuckDB cache and FRED.
+
+        Supports series such as T10Y2Y, DFII10, BAMLH0A0HYM2, VIXCLS, CPIAUCSL, UNRATE, INDPRO, FEDFUNDS.
+        Prevents look-ahead bias in backtests by using the optional point-in-time 'as_of' publication cut-off.
+        """
+        t0 = time.perf_counter()
+        tool_name = "get_macro_series"
+        args = {
+            "series_ids": series_ids,
+            "start_date": start_date,
+            "end_date": end_date,
+            "as_of": as_of,
+        }
+        try:
+            check_permission(McpRole.READ, active_role)
+            from datetime import date
+            from portfolio_engine.data.store import get_default_datastore
+
+            if not series_ids:
+                return McpError(
+                    code=McpErrorCode.VALIDATION_ERROR,
+                    message="At least one series identifier must be provided.",
+                ).to_dict()
+
+            store = get_default_datastore()
+            end_d = end_date or str(date.today())
+
+            clean_ids = [s.strip().upper() for s in series_ids]
+            store.ensure_macro_series(clean_ids, start_date, end_d)
+
+            df = store.get_macro_series(clean_ids, as_of=as_of)
+            if df.empty:
+                result = {
+                    "status": "COMPLETED",
+                    "series_ids": clean_ids,
+                    "as_of": as_of,
+                    "count": 0,
+                    "observations": [],
+                }
+            else:
+                df["observation_date"] = df["observation_date"].astype(str)
+                df["publication_date"] = df["publication_date"].astype(str)
+                records = df.to_dict(orient="records")
+                result = {
+                    "status": "COMPLETED",
+                    "series_ids": clean_ids,
+                    "as_of": as_of,
+                    "count": len(records),
+                    "observations": records,
+                }
+
+            if audit:
+                audit.record(
+                    tool_name=tool_name,
+                    role=active_role.name,
+                    arguments=args,
+                    status="SUCCESS",
+                    duration_ms=(time.perf_counter() - t0) * 1000.0,
+                )
+            return result
+        except McpError as exc:
+            if audit:
+                audit.record(
+                    tool_name=tool_name,
+                    role=active_role.name,
+                    arguments=args,
+                    status="ERROR",
+                    duration_ms=(time.perf_counter() - t0) * 1000.0,
+                    error_code=exc.code,
+                    error_message=exc.message,
+                )
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(
+                code=McpErrorCode.INTERNAL_ERROR,
+                message=f"Failed to fetch macro series: {exc}",
+            ).to_dict()
+
+    @tool()
     def compute_efficient_frontier(
         universe: list[str],
         start_date: str = "2015-01-01",

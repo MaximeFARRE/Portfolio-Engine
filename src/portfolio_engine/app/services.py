@@ -1740,54 +1740,179 @@ def compute_macro_regimes(data_store: Any = None) -> MacroRegimeAnalysis:
     """Analyze macroeconomic indicators, yield curves and Dalio 4-regime quadrant."""
     from portfolio_engine.data.store import get_default_datastore
 
-    end_dt = date.today()
-    start_dt = date(end_dt.year - 10, 1, 1)
+    today = date.today()
+    start_dt = date(today.year - 10, 1, 1)
     store = data_store or get_default_datastore()
 
     series_meta = [
+        # Famille 1 : Taux & Courbe
         {
             "id": "T10Y2Y",
             "name": "Écart 10Y - 2Y (Pente de la Courbe)",
             "category": "Taux & Courbe",
             "unit": "%",
-            "fallback_val": 0.22,
+            "frequency": "Journalier",
+            "fallback_val": 0.44,
+        },
+        {
+            "id": "T10Y3M",
+            "name": "Écart 10Y - 3M (Pente Court Terme)",
+            "category": "Taux & Courbe",
+            "unit": "%",
+            "frequency": "Journalier",
+            "fallback_val": 0.99,
+        },
+        {
+            "id": "DGS10",
+            "name": "Rendement du Trésor US 10 Ans",
+            "category": "Taux & Courbe",
+            "unit": "%",
+            "frequency": "Journalier",
+            "fallback_val": 4.10,
+        },
+        {
+            "id": "DGS2",
+            "name": "Rendement du Trésor US 2 Ans",
+            "category": "Taux & Courbe",
+            "unit": "%",
+            "frequency": "Journalier",
+            "fallback_val": 3.85,
+        },
+        {
+            "id": "DFII10",
+            "name": "Taux Réel US 10 Ans (TIPS 10Y)",
+            "category": "Taux & Courbe",
+            "unit": "%",
+            "frequency": "Journalier",
+            "fallback_val": 2.87,
         },
         {
             "id": "FEDFUNDS",
             "name": "Taux Directeur FED (Federal Funds Rate)",
             "category": "Politique Monétaire",
             "unit": "%",
-            "fallback_val": 4.83,
+            "frequency": "Journalier",
+            "fallback_val": 3.75,
         },
+        # Famille 2 : Inflation & Anticipations
         {
             "id": "CPIAUCSL",
-            "name": "Indice des Prix à la Consommation (CPI)",
+            "name": "Indice des Prix à la Consommation (CPI Headline)",
             "category": "Inflation",
             "unit": "Indice",
-            "fallback_val": 314.5,
+            "frequency": "Mensuel",
+            "fallback_val": 334.1,
         },
+        {
+            "id": "CPILFESL",
+            "name": "Core CPI (Inflation Sous-Jacente)",
+            "category": "Inflation",
+            "unit": "Indice",
+            "frequency": "Mensuel",
+            "fallback_val": 337.8,
+        },
+        {
+            "id": "PCEPILFE",
+            "name": "Core PCE Price Index (Jauge Préférée FED)",
+            "category": "Inflation",
+            "unit": "Indice",
+            "frequency": "Mensuel",
+            "fallback_val": 130.5,
+        },
+        {
+            "id": "T5YIE",
+            "name": "Anticipations d'Inflation à 5 Ans (Breakeven 5Y)",
+            "category": "Inflation",
+            "unit": "%",
+            "frequency": "Journalier",
+            "fallback_val": 2.34,
+        },
+        # Famille 3 : Crédit & Liquidité
+        {
+            "id": "BAMLH0A0HYM2",
+            "name": "Spread High Yield US (ICE BofA OAS)",
+            "category": "Crédit & Liquidité",
+            "unit": "%",
+            "frequency": "Journalier",
+            "fallback_val": 3.15,
+        },
+        {
+            "id": "BAMLC0A0CM",
+            "name": "Spread Investment Grade US (ICE BofA OAS)",
+            "category": "Crédit & Liquidité",
+            "unit": "%",
+            "frequency": "Journalier",
+            "fallback_val": 0.82,
+        },
+        {
+            "id": "WALCL",
+            "name": "Bilan Total de la Réserve Fédérale",
+            "category": "Crédit & Liquidité",
+            "unit": "M$ ",
+            "frequency": "Hebdomadaire",
+            "fallback_val": 6747560.0,
+        },
+        {
+            "id": "WM2NS",
+            "name": "Masse Monétaire M2",
+            "category": "Crédit & Liquidité",
+            "unit": "Mds $",
+            "frequency": "Mensuel",
+            "fallback_val": 23305.0,
+        },
+        # Famille 4 : Croissance & Activité Économique
+        {
+            "id": "INDPRO",
+            "name": "Indice de la Production Industrielle US",
+            "category": "Croissance & Activité",
+            "unit": "Indice",
+            "frequency": "Mensuel",
+            "fallback_val": 103.1,
+        },
+        {
+            "id": "UNRATE",
+            "name": "Taux de Chômage Civil US",
+            "category": "Croissance & Activité",
+            "unit": "%",
+            "frequency": "Mensuel",
+            "fallback_val": 4.2,
+        },
+        {
+            "id": "SAHMREALTIME",
+            "name": "Règle de Sahm (Indicateur Récession)",
+            "category": "Croissance & Activité",
+            "unit": "Pts",
+            "frequency": "Mensuel",
+            "fallback_val": 0.0,
+        },
+        # Famille 5 : Risque & Sentiment
         {
             "id": "VIXCLS",
             "name": "Indice de Volatilité CBOE (VIX)",
-            "category": "Volatilité & Risque",
+            "category": "Volatilité & Sentiment",
             "unit": "Pts",
-            "fallback_val": 15.2,
+            "frequency": "Journalier",
+            "fallback_val": 15.41,
         },
     ]
 
     # Ensure series are cached in DuckDB
     try:
         store.ensure_macro_series(
-            [meta["id"] for meta in series_meta], start_dt, end_dt
+            [meta["id"] for meta in series_meta], start_dt, today
         )
     except Exception as err:
         logger.warning("Failed to refresh macro series from external provider: %s", err)
 
     indicators: list[MacroIndicatorSeries] = []
+    series_data_map: dict[str, pd.DataFrame] = {}
 
     for meta in series_meta:
         sid = str(meta["id"])
         df_pts = store.get_macro_series(sid)
+        series_data_map[sid] = df_pts
+
+        freq = str(meta.get("frequency", "Journalier"))
 
         if df_pts.empty:
             indicators.append(
@@ -1797,10 +1922,14 @@ def compute_macro_regimes(data_store: Any = None) -> MacroRegimeAnalysis:
                     category=str(meta["category"]),
                     unit=str(meta["unit"]),
                     latest_value=float(str(meta["fallback_val"])),
-                    latest_date=str(end_dt),
+                    latest_date=str(today),
                     change_1y=0.0,
+                    change_1m=0.0,
                     status_label="Données indisponibles (erreur source)",
                     status_color="#94A3B8",
+                    frequency=freq,
+                    source="St. Louis Fed (FRED)",
+                    data_freshness_days=0,
                     timeseries=[],
                 )
             )
@@ -1813,46 +1942,89 @@ def compute_macro_regimes(data_store: Any = None) -> MacroRegimeAnalysis:
             for _, row in df_monthly.iterrows()
         ]
 
-        latest_val = (
-            float(df_pts.iloc[-1]["value"])
-            if not df_pts.empty
-            else float(str(meta["fallback_val"]))
-        )
-        latest_date = (
-            str(df_pts.iloc[-1]["observation_date"])[:10]
-            if not df_pts.empty
-            else str(end_dt)
-        )
+        latest_obs = df_pts.iloc[-1]
+        latest_val = float(latest_obs["value"])
+        latest_date_str = str(latest_obs["observation_date"])[:10]
+        latest_dt = pd.to_datetime(latest_date_str).date()
+        freshness_days = max(0, (today - latest_dt).days)
+
         val_1y_ago = float(dto_list[-13].value) if len(dto_list) >= 13 else latest_val
         change_1y = latest_val - val_1y_ago
 
+        # 1-month change
+        val_1m_ago = float(dto_list[-2].value) if len(dto_list) >= 2 else latest_val
+        change_1m = latest_val - val_1m_ago
+
+        # Qualitative status labels and colors
         if sid == "T10Y2Y":
-            status_label = (
-                "Courbe Inversée (Alerte Récession)"
-                if latest_val < 0.0
-                else "Courbe Normale (Pente Positive)"
-            )
-            status_color = "#DC2626" if latest_val < 0.0 else "#059669"
+            if latest_val < 0.0:
+                status_label = "Courbe Inversée (Alerte Récession)"
+                status_color = "#DC2626"
+            elif latest_val < 0.6:
+                status_label = "Pente Faible / Neutre"
+                status_color = "#D97706"
+            else:
+                status_label = "Pente Positive Saine"
+                status_color = "#059669"
+        elif sid == "T10Y3M":
+            if latest_val < 0.0:
+                status_label = "Inversion Court Terme"
+                status_color = "#DC2626"
+            else:
+                status_label = "Pente Positive"
+                status_color = "#059669"
+        elif sid == "DFII10":
+            if latest_val > 2.0:
+                status_label = "Taux Réel Restrictif (>2%)"
+                status_color = "#D97706"
+            elif latest_val > 0.0:
+                status_label = "Taux Réel Modéré"
+                status_color = "#059669"
+            else:
+                status_label = "Taux Réel Négatif"
+                status_color = "#2563EB"
+        elif sid == "BAMLH0A0HYM2":
+            if latest_val > 5.5:
+                status_label = "Stress Crédit Sévère (>5.5%)"
+                status_color = "#DC2626"
+            elif latest_val > 4.0:
+                status_label = "Tensions Crédit Modérées"
+                status_color = "#D97706"
+            else:
+                status_label = "Crédit Résilient (<4.0%)"
+                status_color = "#059669"
         elif sid == "FEDFUNDS":
-            status_label = (
-                "Plateau Restrictif"
-                if latest_val > 4.0
-                else "Politique Neutre / Accommodante"
-            )
-            status_color = "#2563EB"
+            if latest_val > 4.5:
+                status_label = "Plateau Restrictif"
+                status_color = "#2563EB"
+            elif latest_val > 2.5:
+                status_label = "Politique Neutre"
+                status_color = "#059669"
+            else:
+                status_label = "Politique Accommodante"
+                status_color = "#10B981"
         elif sid == "VIXCLS":
-            status_label = (
-                "Marché Complaisant (<16)"
-                if latest_val < 16.0
-                else ("Stress Modéré" if latest_val < 25.0 else "Zone de Panique (>25)")
-            )
-            status_color = (
-                "#059669"
-                if latest_val < 16.0
-                else ("#D97706" if latest_val < 25.0 else "#DC2626")
-            )
+            if latest_val < 16.0:
+                status_label = "Marché Complaisant (<16)"
+                status_color = "#059669"
+            elif latest_val < 25.0:
+                status_label = "Volatilité Normale (16-25)"
+                status_color = "#D97706"
+            else:
+                status_label = "Zone de Panique (>25)"
+                status_color = "#DC2626"
+        elif sid == "SAHMREALTIME":
+            if latest_val >= 0.50:
+                status_label = "Alerte Récession Sahm (>=0.50)"
+                status_color = "#DC2626"
+            else:
+                status_label = "Hors Alerte Récession"
+                status_color = "#059669"
+        elif sid in ("CPIAUCSL", "CPILFESL", "PCEPILFE"):
+            status_label = f"Variation 1 an : {change_1y:+.1f} pts"
+            status_color = "#059669" if change_1m <= 0.2 else "#D97706"
         else:
-            status_label = "Inflation Surveillée"
+            status_label = "Tendance Stable"
             status_color = "#059669"
 
         indicators.append(
@@ -1862,114 +2034,179 @@ def compute_macro_regimes(data_store: Any = None) -> MacroRegimeAnalysis:
                 category=str(meta["category"]),
                 unit=str(meta["unit"]),
                 latest_value=latest_val,
-                latest_date=latest_date,
+                latest_date=latest_date_str,
                 change_1y=change_1y,
+                change_1m=change_1m,
                 status_label=status_label,
                 status_color=status_color,
+                frequency=freq,
+                source="St. Louis Fed (FRED)",
+                data_freshness_days=freshness_days,
                 timeseries=dto_list,
             )
         )
 
+    # Key metric extractions
     t10y2y_val = next(
-        (i.latest_value for i in indicators if i.series_id == "T10Y2Y"), 0.22
+        (i.latest_value for i in indicators if i.series_id == "T10Y2Y"), 0.44
+    )
+    t10y3m_val = next(
+        (i.latest_value for i in indicators if i.series_id == "T10Y3M"), 0.99
     )
     fedfunds_val = next(
-        (i.latest_value for i in indicators if i.series_id == "FEDFUNDS"), 4.83
+        (i.latest_value for i in indicators if i.series_id == "FEDFUNDS"), 3.75
     )
     vix_val = next(
-        (i.latest_value for i in indicators if i.series_id == "VIXCLS"), 15.2
+        (i.latest_value for i in indicators if i.series_id == "VIXCLS"), 15.41
+    )
+    hy_spread_val = next(
+        (i.latest_value for i in indicators if i.series_id == "BAMLH0A0HYM2"), 3.15
+    )
+    real_yield_val = next(
+        (i.latest_value for i in indicators if i.series_id == "DFII10"), 2.87
+    )
+    sahm_val = next(
+        (i.latest_value for i in indicators if i.series_id == "SAHMREALTIME"), 0.0
     )
 
-    cpi_indicator = next((i for i in indicators if i.series_id == "CPIAUCSL"), None)
-    if cpi_indicator and len(cpi_indicator.timeseries) >= 13:
-        cpi_now = cpi_indicator.timeseries[-1].value
-        cpi_prev = cpi_indicator.timeseries[-13].value
+    cpi_ind = next((i for i in indicators if i.series_id == "CPIAUCSL"), None)
+    if cpi_ind and len(cpi_ind.timeseries) >= 13:
+        cpi_now = cpi_ind.timeseries[-1].value
+        cpi_prev = cpi_ind.timeseries[-13].value
         cpi_yoy = float((cpi_now / cpi_prev) - 1.0) * 100.0 if cpi_prev > 0 else 2.8
     else:
         cpi_yoy = 2.8
 
-    is_inverted = t10y2y_val < 0.0
-    growth_status = (
-        "Ralentissement" if is_inverted or vix_val > 22.0 else "Expansion Modérée"
-    )
-    inflation_status = "Inflation Élevée" if cpi_yoy > 3.2 else "Désinflation / Modérée"
+    # Dynamic composite growth momentum
+    growth_score = 0.0
+    indpro_ind = next((i for i in indicators if i.series_id == "INDPRO"), None)
+    if indpro_ind and len(indpro_ind.timeseries) >= 13:
+        p_now = indpro_ind.timeseries[-1].value
+        p_3m = indpro_ind.timeseries[-4].value if len(indpro_ind.timeseries) >= 4 else p_now
+        p_12m = indpro_ind.timeseries[-13].value
+        accel_indpro = ((p_now / p_3m - 1.0) * 4.0) - (p_now / p_12m - 1.0)
+        growth_score += float(np.clip(accel_indpro * 10.0, -0.6, 0.6))
 
-    if (
-        growth_status == "Expansion Modérée"
-        and inflation_status == "Désinflation / Modérée"
-    ):
+    unrate_ind = next((i for i in indicators if i.series_id == "UNRATE"), None)
+    if unrate_ind and len(unrate_ind.timeseries) >= 4:
+        u_now = unrate_ind.timeseries[-1].value
+        u_3m = unrate_ind.timeseries[-4].value
+        delta_u = u_now - u_3m
+        growth_score -= float(np.clip(delta_u * 0.8, -0.4, 0.4))
+
+    # Curve slope contribution to growth
+    growth_score += 0.2 if t10y2y_val > 0.3 else (-0.3 if t10y2y_val < 0.0 else 0.0)
+    growth_score = float(np.clip(growth_score, -1.0, 1.0))
+
+    # Dynamic composite inflation momentum
+    inflation_score = 0.0
+    if cpi_ind and len(cpi_ind.timeseries) >= 13:
+        c_now = cpi_ind.timeseries[-1].value
+        c_3m = cpi_ind.timeseries[-4].value if len(cpi_ind.timeseries) >= 4 else c_now
+        c_12m = cpi_ind.timeseries[-13].value
+        accel_cpi = ((c_now / c_3m - 1.0) * 4.0) - (c_now / c_12m - 1.0)
+        inflation_score += float(np.clip(accel_cpi * 12.0, -0.7, 0.7))
+
+    t5yie_ind = next((i for i in indicators if i.series_id == "T5YIE"), None)
+    if t5yie_ind and len(t5yie_ind.timeseries) >= 7:
+        b_now = t5yie_ind.timeseries[-1].value
+        b_6m = t5yie_ind.timeseries[-7].value
+        delta_b = b_now - b_6m
+        inflation_score += float(np.clip(delta_b * 0.4, -0.3, 0.3))
+
+    inflation_score = float(np.clip(inflation_score, -1.0, 1.0))
+
+    is_inverted = t10y2y_val < 0.0 or t10y3m_val < 0.0
+    growth_status = "Expansion (Accélération)" if growth_score >= 0.0 else "Ralentissement (Décélération)"
+    inflation_status = "Inflation en Hausse" if inflation_score >= 0.0 else "Désinflation / Modérée"
+
+    # Bridgewater All-Weather Quadrants
+    if growth_score >= 0.0 and inflation_score < 0.0:
         active_quad = "goldilocks"
         quad_lbl = "Régime 1 : Goldilocks & Expansion"
         quad_desc = (
-            "Croissance résiliente et désinflation. Contexte historiquement "
-            "favorable aux actifs risqués."
+            "Croissance en accélération et désinflation. Contexte macroéconomique historiquement "
+            "le plus porteur pour les actifs risqués (actions larges, tech, crédit d'entreprise)."
         )
         fav = [
             "Actions US Large Cap (SPY/QQQ)",
             "Actions Internationales (VEA)",
             "Obligations Crédit IG (LQD)",
         ]
-        unfav = ["Cash / T-Bills (SHY)", "Obligations Long Terme (TLT)"]
-    elif (
-        growth_status == "Expansion Modérée" and inflation_status == "Inflation Élevée"
-    ):
+        unfav = ["Cash / T-Bills (SHY)", "Matières Premières Énergétiques"]
+    elif growth_score >= 0.0 and inflation_score >= 0.0:
         active_quad = "overheating"
-        quad_lbl = "Régime 2 : Surchauffe & Inflation"
+        quad_lbl = "Régime 2 : Surchauffe & Reflation"
         quad_desc = (
-            "Forte demande et pressions sur les prix. Hausse des taux directeurs."
+            "Activité économique soutenue conjuguée à des pressions inflationnistes en hausse. "
+            "Hausse des taux réels et surperformance des actifs tangibles et value."
         )
         fav = [
             "Matières Premières (DBC)",
-            "Or (GLD)",
+            "Or & Métaux Précieux (GLD)",
             "Obligations Indexées Inflation (TIPS)",
+            "Actions Value & Énergie",
         ]
         unfav = [
-            "Obligations Souveraines Nominales Longues",
-            "Actions de Croissance à Haute Valorisation",
+            "Obligations Souveraines Longues (TLT)",
+            "Actions de Croissance à Forte Duration",
         ]
-    elif growth_status == "Ralentissement" and inflation_status == "Inflation Élevée":
+    elif growth_score < 0.0 and inflation_score >= 0.0:
         active_quad = "stagflation"
         quad_lbl = "Régime 3 : Stagflation"
         quad_desc = (
-            "Ralentissement économique conjugué à une inflation tenace. "
-            "Environnement le plus exigeant pour les allocations traditionnelles."
+            "Ralentissement économique conjugué à une inflation persistante. Contexte le plus "
+            "exigeant pour les portefeuilles équilibrés classiques 60/40."
         )
         fav = [
-            "Or (GLD)",
-            "Cash & Court Terme (SHY)",
-            "Secteur Énergie & Matières Premières",
-        ]
-        unfav = ["Actions Cycliques", "Obligations Long Terme"]
-    else:
-        active_quad = "recession"
-        quad_lbl = "Régime 4 : Déflation & Récession"
-        quad_desc = (
-            "Contraction de l'activité économique et baisse de l'inflation. "
-            "Fuite vers la qualité souveraine."
-        )
-        fav = [
-            "Obligations d'État US Long Terme (TLT)",
-            "Obligations Moyen Terme (IEF)",
-            "Cash (SHY)",
+            "Or & Valeurs Refuges (GLD)",
+            "Cash & Monétaire Court Terme (SHY)",
+            "Matières Premières Sélectives",
+            "TIPS Court Terme",
         ]
         unfav = [
-            "Actions Cycliques & Marchés Émergents (EEM)",
-            "Matières Premières (DBC)",
+            "Actions Cycliques & Petites Capitalisations",
+            "Crédit High Yield",
+            "Tech non-rentable",
         ]
+    else:
+        active_quad = "deflation"
+        quad_lbl = "Régime 4 : Contraction / Déflation"
+        quad_desc = (
+            "Ralentissement de l'activité économique et chute des anticipations d'inflation. "
+            "Fuite vers la sécurité souveraine et recherche de duration obligataire."
+        )
+        fav = [
+            "Obligations Souveraines Longues (TLT)",
+            "Cash & Monétaire USD (BIL/SHY)",
+            "Actions Défensives (Santé/Conso de base)",
+        ]
+        unfav = [
+            "Matières Premières",
+            "Actions Cycliques",
+            "Obligations High Yield",
+        ]
+
+    stress_alert = bool(hy_spread_val > 5.5 or vix_val > 25.0 or sahm_val >= 0.50)
 
     return MacroRegimeAnalysis(
         growth_status=growth_status,
         inflation_status=inflation_status,
+        growth_score=round(growth_score, 3),
+        inflation_score=round(inflation_score, 3),
         active_quadrant=active_quad,
         quadrant_label=quad_lbl,
         quadrant_description=quad_desc,
         favorable_assets=fav,
         unfavorable_assets=unfav,
-        yield_curve_spread_10y_2y=t10y2y_val,
+        yield_curve_spread_10y_2y=round(t10y2y_val, 3),
         yield_curve_inverted=is_inverted,
-        fed_funds_rate=fedfunds_val,
-        cpi_inflation_yoy=cpi_yoy,
-        vix_index=vix_val,
+        fed_funds_rate=round(fedfunds_val, 2),
+        cpi_inflation_yoy=round(cpi_yoy, 2),
+        vix_index=round(vix_val, 2),
+        credit_spread_hy=round(hy_spread_val, 2),
+        real_yield_10y=round(real_yield_val, 2),
+        financial_stress_alert=stress_alert,
         indicators=indicators,
     )
 
