@@ -99,3 +99,36 @@ def test_execution_config_rejects_invalid_rates() -> None:
         ExecutionConfig(transaction_cost_rate=1.0)
     with pytest.raises(ValueError, match="financing_days_per_year"):
         ExecutionConfig(financing_days_per_year=0.0)
+    with pytest.raises(ValueError, match="buy_cost_rate"):
+        ExecutionConfig(buy_cost_rate=1.0)
+    with pytest.raises(ValueError, match="sell_cost_rate"):
+        ExecutionConfig(sell_cost_rate=1.0)
+    with pytest.raises(ValueError, match="rates"):
+        ExecutionConfig(fixed_buy_cost=-1.0)
+
+
+def test_execute_orders_with_asymmetric_and_fixed_costs() -> None:
+    # Portfolio starts with 1000 cash and 2 SPY
+    # Sell 1 SPY at 100 (slippage 0): sell cost is 0.02 (2%) + 5.0 fixed -> notional 100, cost 7.0 -> net proceeds 93.0
+    # Cash becomes 1000 + 93 = 1093.0
+    # Buy 2 SPY at 100 (slippage 0): buy cost is 0.01 (1%) + 2.0 fixed -> notional 200, cost 4.0 -> net cost 204.0
+    # Remaining cash: 1093 - 204 = 889.0
+    config = ExecutionConfig(
+        buy_cost_rate=0.01,
+        sell_cost_rate=0.02,
+        fixed_buy_cost=2.0,
+        fixed_sell_cost=5.0,
+    )
+    portfolio, fills = execute_orders(
+        Portfolio(positions=(Position(SPY, 2.0),), cash=1_000.0),
+        (Order(SPY, -1.0), Order(SPY, 2.0)),
+        {"SPY": 100.0},
+        config,
+    )
+    assert len(fills) == 2
+    sell_fill = [f for f in fills if f.order.quantity < 0][0]
+    buy_fill = [f for f in fills if f.order.quantity > 0][0]
+    assert sell_fill.transaction_cost == pytest.approx(7.0)
+    assert buy_fill.transaction_cost == pytest.approx(4.0)
+    assert portfolio.cash == pytest.approx(889.0)
+    assert portfolio.positions == (Position(SPY, 3.0),)

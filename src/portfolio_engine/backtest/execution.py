@@ -16,6 +16,10 @@ class ExecutionConfig:
     """Explicit proportional execution and one-period financing assumptions."""
 
     transaction_cost_rate: float = 0.0
+    buy_cost_rate: float | None = None
+    sell_cost_rate: float | None = None
+    fixed_buy_cost: float = 0.0
+    fixed_sell_cost: float = 0.0
     slippage_rate: float = 0.0
     annual_cash_rate: float = 0.0
     annual_cash_borrow_rate: float = 0.0
@@ -24,13 +28,23 @@ class ExecutionConfig:
     financing_days_per_year: float = 365.0
 
     def __post_init__(self) -> None:
-        rates = (
+        rates = [
             self.transaction_cost_rate,
             self.slippage_rate,
             self.annual_cash_rate,
             self.annual_cash_borrow_rate,
             self.annual_short_borrow_rate,
-        )
+            self.fixed_buy_cost,
+            self.fixed_sell_cost,
+        ]
+        if self.buy_cost_rate is not None:
+            rates.append(self.buy_cost_rate)
+            if self.buy_cost_rate >= 1.0:
+                raise ValueError("buy_cost_rate must be less than one")
+        if self.sell_cost_rate is not None:
+            rates.append(self.sell_cost_rate)
+            if self.sell_cost_rate >= 1.0:
+                raise ValueError("sell_cost_rate must be less than one")
         if any(not isfinite(rate) or rate < 0.0 for rate in rates):
             raise ValueError("execution rates must be finite and non-negative")
         if self.transaction_cost_rate >= 1.0:
@@ -99,12 +113,33 @@ def execute_orders(
     buy_scale = 1.0
     if not allow_borrowing and buys:
         required_cash = sum(
-            order.quantity
-            * _execution_price(order, prices, config)
-            * (1.0 + config.transaction_cost_rate)
+            order.quantity * _execution_price(order, prices, config)
+            + _cost_for_order(order, _execution_price(order, prices, config), config)
             for order in buys
         )
-        buy_scale = min(max(cash, 0.0) / required_cash, 1.0)
+        if required_cash > cash and required_cash > 0.0:
+            total_fixed = sum(config.fixed_buy_cost for _ in buys)
+            available_for_notional = max(cash - total_fixed, 0.0)
+            required_variable = sum(
+                order.quantity
+                * _execution_price(order, prices, config)
+                * (
+                    1.0
+                    + (
+                        config.buy_cost_rate
+                        if config.buy_cost_rate is not None
+                        else config.transaction_cost_rate
+                    )
+                )
+                for order in buys
+            )
+            buy_scale = (
+                min(available_for_notional / required_variable, 1.0)
+                if required_variable > 0.0
+                else 0.0
+            )
+        else:
+            buy_scale = 1.0
 
     for order in buys:
         executed_quantity = order.quantity * buy_scale
@@ -113,7 +148,8 @@ def execute_orders(
         executed_order = Order(order.instrument, executed_quantity)
         cash = _apply_order(executed_order, prices, config, quantities, cash, fills)
 
-    if not allow_borrowing and cash < -1e-10:
+    cash_tolerance = max(1e-6, 1e-8 * max(abs(cash), abs(portfolio.cash)))
+    if not allow_borrowing and cash < -cash_tolerance:
         raise RuntimeError("cash-feasible execution unexpectedly created borrowing")
 
     positions = tuple(
@@ -126,6 +162,23 @@ def execute_orders(
     return Portfolio(positions, final_cash, portfolio.base_currency), tuple(fills)
 
 
+def _cost_for_order(
+    order: Order, execution_price: float, config: ExecutionConfig
+) -> float:
+    """Compute directional variable and fixed transaction cost for one order."""
+    rate = (
+        config.buy_cost_rate
+        if order.quantity > 0.0 and config.buy_cost_rate is not None
+        else (
+            config.sell_cost_rate
+            if order.quantity < 0.0 and config.sell_cost_rate is not None
+            else config.transaction_cost_rate
+        )
+    )
+    fixed = config.fixed_buy_cost if order.quantity > 0.0 else config.fixed_sell_cost
+    return abs(order.quantity * execution_price) * rate + fixed
+
+
 def _apply_order(
     order: Order,
     prices: Mapping[str, float],
@@ -136,9 +189,7 @@ def _apply_order(
 ) -> float:
     """Apply one already-sized order to mutable execution accumulators."""
     execution_price = _execution_price(order, prices, config)
-    transaction_cost = (
-        abs(order.quantity * execution_price) * config.transaction_cost_rate
-    )
+    transaction_cost = _cost_for_order(order, execution_price, config)
     cash -= order.quantity * execution_price + transaction_cost
     quantities[order.instrument] = (
         quantities.get(order.instrument, 0.0) + order.quantity
