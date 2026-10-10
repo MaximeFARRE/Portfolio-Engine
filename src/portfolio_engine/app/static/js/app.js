@@ -1658,37 +1658,43 @@ class PortfolioStudioApp {
         minDD = Math.min(minDD, pt.benchmark_drawdown * 100);
       }
     });
+    // Ensure minDD is strictly negative with a floor of at least -5%
     minDD = Math.min(minDD * 1.1, -5.0);
 
-    const xScale = (i) => padding.left + (i / (pts.length - 1)) * plotW;
-    const yScale = (val) => padding.top + ((val - 0) / (minDD - 0)) * plotH;
+    const nPts = Math.max(1, pts.length - 1);
+    const xScale = (i) => padding.left + (i / nPts) * plotW;
+    const yScale = (val) => {
+      const clampedVal = Math.min(0, Math.max(minDD * 1.05, val));
+      const ratio = minDD !== 0 ? (clampedVal - 0) / (minDD - 0) : 0;
+      return Math.max(padding.top, Math.min(height - padding.bottom, padding.top + ratio * plotH));
+    };
 
     let portDDP = '';
     let benchDDP = '';
     let areaDDP = '';
 
     pts.forEach((pt, i) => {
-      const p = pt.portfolio_drawdown * 100;
-      const b = pt.benchmark_drawdown !== null ? pt.benchmark_drawdown * 100 : null;
+      const p = Math.min(0, pt.portfolio_drawdown * 100);
+      const b = pt.benchmark_drawdown !== null ? Math.min(0, pt.benchmark_drawdown * 100) : null;
       const x = xScale(i);
       const py = yScale(p);
 
       if (i === 0) {
-        portDDP += `M ${x} ${py}`;
-        areaDDP += `M ${x} ${yScale(0)} L ${x} ${py}`;
+        portDDP += `M ${x.toFixed(1)} ${py.toFixed(1)}`;
+        areaDDP += `M ${x.toFixed(1)} ${yScale(0).toFixed(1)} L ${x.toFixed(1)} ${py.toFixed(1)}`;
       } else {
-        portDDP += ` L ${x} ${py}`;
-        areaDDP += ` L ${x} ${py}`;
+        portDDP += ` L ${x.toFixed(1)} ${py.toFixed(1)}`;
+        areaDDP += ` L ${x.toFixed(1)} ${py.toFixed(1)}`;
       }
 
       if (b !== null) {
         const by = yScale(b);
-        if (!benchDDP) benchDDP += `M ${x} ${by}`;
-        else benchDDP += ` L ${x} ${by}`;
+        if (!benchDDP) benchDDP += `M ${x.toFixed(1)} ${by.toFixed(1)}`;
+        else benchDDP += ` L ${x.toFixed(1)} ${by.toFixed(1)}`;
       }
     });
 
-    areaDDP += ` L ${xScale(pts.length - 1)} ${yScale(0)} Z`;
+    areaDDP += ` L ${xScale(pts.length - 1).toFixed(1)} ${yScale(0).toFixed(1)} Z`;
 
     let gridSvg = '';
     const numSteps = 4;
@@ -1696,22 +1702,46 @@ class PortfolioStudioApp {
       const val = (s / numSteps) * minDD;
       const gy = yScale(val);
       gridSvg += `
-        <line x1="${padding.left}" y1="${gy}" x2="${width - padding.right}" y2="${gy}" stroke="#E2E8F0" stroke-dasharray="3,3" />
-        <text x="${padding.left - 8}" y="${gy + 4}" fill="#64748B" font-size="9.5" font-family="JetBrains Mono" text-anchor="end">${val.toFixed(0)}%</text>
+        <line x1="${padding.left}" y1="${gy.toFixed(1)}" x2="${width - padding.right}" y2="${gy.toFixed(1)}" stroke="#E2E8F0" stroke-dasharray="3,3" />
+        <text x="${padding.left - 8}" y="${(gy + 4).toFixed(1)}" fill="#64748B" font-size="9.5" font-family="JetBrains Mono" text-anchor="end">${val.toFixed(0)}%</text>
+      `;
+    }
+
+    // Baseline at 0%
+    gridSvg += `
+      <line x1="${padding.left}" y1="${yScale(0).toFixed(1)}" x2="${width - padding.right}" y2="${yScale(0).toFixed(1)}" stroke="#CBD5E1" stroke-width="1.2" />
+    `;
+
+    // Date ticks on X axis (start, middle, end)
+    if (pts.length > 1) {
+      const firstDate = pts[0].date || '';
+      const midIdx = Math.floor(pts.length / 2);
+      const midDate = pts[midIdx]?.date || '';
+      const lastDate = pts[pts.length - 1].date || '';
+
+      gridSvg += `
+        <text x="${padding.left}" y="${height - 8}" fill="#64748B" font-size="9" font-family="JetBrains Mono" text-anchor="start">${firstDate}</text>
+        <text x="${width / 2}" y="${height - 8}" fill="#64748B" font-size="9" font-family="JetBrains Mono" text-anchor="middle">${midDate}</text>
+        <text x="${width - padding.right}" y="${height - 8}" fill="#64748B" font-size="9" font-family="JetBrains Mono" text-anchor="end">${lastDate}</text>
       `;
     }
 
     this.svgDrawdownChart.innerHTML = `
       <defs>
+        <clipPath id="ddClip">
+          <rect x="${padding.left}" y="${padding.top}" width="${plotW}" height="${plotH}" />
+        </clipPath>
         <linearGradient id="ddAreaGrad" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stop-color="#DC2626" stop-opacity="0.05"/>
           <stop offset="100%" stop-color="#DC2626" stop-opacity="0.25"/>
         </linearGradient>
       </defs>
       ${gridSvg}
-      <path d="${areaDDP}" fill="url(#ddAreaGrad)" />
-      ${benchDDP ? `<path d="${benchDDP}" fill="none" stroke="#D97706" stroke-width="1.6" stroke-dasharray="3,3" opacity="0.8" />` : ''}
-      <path d="${portDDP}" fill="none" stroke="#DC2626" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" />
+      <g clip-path="url(#ddClip)">
+        <path d="${areaDDP}" fill="url(#ddAreaGrad)" />
+        ${benchDDP ? `<path d="${benchDDP}" fill="none" stroke="#D97706" stroke-width="1.6" stroke-dasharray="3,3" opacity="0.8" />` : ''}
+        <path d="${portDDP}" fill="none" stroke="#DC2626" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" />
+      </g>
     `;
   }
 
