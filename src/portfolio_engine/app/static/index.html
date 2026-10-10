@@ -759,6 +759,37 @@
               <div class="factors-layout" id="factors-container"></div>
             </div>
 
+            <!-- Attribution Historique par Régime Macroéconomique (Point-in-Time ALFRED / FRED) -->
+            <div class="split-card" id="macro-regime-attribution-card">
+              <div class="card-header" style="flex-wrap: wrap; gap: 8px;">
+                <div class="header-titles">
+                  <h3>Attribution Historique par Régime Macroéconomique (Ray Dalio)</h3>
+                  <span class="card-hint">Évaluation empirique causale Point-in-Time (ALFRED / FRED) : performance, volatilité et alpha réalisés dans chaque quadrant économique</span>
+                </div>
+                <div class="macro-attrib-source-badge" style="font-size: 11px; padding: 4px 10px; background: rgba(59, 130, 246, 0.12); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.25); border-radius: 9999px;">Point-in-Time Strict (ALFRED/FRED)</div>
+              </div>
+              <div class="table-container" style="padding: 12px 20px; overflow-x: auto;">
+                <table class="compare-metrics-table" id="macro-regimes-attribution-table">
+                  <thead>
+                    <tr>
+                      <th>Quadrant Macroéconomique</th>
+                      <th>Temps Passé</th>
+                      <th>CAGR Portefeuille</th>
+                      <th>Volatilité</th>
+                      <th>Ratio Sharpe</th>
+                      <th>Max Drawdown</th>
+                      <th>CAGR Benchmark</th>
+                      <th>Rendement Actif</th>
+                      <th>Actifs Clés</th>
+                    </tr>
+                  </thead>
+                  <tbody id="macro-regimes-attribution-tbody">
+                    <tr><td colspan="9" style="text-align: center; color: var(--text-muted); padding: 1.5rem;">Lancez une analyse pour afficher l'attribution par régime.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
             </div>
           </details>
 
@@ -1453,6 +1484,34 @@
                   <div style="font-size: 11px; text-transform: uppercase; color: var(--text-muted); font-weight: 600;">Sensibilité Volatilité (VIX)</div>
                   <div style="font-size: 16px; font-weight: 700; color: #a855f7; margin: 4px 0;" id="macro-sens-vol">Bêta Standard</div>
                   <div style="font-size: 11px; color: var(--text-muted);">Comportement lors des chocs de volatilité</div>
+                </div>
+              </div>
+
+              <!-- Macro x Portfolio Historical Regime Performance Breakdown -->
+              <div style="margin-top: 14px;">
+                <div style="font-size: 13px; font-weight: 600; color: var(--text-main); margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+                  <span>Performance Historique du Portefeuille Studio par Cadran Dalio (Point-in-Time)</span>
+                  <span id="macro-view-attrib-methodology" style="font-size: 11px; font-weight: 500; color: #60a5fa;">Sans Biais de Regard (ALFRED/FRED)</span>
+                </div>
+                <div class="table-container" style="overflow-x: auto;">
+                  <table class="compare-metrics-table" id="macro-view-regimes-table">
+                    <thead>
+                      <tr>
+                        <th>Quadrant Macroéconomique</th>
+                        <th>Temps Passé</th>
+                        <th>CAGR Portefeuille</th>
+                        <th>Volatilité</th>
+                        <th>Ratio Sharpe</th>
+                        <th>Max Drawdown</th>
+                        <th>CAGR Benchmark</th>
+                        <th>Rendement Actif</th>
+                        <th>Actifs Clés</th>
+                      </tr>
+                    </thead>
+                    <tbody id="macro-view-regimes-tbody">
+                      <tr><td colspan="9" style="text-align: center; color: var(--text-muted); padding: 1rem;">Lancez une analyse dans le Studio pour visualiser le comportement par régime.</td></tr>
+                    </tbody>
+                  </table>
                 </div>
               </div>
             </div>

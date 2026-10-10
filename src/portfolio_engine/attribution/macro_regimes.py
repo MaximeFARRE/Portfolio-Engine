@@ -76,7 +76,7 @@ REGIME_METADATA = {
 
 def classify_historical_macro_regimes(
     trading_dates: pd.DatetimeIndex,
-    store: DataStore,
+    store: DataStore | None = None,
     provider: BaseDataProvider | None = None,
     fetch_if_missing: bool = True,
 ) -> pd.DataFrame:
@@ -87,7 +87,7 @@ def classify_historical_macro_regimes(
 
     Args:
         trading_dates: DatetimeIndex of evaluation trading sessions.
-        store: DuckDB analytical DataStore.
+        store: Optional DuckDB analytical DataStore (defaults to get_default_datastore).
         provider: Optional data provider to fetch missing series from FRED/ALFRED.
         fetch_if_missing: If True, fetches missing observations from provider.
 
@@ -99,6 +99,11 @@ def classify_historical_macro_regimes(
         return pd.DataFrame(
             columns=["regime", "regime_label", "growth_score", "inflation_score", "stress_alert"]
         )
+
+    if store is None:
+        from portfolio_engine.data.store import get_default_datastore
+
+        store = get_default_datastore()
 
     # Standardize dates
     clean_dates = pd.DatetimeIndex(trading_dates).sort_values().drop_duplicates()

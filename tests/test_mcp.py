@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime
 
+import pandas as pd
 import pytest
 from mcp.types import CallToolResult
 
@@ -275,4 +276,89 @@ async def test_mcp_macro_tools(mem_store: DataStore) -> None:
     res_err = await server.call_tool("get_macro_series", {"series_ids": []})
     assert isinstance(res_err, CallToolResult)
     assert res_err.structured_content["status"] == "error"
+
+
+@pytest.mark.anyio
+async def test_mcp_portfolio_macro_attribution(mem_store: DataStore) -> None:
+    import json
+    from portfolio_engine.mcp.backtest_runner import init_backtest_schema
+
+    server = create_mcp_server(role=McpRole.READ, store=mem_store)
+
+    # 1. Invalid args (neither universe nor experiment_id)
+    res_err = await server.call_tool("get_portfolio_macro_attribution", {})
+    assert isinstance(res_err, CallToolResult)
+    assert res_err.structured_content["status"] == "error"
+
+    # 2. Unknown experiment ID
+    res_not_found = await server.call_tool(
+        "get_portfolio_macro_attribution", {"experiment_id": "UNKNOWN_EXP"}
+    )
+    assert isinstance(res_not_found, CallToolResult)
+    assert res_not_found.structured_content["status"] == "error"
+
+    # 3. Insert mock backtest run into DB
+    init_backtest_schema(mem_store._conn)
+    dates = pd.date_range("2023-01-01", "2023-03-31", freq="B")
+    nav_points = [{"date": d.strftime("%Y-%m-%d"), "nav": 100.0 * (1.0005 ** i)} for i, d in enumerate(dates)]
+    mem_store._conn.execute(
+        """
+        INSERT INTO backtest_runs (
+            experiment_id, strategy_id, strategy_name, created_at,
+            universe, benchmark, start_date, end_date, initial_cash,
+            transaction_cost_bps, slippage_bps, metrics_json, nav_json,
+            allocations_json, drawdowns_json, risk_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        [
+            "EXP_TEST",
+            "equal_weight",
+            "Equal Weight",
+            datetime.now(UTC),
+            json.dumps(["SPY"]),
+            "SPY",
+            "2023-01-01",
+            "2023-03-31",
+            10000.0,
+            5.0,
+            2.0,
+            json.dumps({}),
+            json.dumps(nav_points),
+            json.dumps([]),
+            json.dumps([]),
+            json.dumps({}),
+        ],
+    )
+
+    # Insert macro series
+    mem_store.insert_macro_series(
+        [
+            MacroPoint(
+                series_id="INDPRO",
+                observation_date=date(2022, 12, 1),
+                publication_date=datetime(2022, 12, 15, tzinfo=UTC),
+                value=102.0,
+                provider="FRED",
+            ),
+            MacroPoint(
+                series_id="CPIAUCSL",
+                observation_date=date(2022, 12, 1),
+                publication_date=datetime(2022, 12, 15, tzinfo=UTC),
+                value=298.0,
+                provider="FRED",
+            ),
+        ]
+    )
+
+    # Call with valid experiment
+    res_ok = await server.call_tool(
+        "get_portfolio_macro_attribution", {"experiment_id": "EXP_TEST"}
+    )
+    assert isinstance(res_ok, CallToolResult)
+    assert not res_ok.is_error
+    data = res_ok.structured_content
+    assert data["status"] == "COMPLETED"
+    assert "regimes" in data
+    assert len(data["regimes"]) == 4
+    assert any(r["regime_id"] == "goldilocks" for r in data["regimes"])
 

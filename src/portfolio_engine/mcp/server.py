@@ -2180,6 +2180,160 @@ def create_mcp_server(
             ).to_dict()
 
     @tool()
+    def get_portfolio_macro_attribution(
+        universe: list[str] | None = None,
+        weights: list[float] | None = None,
+        experiment_id: str | None = None,
+        start_date: str = "2015-01-01",
+        end_date: str | None = None,
+        benchmark: str = "SPY",
+    ) -> dict[str, Any]:
+        """Compute Point-in-Time macroeconomic regime attribution for a portfolio.
+
+        Evaluates empirical performance strictly without look-ahead bias across
+        the 4 Dalio quadrants: Goldilocks, Surchauffe, Stagflation, and Déflation.
+
+        Accepts either an existing experiment_id or an explicit asset universe.
+
+        Args:
+            universe: Optional list of tickers (e.g. ['SPY', 'TLT', 'GLD']).
+            weights: Optional portfolio weights (sums to 1.0; defaults to equal weighting).
+            experiment_id: Optional registered experiment ID to analyze.
+            start_date: Evaluation start date (YYYY-MM-DD, default '2015-01-01').
+            end_date: Optional evaluation end date (YYYY-MM-DD).
+            benchmark: Benchmark ticker for relative regime alpha/tracking (default 'SPY').
+        """
+        t0 = time.perf_counter()
+        tool_name = "get_portfolio_macro_attribution"
+        args = {
+            "universe": universe,
+            "weights": weights,
+            "experiment_id": experiment_id,
+            "start_date": start_date,
+            "end_date": end_date,
+            "benchmark": benchmark,
+        }
+        try:
+            check_permission(McpRole.READ, active_role)
+            from portfolio_engine.attribution import (
+                classify_historical_macro_regimes,
+                compute_macro_regime_attribution,
+            )
+
+            port_ret: pd.Series[float]
+            bench_ret: pd.Series[float] | None = None
+            asset_ret: pd.DataFrame | None = None
+            weights_dict: dict[str, float] | None = None
+
+            if experiment_id:
+                clean_id = experiment_id.strip().upper()
+                rec = get_backtest_record(clean_id, data_store._conn)
+                nav_data = rec["nav"]
+                if not nav_data:
+                    raise McpError(
+                        code=McpErrorCode.INSTRUMENT_NOT_FOUND,
+                        message=f"Experiment '{clean_id}' has no NAV series recorded.",
+                    )
+                df_nav = pd.DataFrame(nav_data)
+                df_nav["date"] = pd.to_datetime(df_nav["date"])
+                nav_series = df_nav.set_index("date")["nav"].astype(float)
+                port_ret = nav_series.pct_change().dropna()
+            elif universe:
+                from portfolio_engine.app.services import (
+                    load_aligned_market_and_total_return_prices,
+                )
+                from portfolio_engine.returns import simple_returns
+
+                clean_tickers = [u.strip().upper() for u in universe if u.strip().upper() != "CASH"]
+                if not clean_tickers:
+                    raise McpError(
+                        code=McpErrorCode.INVALID_ARGUMENTS,
+                        message="Universe must contain at least one valid ticker.",
+                    )
+
+                bench_clean = benchmark.strip().upper() if benchmark else "SPY"
+                all_tickers = list(clean_tickers)
+                if bench_clean not in all_tickers:
+                    all_tickers.append(bench_clean)
+
+                end_d = end_date or date.today().strftime("%Y-%m-%d")
+                market_prices, tr_prices = load_aligned_market_and_total_return_prices(
+                    all_tickers, start_date, end_d
+                )
+                if market_prices.empty or len(market_prices) < 2:
+                    raise McpError(
+                        code=McpErrorCode.INVALID_ARGUMENTS,
+                        message="Insufficient price history for requested dates.",
+                    )
+
+                if weights is not None:
+                    if len(weights) != len(clean_tickers):
+                        raise McpError(
+                            code=McpErrorCode.INVALID_ARGUMENTS,
+                            message=f"Length of weights ({len(weights)}) does not match universe ({len(clean_tickers)}).",
+                        )
+                    weights_dict = {t: float(w) for t, w in zip(clean_tickers, weights, strict=True)}
+                else:
+                    eq_w = 1.0 / len(clean_tickers)
+                    weights_dict = {t: eq_w for t in clean_tickers}
+
+                asset_ret = simple_returns(tr_prices[clean_tickers]).dropna()
+                w_series = pd.Series(weights_dict)[clean_tickers]
+                port_ret = (asset_ret[clean_tickers] * w_series).sum(axis=1)
+                bench_ret = simple_returns(tr_prices[bench_clean]).dropna() if bench_clean in tr_prices else None
+            else:
+                raise McpError(
+                    code=McpErrorCode.INVALID_ARGUMENTS,
+                    message="Either universe or experiment_id must be provided.",
+                )
+
+            regimes_df = classify_historical_macro_regimes(
+                trading_dates=port_ret.index,
+                store=data_store,
+                fetch_if_missing=False,
+            )
+            attrib = compute_macro_regime_attribution(
+                portfolio_returns=port_ret,
+                benchmark_returns=bench_ret,
+                asset_returns=asset_ret,
+                weights=weights_dict,
+                regimes=regimes_df,
+            )
+
+            result = {
+                "status": "COMPLETED",
+                "methodology": attrib.methodology,
+                "source": attrib.source,
+                "regimes": [item.model_dump() for item in attrib.regimes],
+            }
+            if audit:
+                audit.record(
+                    tool_name=tool_name,
+                    role=active_role.name,
+                    arguments=args,
+                    status="SUCCESS",
+                    duration_ms=(time.perf_counter() - t0) * 1000.0,
+                )
+            return result
+        except McpError as exc:
+            if audit:
+                audit.record(
+                    tool_name=tool_name,
+                    role=active_role.name,
+                    arguments=args,
+                    status="ERROR",
+                    duration_ms=(time.perf_counter() - t0) * 1000.0,
+                    error_code=exc.code,
+                    error_message=exc.message,
+                )
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(
+                code=McpErrorCode.INTERNAL_ERROR,
+                message=f"Failed to compute portfolio macro regime attribution: {exc}",
+            ).to_dict()
+
+    @tool()
     def reveal_tournament_holdout(experiment_id: str) -> dict[str, Any]:
         """Reveal and evaluate quarantined holdout performance for a tournament."""
         t0 = time.perf_counter()

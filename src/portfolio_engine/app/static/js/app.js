@@ -244,6 +244,8 @@ class PortfolioStudioApp {
     // Deep Dive Elements (Stress & Factors)
     this.stressContainer = document.getElementById('stress-scenarios-container');
     this.factorsContainer = document.getElementById('factors-container');
+    this.macroRegimesAttributionTbody = document.getElementById('macro-regimes-attribution-tbody');
+    this.macroViewRegimesTbody = document.getElementById('macro-view-regimes-tbody');
 
     // Lab & Frontier Elements
     this.svgFrontierChart = document.getElementById('svg-frontier-chart');
@@ -1575,7 +1577,10 @@ class PortfolioStudioApp {
     this.renderStressScenarios(data.stress_scenarios);
     this.renderFactorDecomposition(data.factor_decomposition);
 
-    // 8. Macro Portfolio Sensitivities
+    // 8. Macro Regime Attribution (Point-in-Time)
+    this.renderMacroRegimeAttribution(data.macro_attribution);
+
+    // 9. Macro Portfolio Sensitivities
     this.updateMacroPortfolioSensitivities();
   }
 
@@ -2503,6 +2508,79 @@ class PortfolioStudioApp {
     note.className = 'factor-attribution-note';
     note.textContent = factor.attribution_status;
     this.factorsContainer.appendChild(note);
+  }
+
+  renderMacroRegimeAttribution(macroAttrib) {
+    const targets = [
+      this.macroRegimesAttributionTbody,
+      this.macroViewRegimesTbody,
+    ].filter(Boolean);
+
+    if (!targets.length) return;
+
+    if (!macroAttrib || !macroAttrib.regimes || !macroAttrib.regimes.length) {
+      targets.forEach((t) => {
+        t.innerHTML = '<tr><td colspan="9" style="text-align: center; color: var(--text-muted); padding: 1.5rem;">Aucune donnée d\'attribution macroéconomique disponible sur cette période.</td></tr>';
+      });
+      return;
+    }
+
+    const fmtPct = (val) => (val !== null && val !== undefined ? `${(val * 100).toFixed(2)}%` : '—');
+    const fmtCagr = (val) => {
+      if (val === null || val === undefined) return '—';
+      const color = val >= 0 ? '#059669' : '#DC2626';
+      const prefix = val >= 0 ? '+' : '';
+      return `<strong style="color: ${color};">${prefix}${(val * 100).toFixed(2)}%</strong>`;
+    };
+
+    let rowsHtml = '';
+    macroAttrib.regimes.forEach((r) => {
+      const pillClass = `regime-pill regime-pill-${r.regime_id || 'goldilocks'}`;
+      const timeStr = `${(r.pct_of_time * 100).toFixed(1)}% <span style="font-size: 11px; color: var(--text-muted);">(${r.days_count} j)</span>`;
+      const cagrStr = fmtCagr(r.portfolio_cagr);
+      const volStr = fmtPct(r.portfolio_volatility);
+      const sharpeColor = r.portfolio_sharpe >= 1.0 ? '#059669' : r.portfolio_sharpe >= 0.5 ? '#2563EB' : r.portfolio_sharpe < 0 ? '#DC2626' : 'inherit';
+      const sharpeStr = `<span style="font-weight: 700; color: ${sharpeColor};">${r.portfolio_sharpe.toFixed(2)}</span>`;
+      const ddStr = `<span style="color: #DC2626; font-weight: 600;">${fmtPct(r.portfolio_max_drawdown)}</span>`;
+      const benchCagrStr = r.benchmark_cagr !== null && r.benchmark_cagr !== undefined ? fmtPct(r.benchmark_cagr) : '—';
+
+      let activeStr = '—';
+      if (r.active_return !== null && r.active_return !== undefined) {
+        const actColor = r.active_return >= 0 ? '#059669' : '#DC2626';
+        const actPrefix = r.active_return >= 0 ? '+' : '';
+        activeStr = `<strong style="color: ${actColor};">${actPrefix}${(r.active_return * 100).toFixed(2)}%</strong>`;
+      }
+
+      let assetsStr = '—';
+      if (r.top_asset || r.worst_asset) {
+        const top = r.top_asset ? `<span style="color: #059669; font-weight: 600;" title="Meilleur actif dans ce régime">▲ ${r.top_asset}</span>` : '';
+        const worst = r.worst_asset ? `<span style="color: #DC2626; font-weight: 600;" title="Actif le plus en difficulté">▼ ${r.worst_asset}</span>` : '';
+        assetsStr = [top, worst].filter(Boolean).join(' <span style="color: var(--text-muted); margin: 0 2px;">/</span> ');
+      }
+
+      rowsHtml += `
+        <tr>
+          <td>
+            <div style="display: flex; flex-direction: column; gap: 3px;">
+              <span class="${pillClass}">${r.name}</span>
+              <span style="font-size: 11px; color: var(--text-muted); line-height: 1.2;">${r.description}</span>
+            </div>
+          </td>
+          <td class="text-right" style="white-space: nowrap;">${timeStr}</td>
+          <td class="text-right" style="white-space: nowrap;">${cagrStr}</td>
+          <td class="text-right" style="white-space: nowrap;">${volStr}</td>
+          <td class="text-right" style="white-space: nowrap;">${sharpeStr}</td>
+          <td class="text-right" style="white-space: nowrap;">${ddStr}</td>
+          <td class="text-right" style="white-space: nowrap;">${benchCagrStr}</td>
+          <td class="text-right" style="white-space: nowrap;">${activeStr}</td>
+          <td style="white-space: nowrap;">${assetsStr}</td>
+        </tr>
+      `;
+    });
+
+    targets.forEach((t) => {
+      t.innerHTML = rowsHtml;
+    });
   }
 
   renderMonthlyMatrix(monthlyData) {

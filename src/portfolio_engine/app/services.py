@@ -4,11 +4,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
+import logging
 from typing import Any, Literal, cast
 from uuid import uuid4
 
 import numpy as np
 import pandas as pd
+
+logger = logging.getLogger(__name__)
 
 from portfolio_engine import (
     Allocation,
@@ -1640,6 +1643,42 @@ def run_studio_analysis(request: BacktestRequest) -> BacktestResponse:
         events=rebalance_events,
     )
 
+    macro_attribution = None
+    try:
+        from portfolio_engine.attribution import (
+            classify_historical_macro_regimes,
+            compute_macro_regime_attribution,
+        )
+
+        regimes_df = classify_historical_macro_regimes(
+            trading_dates=portfolio_nav.index,
+            store=None,
+            fetch_if_missing=False,
+        )
+        if not regimes_df.empty:
+            bench_ret_series = (
+                simple_returns(bench_nav).dropna()
+                if bench_nav is not None
+                else None
+            )
+            asset_ret_df = (
+                simple_returns(asset_total_return_prices).dropna()
+                if not asset_total_return_prices.empty
+                else None
+            )
+            macro_attribution = compute_macro_regime_attribution(
+                portfolio_returns=port_returns,
+                benchmark_returns=bench_ret_series,
+                asset_returns=asset_ret_df,
+                weights=weights_dict,
+                regimes=regimes_df,
+                periods_per_year=int(PERIODS_PER_YEAR),
+            )
+    except Exception as err:
+        logger.warning(
+            "Could not compute Point-in-Time macro regime attribution: %s", err
+        )
+
     run_id = uuid4().hex
     response = BacktestResponse(
         run_id=run_id,
@@ -1697,6 +1736,7 @@ def run_studio_analysis(request: BacktestRequest) -> BacktestResponse:
         monitoring_alerts=monitoring_results,
         monthly_returns=monthly_data,
         drawdown_episodes=compute_drawdown_episodes(portfolio_nav),
+        macro_attribution=macro_attribution,
     )
     STUDIO_ANALYSIS_RUNS[run_id] = StudioAnalysisRun(portfolio_nav, bench_nav)
     return response

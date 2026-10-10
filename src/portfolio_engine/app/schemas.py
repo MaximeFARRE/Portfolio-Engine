@@ -411,6 +411,34 @@ class MacroRegimeAnalysis(BaseModel):
     indicators: list[MacroIndicatorSeries]
 
 
+class MacroRegimePerformanceItem(BaseModel):
+    """Historical portfolio and benchmark performance in a specific macro regime."""
+
+    regime_id: str
+    name: str
+    description: str
+    days_count: int
+    pct_of_time: float
+    portfolio_cagr: float
+    portfolio_volatility: float
+    portfolio_sharpe: float
+    portfolio_max_drawdown: float
+    benchmark_cagr: float | None = None
+    benchmark_sharpe: float | None = None
+    active_return: float | None = None
+    top_asset: str | None = None
+    worst_asset: str | None = None
+    asset_breakdown: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class MacroRegimeAttributionSummary(BaseModel):
+    """Point-in-Time macroeconomic regime performance attribution summary."""
+
+    regimes: list[MacroRegimePerformanceItem]
+    methodology: str = "Point-in-Time (Strictement causal, sans biais de regard)"
+    source: str = "ALFRED / FRED (Federal Reserve Bank of St. Louis)"
+
+
 class BacktestRequest(AssetUniverseRequest):
     """Request payload for the current in-sample portfolio analysis."""
 
@@ -686,6 +714,7 @@ class BacktestResponse(BaseModel):
     monitoring_alerts: list[MonitoringAlertResult]
     monthly_returns: dict[str, dict[str, float]]
     drawdown_episodes: list[DrawdownEpisode] = Field(default_factory=list)
+    macro_attribution: MacroRegimeAttributionSummary | None = None
 
 
 class TearsheetRequest(BaseModel):
