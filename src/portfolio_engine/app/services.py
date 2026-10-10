@@ -1736,11 +1736,13 @@ def generate_app_tearsheet(request: TearsheetRequest) -> dict[str, Any]:
     }
 
 
-def compute_macro_regimes() -> MacroRegimeAnalysis:
+def compute_macro_regimes(data_store: Any = None) -> MacroRegimeAnalysis:
     """Analyze macroeconomic indicators, yield curves and Dalio 4-regime quadrant."""
+    from portfolio_engine.data.store import get_default_datastore
+
     end_dt = date.today()
     start_dt = date(end_dt.year - 10, 1, 1)
-    provider = FredProvider()
+    store = data_store or get_default_datastore()
 
     series_meta = [
         {
@@ -1773,53 +1775,54 @@ def compute_macro_regimes() -> MacroRegimeAnalysis:
         },
     ]
 
+    # Ensure series are cached in DuckDB
+    try:
+        store.ensure_macro_series(
+            [meta["id"] for meta in series_meta], start_dt, end_dt
+        )
+    except Exception as err:
+        logger.warning("Failed to refresh macro series from external provider: %s", err)
+
     indicators: list[MacroIndicatorSeries] = []
 
     for meta in series_meta:
         sid = str(meta["id"])
-        pts: list[MacroPoint] = []
-        try:
-            pts = provider.fetch_macro_series(sid, start_dt, end_dt)
-        except Exception:
-            pts = []
+        df_pts = store.get_macro_series(sid)
 
-        if not pts:
-            dates_rng = pd.date_range("2016-01-01", "2025-01-01", freq="ME")
-            pts = []
-            for d in dates_rng:
-                val = float(str(meta["fallback_val"]))
-                if sid == "T10Y2Y":
-                    val = 0.5 + 0.8 * float(np.sin(d.year * 0.5 + d.month * 0.1))
-                elif sid == "FEDFUNDS":
-                    val = 1.5 if d.year < 2022 else (4.5 if d.year >= 2023 else 0.5)
-                elif sid == "VIXCLS":
-                    val = 16.0 + 4.0 * float(np.cos(d.year * 0.3))
-                pts.append(
-                    MacroPoint(
-                        series_id=sid,
-                        observation_date=d.date(),
-                        publication_date=datetime(
-                            d.year, d.month, d.day, 14, 30, tzinfo=UTC
-                        ),
-                        value=val,
-                        provider="fred",
-                    )
+        if df_pts.empty:
+            indicators.append(
+                MacroIndicatorSeries(
+                    series_id=sid,
+                    name=str(meta["name"]),
+                    category=str(meta["category"]),
+                    unit=str(meta["unit"]),
+                    latest_value=float(str(meta["fallback_val"])),
+                    latest_date=str(end_dt),
+                    change_1y=0.0,
+                    status_label="Données indisponibles (erreur source)",
+                    status_color="#94A3B8",
+                    timeseries=[],
                 )
+            )
+            continue
 
-        df_pts = pd.DataFrame(
-            [{"date": str(p.observation_date), "value": p.value} for p in pts]
-        )
-        df_pts["dt"] = pd.to_datetime(df_pts["date"])
+        df_pts["dt"] = pd.to_datetime(df_pts["observation_date"])
         df_monthly = df_pts.groupby(df_pts["dt"].dt.to_period("M")).last()
         dto_list = [
-            MacroPointDto(date=str(row["date"]), value=float(row["value"]))
+            MacroPointDto(date=str(row["observation_date"]), value=float(row["value"]))
             for _, row in df_monthly.iterrows()
         ]
 
         latest_val = (
-            float(dto_list[-1].value) if dto_list else float(str(meta["fallback_val"]))
+            float(df_pts.iloc[-1]["value"])
+            if not df_pts.empty
+            else float(str(meta["fallback_val"]))
         )
-        latest_date = dto_list[-1].date if dto_list else str(end_dt)
+        latest_date = (
+            str(df_pts.iloc[-1]["observation_date"])[:10]
+            if not df_pts.empty
+            else str(end_dt)
+        )
         val_1y_ago = float(dto_list[-13].value) if len(dto_list) >= 13 else latest_val
         change_1y = latest_val - val_1y_ago
 

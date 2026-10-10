@@ -369,6 +369,60 @@ class DataStore:
             )
         return res_df
 
+    def ensure_macro_series(
+        self,
+        series_ids: str | Sequence[str],
+        start: str | date | datetime,
+        end: str | date | datetime,
+        *,
+        provider: BaseDataProvider | None = None,
+    ) -> None:
+        """Ensure macroeconomic series observations are cached in DuckDB.
+
+        Queries the macro data provider (default: FredProvider) for missing or stale
+        observations and persists them into the `macro_series` table.
+        """
+        from portfolio_engine.data.providers import FredProvider
+
+        series_list: list[str] = (
+            [series_ids] if isinstance(series_ids, str) else [str(s) for s in series_ids]
+        )
+        if not series_list:
+            return
+
+        start_date = pd.Timestamp(start).date()
+        end_date = pd.Timestamp(end).date()
+
+        active_provider: BaseDataProvider | None = None
+
+        for sid in series_list:
+            clean_id = sid.strip().upper()
+            row = self._conn.execute(
+                """
+                SELECT COUNT(*), MAX(observation_date)
+                FROM macro_series
+                WHERE series_id = ? AND observation_date >= ?
+                """,
+                [clean_id, start_date],
+            ).fetchone()
+            count = row[0] if row else 0
+            max_obs = row[1] if row else None
+
+            # Refresh if missing or if latest observation is older than 5 days
+            is_stale = max_obs is None or (end_date - max_obs).days > 5
+            if count < 5 or is_stale:
+                if active_provider is None:
+                    active_provider = provider or FredProvider()
+                try:
+                    pts = active_provider.fetch_macro_series(clean_id, start_date, end_date)
+                    if pts:
+                        self.insert_macro_series(pts)
+                except Exception as err:
+                    if count == 0:
+                        raise RuntimeError(
+                            f"Failed to fetch macroeconomic series '{clean_id}' and no cached data exists: {err}"
+                        ) from err
+
     def ensure_market_data(
         self,
         symbols: str | Sequence[str],

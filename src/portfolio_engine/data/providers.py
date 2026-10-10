@@ -219,7 +219,7 @@ class FredProvider(BaseDataProvider):
                 f"Failed to fetch series '{series_id}' from FRED: {err}"
             ) from err
 
-        if not content or "DATE" not in content:
+        if not content or not content.strip():
             return []
 
         df = pd.read_csv(io.StringIO(content))
@@ -229,24 +229,58 @@ class FredProvider(BaseDataProvider):
         date_col = df.columns[0]
         val_col = df.columns[1]
 
+        # Monthly macroeconomic series with publication lag (release occurs the following month)
+        monthly_series = {
+            "CPIAUCSL",
+            "CPILFESL",
+            "PCEPILFE",
+            "INDPRO",
+            "UNRATE",
+            "SAHMREALTIME",
+            "RSXFS",
+            "WM2NS",
+        }
+        is_monthly = clean_id in monthly_series
+
         points: list[MacroPoint] = []
         for _, row in df.iterrows():
             val_str = str(row[val_col]).strip()
             if val_str == "." or not val_str:
                 continue
-            obs_date = pd.to_datetime(row[date_col]).date()
+            try:
+                obs_date = pd.to_datetime(row[date_col]).date()
+            except Exception:
+                continue
+
             if obs_date < start or obs_date >= end:
                 continue
-            val = float(val_str)
-            # Default publication timestamp is 14:30 UTC on observation date
-            pub_ts = datetime(
-                obs_date.year,
-                obs_date.month,
-                obs_date.day,
-                14,
-                30,
-                tzinfo=UTC,
-            )
+
+            try:
+                val = float(val_str)
+            except ValueError:
+                continue
+
+            # Point-in-time publication timestamp:
+            # Monthly economic releases (CPI, PCE, Unemployment, Production) are available
+            # around mid-next month. Daily market rates/spreads are published same day at 14:30 UTC.
+            if is_monthly:
+                # Conservative estimate: 15th of month M+1
+                pub_month = obs_date.month + 1
+                pub_year = obs_date.year
+                if pub_month > 12:
+                    pub_month = 1
+                    pub_year += 1
+                pub_ts = datetime(pub_year, pub_month, 15, 14, 30, tzinfo=UTC)
+            else:
+                pub_ts = datetime(
+                    obs_date.year,
+                    obs_date.month,
+                    obs_date.day,
+                    14,
+                    30,
+                    tzinfo=UTC,
+                )
+
             points.append(
                 MacroPoint(
                     series_id=clean_id,

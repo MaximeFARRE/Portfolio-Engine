@@ -140,6 +140,56 @@ def test_data_store_macro_point_in_time_filtering() -> None:
     assert res_revised.iloc[0]["value"] == 2.8
 
 
+def test_data_store_ensure_macro_series() -> None:
+    from portfolio_engine.data.providers import BaseDataProvider
+
+    class DummyMacroProvider(BaseDataProvider):
+        @property
+        def name(self) -> str:
+            return "dummy_macro"
+
+        def fetch_bars(self, symbol: str, start: date, end: date) -> list[MarketBar]:
+            return []
+
+        def fetch_macro_series(
+            self, series_id: str, start: date, end: date
+        ) -> list[MacroPoint]:
+            return [
+                MacroPoint(
+                    series_id=series_id,
+                    observation_date=date(2026, 10, 8),
+                    publication_date=datetime(2026, 10, 8, 14, 30, tzinfo=UTC),
+                    value=0.42,
+                    provider="dummy_macro",
+                ),
+                MacroPoint(
+                    series_id=series_id,
+                    observation_date=date(2026, 10, 9),
+                    publication_date=datetime(2026, 10, 9, 14, 30, tzinfo=UTC),
+                    value=0.44,
+                    provider="dummy_macro",
+                ),
+            ]
+
+    store = DataStore()
+    provider = DummyMacroProvider()
+
+    # Query before caching: empty
+    assert store.get_macro_series("T10Y2Y").empty
+
+    # Ensure cached via provider
+    store.ensure_macro_series(
+        ["T10Y2Y"], date(2026, 10, 1), date(2026, 10, 10), provider=provider
+    )
+
+    # Query after caching: should contain 2 observations
+    df = store.get_macro_series("T10Y2Y")
+    assert len(df) == 2
+    assert df.iloc[-1]["value"] == 0.44
+    assert pd.to_datetime(df.iloc[-1]["observation_date"]).date() == date(2026, 10, 9)
+
+
+
 def test_data_store_export_to_parquet(tmp_path: Path) -> None:
     store = DataStore()
     t1 = datetime(2024, 1, 2, 16, 0, tzinfo=UTC)

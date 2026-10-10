@@ -54,6 +54,51 @@ def test_fred_provider_parses_csv_correctly() -> None:
     assert points[0].observation_date == date(2024, 1, 2)
 
 
+def test_fred_provider_parses_real_observation_date_header() -> None:
+    csv_content = """observation_date,T10Y2Y
+2026-10-08,0.42
+2026-10-09,0.44
+"""
+    provider = FredProvider()
+    mock_response = MagicMock()
+    mock_response.read.return_value = csv_content.encode("utf-8")
+    mock_response.__enter__.return_value = mock_response
+
+    with patch("urllib.request.urlopen", return_value=mock_response):
+        points = provider.fetch_macro_series(
+            "T10Y2Y", date(2026, 10, 1), date(2026, 10, 10)
+        )
+
+    assert len(points) == 2
+    assert points[0].series_id == "T10Y2Y"
+    assert points[0].value == 0.42
+    assert points[1].value == 0.44
+    assert points[1].observation_date == date(2026, 10, 9)
+
+
+def test_fred_provider_applies_conservative_publication_lag_to_monthly_series() -> None:
+    # Monthly CPI released around mid-next month
+    csv_content = """observation_date,CPIAUCSL
+2026-08-01,334.13
+"""
+    provider = FredProvider()
+    mock_response = MagicMock()
+    mock_response.read.return_value = csv_content.encode("utf-8")
+    mock_response.__enter__.return_value = mock_response
+
+    with patch("urllib.request.urlopen", return_value=mock_response):
+        points = provider.fetch_macro_series(
+            "CPIAUCSL", date(2026, 8, 1), date(2026, 9, 1)
+        )
+
+    assert len(points) == 1
+    assert points[0].observation_date == date(2026, 8, 1)
+    # Publication timestamp is estimated at 15th of month M+1 (September 15, 2026)
+    assert points[0].publication_date.year == 2026
+    assert points[0].publication_date.month == 9
+    assert points[0].publication_date.day == 15
+
+
 def test_yahoo_provider_parses_history_and_actions() -> None:
     mock_ticker = MagicMock()
     history_df = pd.DataFrame(
