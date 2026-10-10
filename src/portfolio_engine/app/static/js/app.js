@@ -2197,7 +2197,6 @@ class PortfolioStudioApp {
       assetsSvg += `
         <g class="frontier-node" data-title="${a.name} (${a.ticker})" data-ret="${(a.expected_annual_return * 100).toFixed(2)}%" data-vol="${(a.annual_volatility * 100).toFixed(2)}%" data-sharpe="${a.sharpe_ratio.toFixed(2)}">
           <circle cx="${ax}" cy="${ay}" r="5" fill="#FFFFFF" stroke="#64748B" stroke-width="2" />
-          <text x="${ax + 8}" y="${ay + 3}" fill="#334155" font-size="10" font-weight="700" font-family="JetBrains Mono">${a.ticker}</text>
         </g>
       `;
     });
@@ -2226,8 +2225,52 @@ class PortfolioStudioApp {
       portsSvg += `
         <g class="frontier-node" data-title="${pr.strategy_label}" data-ret="${(pr.expected_annual_return * 100).toFixed(2)}%" data-vol="${(pr.annual_volatility * 100).toFixed(2)}%" data-sharpe="${pr.sharpe_ratio.toFixed(2)}" data-weights="${wSummary}">
           <circle cx="${px}" cy="${py}" r="7.5" fill="${style.bg}" stroke="#FFFFFF" stroke-width="2.5" />
-          <text x="${px}" y="${py - 12}" fill="${style.bg}" font-size="10" font-weight="800" font-family="JetBrains Mono" text-anchor="middle">${style.label}</text>
         </g>
+      `;
+    });
+
+    // Smart label layout for frontier chart to prevent overlaps and frame clipping
+    const frontierItems = [
+      ...ports.map((pr) => {
+        const style = stratColors[pr.strategy] || { bg: '#64748B', stroke: '#475569', label: pr.strategy_label };
+        return {
+          id: `port-${pr.strategy}`,
+          x: xScale(pr.annual_volatility * 100),
+          y: yScale(pr.expected_annual_return * 100),
+          text: style.label,
+          fontSize: 10,
+          fontWeight: '800',
+          color: style.bg,
+          isMono: true,
+          isPriority: true,
+          preferredAnchor: 'middle',
+        };
+      }),
+      ...assets.map((a) => ({
+        id: `asset-${a.ticker}`,
+        x: xScale(a.annual_volatility * 100),
+        y: yScale(a.expected_annual_return * 100),
+        text: a.ticker,
+        fontSize: 10,
+        fontWeight: '700',
+        color: '#334155',
+        isMono: true,
+        isPriority: false,
+      })),
+    ];
+
+    const frontierBounds = {
+      minX: padding.left + 5,
+      maxX: width - padding.right + 25,
+      minY: padding.top + 8,
+      maxY: height - padding.bottom - 4,
+    };
+
+    const positionedFrontierLabels = this.computeSmartLabelPositions(frontierItems, frontierBounds);
+    let frontierLabelsSvg = '';
+    positionedFrontierLabels.forEach((l) => {
+      frontierLabelsSvg += `
+        <text class="frontier-smart-label" x="${l.renderX}" y="${l.renderY}" fill="${l.color}" font-size="${l.fontSize}" font-weight="${l.fontWeight}" font-family="JetBrains Mono, monospace" text-anchor="${l.anchor}">${l.text}</text>
       `;
     });
 
@@ -2237,6 +2280,7 @@ class PortfolioStudioApp {
       ${curvePathD ? `<path d="${curvePathD}" fill="none" stroke="#2563EB" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />` : ''}
       ${assetsSvg}
       ${portsSvg}
+      ${frontierLabelsSvg}
     `;
 
     // Tooltips
@@ -2973,13 +3017,123 @@ class PortfolioStudioApp {
     this.renderHoldoutSection(data);
   }
 
+  computeSmartLabelPositions(items, bounds) {
+    const sorted = [...items].sort((a, b) => (b.isPriority ? 1 : 0) - (a.isPriority ? 1 : 0));
+    const placedBoxes = [];
+
+    return sorted.map((item) => {
+      const charW = item.isMono ? (item.fontSize * 0.62) : (item.fontSize * 0.56);
+      const textWidth = Math.min((item.text || '').length * charW, 175);
+      const textHeight = item.fontSize + 3;
+
+      const candidatePlacements = [
+        { dx: 11, dy: 3.5, anchor: 'start' },
+        { dx: -11, dy: 3.5, anchor: 'end' },
+        { dx: 9, dy: -10, anchor: 'start' },
+        { dx: -9, dy: -10, anchor: 'end' },
+        { dx: 9, dy: 16, anchor: 'start' },
+        { dx: -9, dy: 16, anchor: 'end' },
+        { dx: 0, dy: -13, anchor: 'middle' },
+        { dx: 0, dy: 18, anchor: 'middle' },
+      ];
+
+      if (item.preferredAnchor === 'middle') {
+        const topIdx = candidatePlacements.findIndex((p) => p.dy === -13);
+        if (topIdx > -1) {
+          const [top] = candidatePlacements.splice(topIdx, 1);
+          candidatePlacements.unshift(top);
+        }
+      }
+
+      let best = candidatePlacements[0];
+      let bestScore = Infinity;
+
+      for (const cp of candidatePlacements) {
+        const x = item.x + cp.dx;
+        const y = item.y + cp.dy;
+
+        let left, right;
+        if (cp.anchor === 'start') {
+          left = x;
+          right = x + textWidth;
+        } else if (cp.anchor === 'end') {
+          left = x - textWidth;
+          right = x;
+        } else {
+          left = x - textWidth / 2;
+          right = x + textWidth / 2;
+        }
+        const top = y - textHeight + 2;
+        const bottom = y + 2;
+
+        let score = 0;
+        // Heavy penalty if outside chart boundaries
+        if (left < bounds.minX) score += (bounds.minX - left) * 40;
+        if (right > bounds.maxX) score += (right - bounds.maxX) * 50;
+        if (top < bounds.minY) score += (bounds.minY - top) * 40;
+        if (bottom > bounds.maxY) score += (bottom - bounds.maxY) * 40;
+
+        // Overlap penalty with already placed labels
+        for (const pb of placedBoxes) {
+          const ox = Math.max(0, Math.min(right, pb.right) - Math.max(left, pb.left));
+          const oy = Math.max(0, Math.min(bottom, pb.bottom) - Math.max(top, pb.top));
+          if (ox > 0 && oy > 0) {
+            score += (ox * oy) * 20;
+          }
+        }
+
+        score += Math.abs(cp.dx) * 0.1 + Math.abs(cp.dy) * 0.1;
+
+        if (score < bestScore) {
+          bestScore = score;
+          best = { ...cp, box: { left, right, top, bottom }, x, y };
+        }
+      }
+
+      // Safety clamping to guarantee text is completely inside boundaries
+      if (best.anchor === 'start' && best.box.right > bounds.maxX) {
+        best.x = bounds.maxX - 4;
+        best.anchor = 'end';
+      } else if (best.anchor === 'end' && best.box.left < bounds.minX) {
+        best.x = bounds.minX + 4;
+        best.anchor = 'start';
+      } else if (best.anchor === 'middle') {
+        if (best.box.right > bounds.maxX) {
+          best.x = bounds.maxX - textWidth / 2 - 2;
+        } else if (best.box.left < bounds.minX) {
+          best.x = bounds.minX + textWidth / 2 + 2;
+        }
+      }
+
+      if (best.y - textHeight < bounds.minY) {
+        best.y = bounds.minY + textHeight;
+      } else if (best.y > bounds.maxY) {
+        best.y = bounds.maxY;
+      }
+
+      placedBoxes.push({
+        left: best.anchor === 'start' ? best.x : (best.anchor === 'end' ? best.x - textWidth : best.x - textWidth / 2),
+        right: best.anchor === 'start' ? best.x + textWidth : (best.anchor === 'end' ? best.x : best.x + textWidth / 2),
+        top: best.y - textHeight + 2,
+        bottom: best.y + 2,
+      });
+
+      return {
+        ...item,
+        renderX: Math.round(best.x * 10) / 10,
+        renderY: Math.round(best.y * 10) / 10,
+        anchor: best.anchor,
+      };
+    });
+  }
+
   renderParetoChart(candidates) {
     if (!this.svgParetoChart) return;
     this.svgParetoChart.innerHTML = '';
 
     const width = 960;
     const height = 360;
-    const pad = { top: 30, right: 40, bottom: 50, left: 70 };
+    const pad = { top: 32, right: 65, bottom: 50, left: 70 };
     const plotW = width - pad.left - pad.right;
     const plotH = height - pad.top - pad.bottom;
 
@@ -3138,15 +3292,45 @@ class PortfolioStudioApp {
       };
 
       this.svgParetoChart.appendChild(circle);
+    });
 
-      // Label text next to candidate
+    // Smart non-overlapping labels layout
+    const labelItems = points.map((p) => {
+      const isPareto = p.candidate.is_pareto;
+      const isQualified = p.candidate.status === 'QUALIFIED';
+      return {
+        id: p.candidate.candidate_id || p.candidate.name,
+        x: scaleX(p.x),
+        y: scaleY(p.y),
+        text: p.candidate.name || 'Modèle',
+        fontSize: isPareto ? 11 : 10,
+        fontWeight: isPareto ? '700' : '500',
+        color: isPareto ? '#047857' : (isQualified ? '#1E40AF' : '#475569'),
+        isPriority: isPareto || isQualified,
+        isMono: false,
+      };
+    });
+
+    const paretoBounds = {
+      minX: pad.left + 5,
+      maxX: width - pad.right + 25,
+      minY: pad.top + 6,
+      maxY: height - pad.bottom - 4,
+    };
+
+    const positionedLabels = this.computeSmartLabelPositions(labelItems, paretoBounds);
+
+    positionedLabels.forEach((l) => {
       const label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-      label.setAttribute('x', (cx + 10).toString());
-      label.setAttribute('y', (cy + 3.5).toString());
-      label.setAttribute('fill', isPareto ? '#047857' : '#475569');
-      label.setAttribute('font-size', isPareto ? '11' : '10');
-      label.setAttribute('font-weight', isPareto ? '700' : '500');
-      label.textContent = p.candidate.name;
+      label.setAttribute('x', l.renderX.toString());
+      label.setAttribute('y', l.renderY.toString());
+      label.setAttribute('fill', l.color);
+      label.setAttribute('font-size', l.fontSize.toString());
+      label.setAttribute('font-weight', l.fontWeight);
+      label.setAttribute('font-family', 'Inter, system-ui, sans-serif');
+      label.setAttribute('text-anchor', l.anchor);
+      label.setAttribute('class', 'pareto-label');
+      label.textContent = l.text;
       this.svgParetoChart.appendChild(label);
     });
   }
