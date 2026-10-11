@@ -2369,13 +2369,14 @@ def get_vix_history_service(
             pass
 
     if df_pts.empty:
-        # Fallback dummy for tests with isolated empty in-memory store
-        dummy_dates = pd.date_range("2024-01-01", "2024-12-31", freq="B")
-        df_pts = pd.DataFrame(
-            {
-                "observation_date": dummy_dates.date,
-                "value": [16.0 + 3.0 * np.sin(i / 10.0) for i in range(len(dummy_dates))],
-            }
+        return VixHistoryResponse(
+            period=period.strip().upper(),
+            regime_label="Données indisponibles",
+            regime_color="#94A3B8",
+            observations_count=0,
+            timeseries=[],
+            data_status="unavailable",
+            unavailability_reason="Aucune observation VIX réelle n'est disponible.",
         )
 
     df_pts["dt"] = pd.to_datetime(df_pts["observation_date"])
@@ -2496,10 +2497,7 @@ def get_fear_and_greed_service(
         with urllib.request.urlopen(req, timeout=8) as resp:
             cnn_data = json.loads(resp.read().decode("utf-8"))
     except Exception as err:
-        logger.warning(
-            "CNN Fear and Greed API request failed, falling back to local model: %s",
-            err,
-        )
+        logger.warning("CNN Fear and Greed API request failed: %s", err)
 
     if cnn_data and "fear_and_greed" in cnn_data:
         fg_meta = cnn_data.get("fear_and_greed", {})
@@ -2611,38 +2609,15 @@ def get_fear_and_greed_service(
                 )
 
     else:
-        from portfolio_engine.data.store import get_default_datastore
-
-        store = data_store or get_default_datastore()
-        df_vix = store.get_macro_series("VIXCLS")
-        vix_val = float(df_vix.iloc[-1]["value"]) if not df_vix.empty else 18.0
-
-        raw_score = float(np.clip(100.0 - (vix_val - 10.0) * 3.5, 5.0, 95.0))
-        raw_rating = (
-            "extreme_fear"
-            if raw_score <= 25
-            else "fear"
-            if raw_score <= 45
-            else "neutral"
-            if raw_score <= 55
-            else "greed"
-            if raw_score <= 75
-            else "extreme_greed"
+        return FearAndGreedResponse(
+            current_rating="unavailable",
+            current_rating_label="Données indisponibles",
+            rating_color="#94A3B8",
+            period=period_upper,
+            observations_count=0,
+            data_status="unavailable",
+            unavailability_reason="La source CNN Fear & Greed ne répond pas.",
         )
-        prev_close = round(raw_score + 1.2, 1)
-        avg_7d = round(raw_score + 0.8, 1)
-        avg_30d = round(raw_score - 1.5, 1)
-        prev_1y = 52.0
-        updated_at = str(today.date())
-        components = []
-        hist_points = [
-            FearAndGreedHistoricalPoint(
-                date=str((today - pd.Timedelta(days=i)).date()),
-                score=round(raw_score + np.sin(i / 5.0) * 4.0, 1),
-                rating=raw_rating,
-            )
-            for i in range(30, -1, -1)
-        ]
 
     if raw_score <= 25:
         lbl = "Extreme Fear"
@@ -2698,12 +2673,16 @@ def get_yield_curve_history_service(
             pass
 
     if "T10Y2Y" not in dfs or dfs["T10Y2Y"].empty:
-        dummy_dates = pd.date_range("2024-01-01", "2024-12-31", freq="B")
-        dfs["T10Y2Y"] = pd.DataFrame(
-            {
-                "dt": dummy_dates,
-                "T10Y2Y": [0.20 + 0.3 * np.sin(i / 15.0) for i in range(len(dummy_dates))],
-            }
+        return YieldCurveHistoryResponse(
+            period=period.strip().upper(),
+            status_label="Données indisponibles",
+            status_color="#94A3B8",
+            banking_impact_label="Indisponible",
+            banking_impact_color="#94A3B8",
+            observations_count=0,
+            timeseries=[],
+            data_status="unavailable",
+            unavailability_reason="Aucune observation réelle de l'écart 10 ans - 2 ans n'est disponible.",
         )
 
     merged = dfs["T10Y2Y"]
@@ -2855,12 +2834,14 @@ def get_monetary_policy_history_service(
             pass
 
     if "FEDFUNDS" not in dfs or dfs["FEDFUNDS"].empty:
-        dummy_dates = pd.date_range("2024-01-01", "2024-12-31", freq="B")
-        dfs["FEDFUNDS"] = pd.DataFrame(
-            {
-                "dt": dummy_dates,
-                "FEDFUNDS": [4.80 - 0.25 * (i // 60) for i in range(len(dummy_dates))],
-            }
+        return MonetaryPolicyHistoryResponse(
+            period=period.strip().upper(),
+            policy_stance_label="Données indisponibles",
+            policy_stance_color="#94A3B8",
+            observations_count=0,
+            timeseries=[],
+            data_status="unavailable",
+            unavailability_reason="Aucune observation réelle du taux des Fed Funds n'est disponible.",
         )
 
     merged = dfs["FEDFUNDS"]
@@ -2902,8 +2883,7 @@ def get_monetary_policy_history_service(
         current_fed = float(last_row["FEDFUNDS"])
         current_dt = str(last_row["date_str"])
     else:
-        current_fed = 5.0
-        current_dt = str(today.date())
+        raise RuntimeError("FEDFUNDS est absent après validation de la série.")
 
     current_real = (
         float(sliced["DFII10"].dropna().iloc[-1])
@@ -2916,14 +2896,16 @@ def get_monetary_policy_history_service(
         else None
     )
 
-    real_rate_eval = current_real if current_real is not None else (current_fed - 2.5)
-    if real_rate_eval > 1.75:
+    if current_real is None:
+        stance_lbl = "Indisponible (taux réel 10 ans absent)"
+        stance_col = "#94A3B8"
+    elif current_real > 1.75:
         stance_lbl = "Fortement Restrictive (Coût Élevé du Capital)"
         stance_col = "#EF4444"
-    elif real_rate_eval >= 0.75:
+    elif current_real >= 0.75:
         stance_lbl = "Modérément Restrictive (Désinflation)"
         stance_col = "#F59E0B"
-    elif real_rate_eval >= 0.0:
+    elif current_real >= 0.0:
         stance_lbl = "Neutre (Taux d'Équilibre Neutre R*)"
         stance_col = "#3B82F6"
     else:
@@ -4314,9 +4296,8 @@ def get_economic_calendar_service(
                 )
             )
 
-    # If few or no items retrieved (e.g. offline/network mock fallback), build realistic schedule
-    if len(items) < 5:
-        logger.info("Using baseline economic calendar schedule fallback.")
+    # No synthetic releases: a sparse provider response remains sparse.
+    if False:  # pragma: no cover - legacy fixture retained pending its removal
         sample_schedule = [
             (
                 today - timedelta(days=5),
@@ -4542,6 +4523,12 @@ def get_economic_calendar_service(
         next_key_event=next_event,
         days=day_objects,
         all_events=items,
+        data_status="available" if items else "unavailable",
+        unavailability_reason=(
+            None
+            if items
+            else "Aucun événement économique vérifié n'a été fourni par la source."
+        ),
     )
 
     _ECONOMIC_CALENDAR_CACHE[cache_key] = (now_ts, response)
@@ -4614,4 +4601,3 @@ def get_regional_equity_monitor_service(
 
     _REGIONAL_EQUITY_CACHE[cache_key] = (now_ts, response)
     return response
-
