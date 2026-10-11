@@ -4291,13 +4291,8 @@ def get_economic_calendar_service(
                 # Event happened in past but Actual not reported in Yahoo: use Last as proxy if reasonable
                 pass
 
-            # If forecast is missing but we have prior, estimate consensus or fallback
-            effective_forecast = forecast_val
-            if effective_forecast is None and prev_val is not None:
-                effective_forecast = prev_val
-
             impact, impact_lbl, surprise = _calc_market_impact(
-                actual_val, effective_forecast, higher_good, is_published
+                actual_val, forecast_val, higher_good, is_published
             )
 
             item_id = f"evt_{len(items)+1}_{date_str}_{region}"
@@ -4316,9 +4311,7 @@ def get_economic_calendar_service(
                     category_label=cat_lbl,
                     importance=3,
                     actual=round(actual_val, 2) if actual_val is not None else None,
-                    forecast=round(effective_forecast, 2)
-                    if effective_forecast is not None
-                    else None,
+                    forecast=round(forecast_val, 2) if forecast_val is not None else None,
                     previous=round(prev_val, 2) if prev_val is not None else None,
                     unit=unit,
                     is_published=is_published,
