@@ -564,6 +564,16 @@ def test_macro_regimes_endpoint() -> None:
     assert "VIXCLS" in sids
 
 
+def test_macro_history_refresh_requires_explicit_vintages() -> None:
+    client = TestClient(app)
+    response = client.post("/api/macro-regimes/refresh?start_year=1960")
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "REQUIRES_EXPLICIT_VINTAGES"
+    assert "millésimes" in data["message"]
+
+
 def test_vix_history_endpoint() -> None:
     client = TestClient(app)
     response = client.get("/api/vix-history?period=1Y")

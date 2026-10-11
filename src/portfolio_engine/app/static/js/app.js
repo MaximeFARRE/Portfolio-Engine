@@ -3356,6 +3356,9 @@ class PortfolioStudioApp {
       const res = await fetch('/api/macro-regimes/refresh?start_year=1960', { method: 'POST' });
       if (!res.ok) throw new Error('Échec du rafraîchissement');
       const data = await res.json();
+      if (data.status !== 'COMPLETED') {
+        throw new Error(data.message || 'Millésimes ALFRED requis');
+      }
       this.macroData = null;
       await this.fetchMacroRegimes();
       if (btn) {
