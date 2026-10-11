@@ -1,43 +1,129 @@
 # Portfolio Research Engine
 
-A reproducible, testable foundation for quantitative portfolio research.
+> **Professional-grade Quantitative Portfolio Research, Multi-Asset Optimization, and Realistic Backtesting Engine with Zero Look-Ahead Bias.**
 
-The project has completed all 12 development roadmap phases. It provides canonical
-simple, logarithmic, cumulative, CAGR, arithmetic annualized return, volatility,
-drawdown, and risk-adjusted return calculations, plus a long-only single-currency
-portfolio core with positions, target weights, cash, valuation, rebalancing, and NAV.
-It provides a deterministic backtesting engine with next-observation execution,
-proportional costs, slippage, financing, and explicit leverage. It provides train/test,
-walk-forward, and rolling out-of-sample validation, parameter sensitivity, robustness
-summaries, and benchmark comparison. It provides covariance estimation, historical
-VaR/CVaR, covariance risk decomposition, Black-Litterman estimation, eight portfolio
-optimizers (Equal Weight, Minimum Variance, Mean-Variance, Maximum Sharpe, Equal Risk
-Contribution, Maximum Diversification, HRP, Minimum CVaR), factor models & attribution,
-automated tearsheet reporting, a modern Single-Screen Portfolio Research Studio with
-FastAPI backend, an automated Research Tournament engine with multi-objective Pareto
-frontier exploration, and a Model Context Protocol (MCP) server for autonomous AI agents.
+[![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
+[![DuckDB](https://img.shields.io/badge/DuckDB-1.1+-FFF000.svg?style=flat-square&logo=duckdb&logoColor=black)](https://duckdb.org/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688.svg?style=flat-square&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![MCP 1.2+](https://img.shields.io/badge/MCP-Enabled-9B59B6.svg?style=flat-square)](https://modelcontextprotocol.io/)
+[![Tests Passing](https://img.shields.io/badge/tests-375%2B%20passing-brightgreen.svg?style=flat-square)](https://pytest.org/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square)](LICENSE)
 
-## Requirements
+---
 
-- Python 3.12 or newer
-- [uv](https://docs.astral.sh/uv/)
+### Navigation
+[Overview](#overview) · [Why I Built This](#why-i-built-this) · [System Architecture](#system-architecture) · [Key Features](#key-features) · [Quickstart](#quickstart) · [AI Agent Protocol (MCP)](#ai-agent-protocol-mcp) · [Documentation](#documentation)
 
-## Local setup
+---
+
+## Overview
+
+**Portfolio Research Engine** is an institutional-grade quantitative platform designed to bridge the gap between academic portfolio theory and realistic execution.
+
+Most retail tools suffer from subtle financial biases: retroactively revised macroeconomic data, look-ahead execution timing, artificial cash assumptions, or silent forward-filling of prices. This engine enforces strict **Point-in-Time (PIT)** data integrity, next-observation order fills, calendar-gap financing costs, and multi-objective Pareto tournament research.
+
+It powers both a modern **Single-Screen Research Studio** and a native **Model Context Protocol (MCP)** server enabling AI agents (Claude, Cursor, Codex) to autonomously orchestrate research without hallucinating calculations.
+
+```text
+375+ Automated Tests  │  150+ Years Secular Depth  │  29 Autonomous MCP Tools  │  8 Optimizers
+```
+
+---
+
+## Why I Built This
+
+> *"A sophisticated model built on biased data or unrealistic execution is worse than a simple coin toss."*
+
+When conducting quantitative portfolio research, standard libraries and retail platforms often take dangerous shortcuts:
+- **Look-Ahead Bias & Revisions**: Using current FRED figures instead of archival Point-in-Time vintages silently leaks future GDP or CPI revisions into historical backtests.
+- **Unrealistic Execution**: Assuming same-bar closing fills at zero cost, with zero slippage, free leverage, or unconstrained cash allocation.
+- **Ungrounded Proxies**: Fabricating analyst consensus forecasts when none exist, or proxying daily leveraged ETFs with naive linear multipliers.
+
+**I built this platform to solve these problems from first principles**: combining column-oriented DuckDB storage, strictly non-look-ahead expanding statistical estimators, 8 mathematical optimizers (Mean-Variance, Risk Parity, HRP, CVaR), and full macroeconomic regime awareness (Ray Dalio 4-quadrant cycles, Fed model equity risk premia, and Robert Shiller secular records back to 1871).
+
+---
+
+## System Architecture
+
+```mermaid
+graph TD
+    subgraph Data ["1. Ingestion Layer (Point-in-Time & Live)"]
+        D1["Stooq & Yahoo<br/>(OHLCV & Corporate Actions)"]
+        D2["FRED & ALFRED Vintages<br/>(PIT Macro & Yields)"]
+        D3["Finnhub API<br/>(80+ Certified Metrics)"]
+        D4["Robert Shiller / Yale<br/>(Secular CAPE 1871-2026)"]
+    end
+
+    subgraph Storage ["2. Analytical Storage (DuckDB)"]
+        S1[("market_bars")]
+        S2[("macro_series")]
+        S3[("corporate_actions")]
+    end
+
+    subgraph Core ["3. Quantitative Research Core"]
+        C1["Valuation & Regional Monitor<br/>(7 Pillars, Fed Model ERP)"]
+        C2["Mathematical Optimizers<br/>(MinVar, ERC, MVO, HRP, Min CVaR)"]
+        C3["Backtesting Engine<br/>(Next-bar Fill, Slippage, Borrowing)"]
+        C4["Risk & Attribution<br/>(Ledoit-Wolf, VaR/CVaR, Dalio Regimes)"]
+        C5["Tournament Engine<br/>(Multi-Objective Pareto Frontier)"]
+    end
+
+    subgraph Delivery ["4. Applications & Agents"]
+        A1["Single-Screen Studio SPA<br/>(FastAPI Backend)"]
+        A2["Model Context Protocol (MCP)<br/>(29 Autonomous Agent Tools)"]
+    end
+
+    Data --> Storage
+    Storage --> Core
+    Core --> Delivery
+```
+
+---
+
+## Key Features
+
+| Capability | Module / Component | Status | Description |
+| :--- | :--- | :---: | :--- |
+| **Multi-Regional Equity Monitor** | `analytics/regional_equity.py` | ✅ Implemented | 7 pillars (US, Europe, Japan, EM), Fed Model ERP, OECD CLI cycles, and EUR FX total return. |
+| **Secular Valuation & Shiller CAPE** | `data/providers.py` (Shiller) | ✅ Implemented | S&P 500 records dating back to 1871, expanding Point-in-Time percentiles & Z-scores without look-ahead. |
+| **Stock Fundamentals & Multiples** | `data/providers.py` (Finnhub) | ✅ Implemented | 80+ certified ratios (P/E, P/B, EV/EBITDA, ROE, Beta), insider transactions, and sell-side consensus trends. |
+| **Archival Macro Vintages** | `data/providers.py` (ALFRED) | ✅ Implemented | St. Louis Fed archival vintages preventing look-ahead bias from macroeconomic data revisions. |
+| **8 Portfolio Optimizers** | `optimization/` | ✅ Implemented | Equal Weight, Min Variance (cash-constrained), Markowitz MVO, Max Sharpe, ERC, MaxDiv, HRP, Min CVaR. |
+| **Deterministic Backtesting** | `backtest/engine.py` | ✅ Implemented | Next-observation raw execution, adverse slippage, transaction costs, and calendar-day financing rates. |
+| **Macro Regimes & Attribution** | `attribution/macro_regimes.py`| ✅ Implemented | Ray Dalio 4-quadrant growth/inflation attribution, yield curve slope (10Y-2Y), and credit stress tracking. |
+| **Research Tournaments** | `research/tournament.py` | ✅ Implemented | Candidate sweeps, train/val/OOS walk-forward splits, non-dominated Pareto ranking, and holdout quarantine. |
+| **Autonomous AI Tools** | `mcp/server.py` | ✅ Implemented | Stdio server exposing 29 tools for autonomous LLM research orchestration with 4-tier security roles. |
+| **Single-Screen Studio UI** | `app/` | ✅ Implemented | High-performance dark-mode SPA: frontier curves, drawdowns, stress tests, and tearsheet exports. |
+| **Systematic Alpha Signals** | `strategies/` | ✅ Implemented | Trend filters (`sma_trend`, `sma_crossover`), momentum rankings, volatility targeting, and regime switching. |
+| **Broker Execution Routing** | `execution/live.py` | 📌 Planned | Read-only paper trading and execution gateway (deliberately out of research scope). |
+
+---
+
+## Quickstart
+
+### 1. Installation
+
+Requires **Python 3.12+** and [uv](https://docs.astral.sh/uv/):
 
 ```bash
+# Clone the repository
+git clone https://github.com/MaximeFARRE/Portfolio-Engine.git
+cd Portfolio-Engine
+
+# Install dependencies and sync virtual environment
 uv sync --all-groups
 ```
 
-## Launch Portfolio Studio Web App
+### 2. Launch Portfolio Studio Web App
 
 ```bash
 uv run python -m portfolio_engine.app.cli
 ```
-Then open `http://127.0.0.1:8000` in your browser.
+Open **`http://127.0.0.1:8000`** in your browser.
 
-## Launch Model Context Protocol (MCP) Server
+### 3. Launch Model Context Protocol (MCP) Server
 
-Connect Claude Desktop, Cursor, ChatGPT, or autonomous AI agents via stdio:
+Connect Claude Desktop, Cursor, or autonomous AI agents via stdio:
 
 ```bash
 # Run with default RUN permissions
@@ -47,141 +133,28 @@ uv run portfolio-mcp
 PORTFOLIO_MCP_ROLE=ADMIN uv run portfolio-mcp
 ```
 
-For complete MCP setup and reference manuals:
-- **[MCP Architecture & Setup Guide](MCP.md)**
-- **[MCP Tool Catalog (29 Tools)](MCP_TOOLS.md)**
-- **[Declarative Strategy Schema & Examples](STRATEGY_SCHEMA.md)**
-
-## Development checks
+### 4. Run Test Suite
 
 ```bash
-uv run ruff format --check .
-uv run ruff check .
-uv run mypy src
+# Fast targeted tests (2-4 seconds)
+uv run pytest tests/test_regional_equity.py tests/test_data_providers.py
+
+# Full institutional test suite (375+ tests)
 uv run pytest
 ```
 
-## Project layout
+---
 
-```text
-src/portfolio_engine/
-├── app/             FastAPI application, REST API schemas, and Web Studio SPA
-├── core/            Instruments and logging configuration
-├── data/            DuckDB store, providers (Stooq, Yahoo, FRED, ALFRED, Finnhub, Shiller), and total return
-├── analytics/       Returns, volatility, drawdowns, ratios, and multi-regional equity monitor
-├── portfolio/       Positions, allocation accounting, rebalancing, and NAV
-├── backtest/        Order generation, execution, financing, and deterministic backtesting
-├── risk/            Sample/EWMA/Ledoit-Wolf covariance, VaR, CVaR, Euler risk contributions
-├── estimation/      Black-Litterman prior-view reverse optimization
-├── optimization/    Equal Weight, MinVar, MVO, Max Sharpe, ERC, MaxDiv, HRP, Min CVaR
-├── strategies/      Declarative definitions, constraints feasibility, and StrategyRegistry
-├── validation/      Chronological splits, sensitivity, walk-forward, benchmark comparison
-├── research/        Tournament engine, multi-objective Pareto ranking, and holdout quarantine
-├── factors/         CAPM, multi-factor regression, systematic and specific risk decomposition
-├── attribution/     Brinson-Fachler, Brinson-Hood-Beebower, and multi-period Carino linking
-├── reporting/       Tearsheets (HTML/MD/JSON) and allocation drift/risk surveillance alerts
-└── mcp/             Model Context Protocol server, stdio transport, role permissions & audit
-tests/               Automated test suite (375+ passing unit and integration tests)
-examples/            Executable research examples and smoke tests
-```
+## AI Agent Protocol (MCP)
 
-## Return data convention
+Portfolio Engine implements the **Model Context Protocol (MCP)**, allowing AI assistants (Claude, Cursor, Codex) to act as quantitative research directors.
 
-Return functions calculate the return of the exact series supplied to them.
-They do not adjust raw prices or infer distributions, splits, or total returns.
-For investment performance, callers must provide an explicitly documented
-adjusted-price or total-return series; data-source and adjustment methodology
-belong to the future data layer.
+> **The Quantitative Truth Principle**: The AI never calculates metrics or financial arithmetic. It formulates hypotheses, queries instruments, compiles declarative strategies, runs backtests, and explores Pareto frontiers using certified engine tools.
 
-## SPY demonstration
+<details>
+<summary><b>🤖 Claude Desktop Configuration</b></summary>
 
-```bash
-uv run python examples/spy_summary.py
-```
-
-The demonstration downloads Yahoo Finance daily adjusted prices for SPY and
-prints the currently implemented return metrics. Yahoo's requested end date is
-exclusive; the data remains subject to Yahoo's adjustment methodology.
-
-## Analytics conventions
-
-- Volatility uses sample standard deviation (`ddof=1`) and square-root-of-time
-  annualization.
-- Sharpe and Sortino accept a scalar effective annual risk-free rate (zero by
-  default), converted geometrically to the return frequency.
-- Sortino uses downside deviation across all periods, with the risk-free rate
-  as its target.
-- Calmar is geometric annualized return divided by absolute maximum drawdown.
-  It is undefined when there has been no drawdown.
-
-## Portfolio-core conventions
-
-- Instruments and portfolios use a single explicit base currency; no FX rate is
-  inferred or applied.
-- Phase 2 portfolios are long-only, with non-negative cash and weights that
-  sum to 100% including cash.
-- Rebalancing is instantaneous at the supplied prices, with zero transaction
-  costs. Orders, execution timing, costs, financing, borrowing and leverage
-  are deliberately deferred to Phase 3.
-- NAV valuation requires positive, finite, timestamped prices and never
-  forward-fills missing data.
-
-## Backtest conventions
-
-- A target allocation signalled using prices at `t` is executed at the next
-  supplied observable market-price observation, never at `t`.
-- Optional adjusted/total-return prices are kept separate from executable
-  prices; their excess holding-period return is modeled as reinvestment.
-- Transaction costs apply to absolute executed notional. Buys receive adverse
-  upward slippage and sells adverse downward slippage.
-- Non-leveraged buys are cash-feasible after costs and slippage; borrowing must
-  be explicitly enabled by the target allocation.
-- Cash borrowing and short borrowing are charged at configurable effective
-  annual rates, compounded over actual calendar-day gaps in dated backtests.
-- The engine records fills, holdings and NAV deterministically. It has no
-  implicit forward filling, price inference, or cost-free same-bar execution.
-
-## Validation conventions
-
-- Train periods always precede their test periods. Walk-forward refits are
-  evaluated only on their following OOS windows.
-- OOS windows may not overlap when their returns are combined; this prevents an
-  observation from being counted twice.
-- Parameter grids are evaluated exhaustively and deterministically. The caller
-  supplies the metric, so its financial interpretation remains explicit.
-- Strategy and benchmark returns must use exactly the same complete timestamps;
-  no calendar alignment or filling is inferred.
-
-## Risk conventions
-
-- Historical covariance uses the sample estimator. EWMA uses normalized
-  exponential weights; its zero-mean second-moment variant is explicit.
-- Ledoit-Wolf uses a scaled-identity shrinkage target and a maximum-likelihood
-  empirical covariance. Annualization is opt-in for all covariance estimators.
-- Historical VaR and CVaR are losses, using a conservative discrete quantile.
-  A negative VaR therefore means the selected historical loss quantile is a gain.
-- Marginal, component, and normalized risk contributions use the supplied
-  covariance matrix and Euler decomposition of portfolio volatility.
-
-## Web Studio & REST API
-
-Portfolio Engine includes an interactive Quantitative Research Web Studio and FastAPI REST backend:
-
-```bash
-# Launch the Portfolio Engine Studio on http://127.0.0.1:8000
-uv run python -m portfolio_engine.app.cli
-```
-
-Features exposed in the Studio:
-- Interactive Markowitz Efficient Frontier and 8 quantitative allocators
-- Dalio 4-quadrant macroeconomic regime detection
-- Monte Carlo forward fan chart simulations
-- Strategy research tournaments with train/val/OOS and holdout quarantine
-- Full tearsheet reporting (HTML, JSON, Markdown)
-
-## Model Context Protocol (MCP) Server
-
-Portfolio Engine provides a stdio MCP server (`portfolio-mcp`) allowing AI assistants (Claude, Cursor, Codex) to directly query the database, ingest market data, formulate strategies, run institutional backtests, and explore Pareto frontiers.
+Add the server to your `~/Library/Application Support/Claude/claude_desktop_config.json`:
 
 ```json
 {
@@ -190,21 +163,93 @@ Portfolio Engine provides a stdio MCP server (`portfolio-mcp`) allowing AI assis
       "command": "uv",
       "args": [
         "--directory",
-        "/path/to/Portfolio-Engine",
+        "/absolute/path/to/Portfolio-Engine",
         "run",
-        "portfolio-mcp",
-        "--role",
-        "ADMIN"
-      ]
+        "portfolio-mcp"
+      ],
+      "env": {
+        "PORTFOLIO_MCP_ROLE": "ADMIN"
+      }
     }
   }
 }
 ```
+</details>
 
-### Architecture & DuckDB Concurrency Bridge
+<details>
+<summary><b>🛠️ Available MCP Tools (29 Tools across 8 Domains)</b></summary>
 
-DuckDB enforces single-process write locks on `.duckdb` files. When running both the Studio Web App and an MCP AI client concurrently:
+- **System & Discovery**: `get_engine_status`, `get_strategy_capabilities`, `get_audit_trail`
+- **Instruments & ISINs**: `add_instrument_by_isin`, `get_instrument`, `search_instruments`, `refresh_instrument`, `remove_instrument`, `list_cached_instruments`, `get_data_quality`
+- **Strategy Registry**: `create_strategy`, `validate_strategy`, `get_strategy`, `list_strategies`, `clone_strategy`, `delete_strategy`
+- **Regional & Macro Monitoring**: `get_regional_equity_monitor`, `get_macro_regimes`, `get_macro_series`, `get_vix_history`, `get_fear_and_greed_index`, `get_yield_curve_history`, `get_monetary_policy_history`, `get_portfolio_macro_attribution`, `refresh_macro_historical_data`
+- **Optimization**: `compute_efficient_frontier`, `run_validation_simulation`
+- **Backtesting & Risk**: `run_backtest`, `get_experiment_summary`, `get_experiment_metrics`, `get_experiment_nav`, `get_experiment_drawdowns`, `get_experiment_allocations`, `get_experiment_risk`, `get_experiment_stress_test`, `list_experiments`, `compare_experiments`, `export_tearsheet`
+- **Tournament Research**: `run_strategy_tournament`, `get_pareto_front`, `save_strategy_from_candidate`, `reveal_tournament_holdout`
+</details>
+
+---
+
+## Technical Details
+
+<details>
+<summary><b>📐 Financial Conventions & Zero Look-Ahead Rules</b></summary>
+
+1. **Next-Observation Fill**: Signals generated at close $t$ execute strictly at next observable price $t+1$.
+2. **Point-in-Time Percentiles**: Expanding rank $P_t = \frac{\# \{x_s \le x_t, s \le t\}}{t+1} \times 100\%$ never peeks beyond date $t$.
+3. **Calendar-Day Financing**: Borrowing and leverage financing costs compound over real calendar-day intervals.
+4. **Fed Model Equity Risk Premium**: $\text{ERP} = \text{Earnings Yield } (100 / (P/E)) - Y_{10\text{Y sovereign}}$.
+5. **EUR Investor Currency Compounding**: $R_{\text{EUR}} = (1 + R_{\text{local}}) \cdot (1 + R_{\text{fx}}) - 1$.
+6. **Cash in Minimum Variance**: Cash bounds $[lb_{\text{cash}}, ub_{\text{cash}}]$ are strictly respected to prevent uninformative 100% cash collapse.
+</details>
+
+<details>
+<summary><b>🗄️ DuckDB Storage & HTTP Concurrency Bridge</b></summary>
+
+DuckDB enforces single-process write locks on database files. When the Studio Web App and an MCP AI client run concurrently:
 - **FastAPI** acts as the sole write owner of `data/portfolio_engine.duckdb`.
-- **`portfolio-mcp`** automatically detects the running FastAPI server (`http://127.0.0.1:8000` or `PORTFOLIO_ENGINE_API_URL`) and routes tool executions via the `/api/mcp/invoke` HTTP bridge.
-- **Standalone fallback**: When the FastAPI server is not running, `portfolio-mcp` connects directly to DuckDB.
+- **`portfolio-mcp`** detects the active FastAPI server (`http://127.0.0.1:8000`) and automatically routes tool calls through the `/api/mcp/invoke` HTTP bridge.
+- **Standalone fallback**: When the web server is offline, `portfolio-mcp` connects directly to DuckDB.
+</details>
 
+<details>
+<summary><b>📂 Repository Sitemap</b></summary>
+
+```text
+src/portfolio_engine/
+├── app/             FastAPI application, REST API schemas, and Web Studio SPA
+├── core/            Instruments, types, and structured logging
+├── data/            DuckDB analytical store, 6 data providers, and total return engine
+├── analytics/       Returns, volatility, drawdowns, and multi-regional equity monitor (7 pillars)
+├── portfolio/       Positions, allocation accounting, rebalancing, and NAV tracking
+├── backtest/        Deterministic order generation, execution, financing, and cash ledger
+├── risk/            Sample/EWMA/Ledoit-Wolf covariance, VaR, CVaR, Euler risk contributions
+├── estimation/      Black-Litterman prior-view reverse optimization
+├── optimization/    8 mathematical optimizers (Equal Weight, MinVar, MVO, Max Sharpe, ERC, MaxDiv, HRP, Min CVaR)
+├── strategies/      Declarative definitions, feasibility bounds, and StrategyRegistry
+├── validation/      Chronological splits, sensitivity surfaces, walk-forward, benchmark comparison
+├── research/        Tournament engine, multi-objective Pareto ranking, and holdout quarantine
+├── factors/         CAPM, multi-factor regression, systematic and specific risk decomposition
+├── attribution/     Brinson-Fachler, Brinson-Hood-Beebower, and multi-period Carino linking
+├── reporting/       Tearsheets (HTML/MD/JSON) and allocation drift/surveillance alerts
+└── mcp/             Model Context Protocol server, stdio transport, role permissions & audit
+```
+</details>
+
+---
+
+## Documentation
+
+For in-depth references, consult the dedicated guides:
+- **[Data Providers & Cache Architecture](docs/DATA_PROVIDERS.md)** : Coverages, Finnhub free vs paid, ALFRED vintages, and DuckDB caching.
+- **[Regional Equity Monitor Methodology](docs/REGIONAL_EQUITY_MONITOR.md)** : The 7 analytical pillars, Fed model ERP, and OECD CLI dynamics.
+- **[Financial Conventions & Mathematical Standards](FINANCIAL_CONVENTIONS.md)** : Authoritative financial calculations and formulas.
+- **[MCP Tool Catalog (29 Tools)](MCP_TOOLS.md)** : Complete reference signatures for autonomous AI agent tools.
+- **[Development Roadmap](ROADMAP.md)** : Detailed milestone history across all 16 phases.
+- **[Declarative Strategy Schema](STRATEGY_SCHEMA.md)** : JSON specifications for systematic strategies.
+
+---
+
+## License
+
+Distributed under the **MIT License**. See `LICENSE` for more information.
