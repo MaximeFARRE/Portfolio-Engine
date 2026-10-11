@@ -404,10 +404,12 @@ class DataStore:
     ) -> None:
         """Ensure macroeconomic series observations are cached in DuckDB.
 
-        Queries the macro data provider (default: AlfredProvider for Point-in-Time data)
-        for missing, historical, or stale observations and persists them into the `macro_series` table.
+        Queries the current-data provider (default: FredProvider) for missing,
+        historical, or stale observations and persists them into the `macro_series`
+        table. Point-in-time ALFRED ingestion must provide an explicit provider and
+        vintage date; it is intentionally not inferred here.
         """
-        from portfolio_engine.data.providers import AlfredProvider
+        from portfolio_engine.data.providers import FredProvider
 
         series_list: list[str] = (
             [series_ids] if isinstance(series_ids, str) else [str(s) for s in series_ids]
@@ -443,7 +445,7 @@ class DataStore:
             )
             if force or count < 5 or is_stale or needs_older:
                 if active_provider is None:
-                    active_provider = provider or AlfredProvider()
+                    active_provider = provider or FredProvider()
                 try:
                     pts = active_provider.fetch_macro_series(clean_id, start_date, end_date)
                     if pts:
