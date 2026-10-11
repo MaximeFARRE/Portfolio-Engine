@@ -196,7 +196,7 @@ Add the server to your `~/Library/Application Support/Claude/claude_desktop_conf
 <summary><b>📐 Financial Conventions & Zero Look-Ahead Rules</b></summary>
 
 1. **Next-Observation Fill**: Signals generated at close $t$ execute strictly at next observable price $t+1$.
-2. **Point-in-Time Percentiles**: Expanding rank $P_t = \frac{\# \{x_s \le x_t, s \le t\}}{t+1} \times 100\%$ never peeks beyond date $t$.
+2. **Point-in-Time Percentiles**: Expanding rank $P_t = \frac{\sum_{s=0}^t \mathbb{I}(x_s \le x_t)}{t + 1} \times 100\%$ never peeks beyond date $t$.
 3. **Calendar-Day Financing**: Borrowing and leverage financing costs compound over real calendar-day intervals.
 4. **Fed Model Equity Risk Premium**: $\text{ERP} = \text{Earnings Yield } (100 / (P/E)) - Y_{10\text{Y sovereign}}$.
 5. **EUR Investor Currency Compounding**: $R_{\text{EUR}} = (1 + R_{\text{local}}) \cdot (1 + R_{\text{fx}}) - 1$.
