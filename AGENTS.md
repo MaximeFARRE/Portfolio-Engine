@@ -221,6 +221,26 @@ Data
 → Reporting
 
 
+# Codebase Architecture & File Sitemap
+
+To avoid blind file searches, navigate directly to the authoritative domain module:
+
+| Domain | Authoritative Path | Key Responsibilities |
+| :--- | :--- | :--- |
+| **Data Providers** | `src/portfolio_engine/data/providers.py` | Stooq, Yahoo, FRED, ALFRED (PIT vintages), Finnhub, Shiller |
+| **Data Store & Storage** | `src/portfolio_engine/data/store.py` | DuckDB `macro_series`, `market_bars`, `ensure_macro_series` |
+| **Regional Equity & Valuation** | `src/portfolio_engine/analytics/regional_equity.py` | 7 regional pillars, ETF holdings multiples, ERP, OECD CLI |
+| **Core Analytics** | `src/portfolio_engine/analytics/` | Returns, volatility, drawdowns, Sharpe, Sortino, Calmar |
+| **Optimizers** | `src/portfolio_engine/optimization/` | Equal Weight, MinVar, MVO, Max Sharpe, ERC, MaxDiv, HRP, Min CVaR |
+| **Backtesting Engine** | `src/portfolio_engine/backtest/engine.py` | Order generation, next-observation fill, financing & costs |
+| **Portfolio Accounting** | `src/portfolio_engine/portfolio/` | Positions, allocations, rebalancing, NAV tracking |
+| **Validation & Splits** | `src/portfolio_engine/validation/` | Chronological train/val/OOS splits, walk-forward, sensitivity |
+| **Tournament Research** | `src/portfolio_engine/research/` | Tournament sweep, Pareto multi-objective ranking, holdout quarantine |
+| **Factor Risk & Attribution** | `src/portfolio_engine/factors/`, `attribution/` | CAPM, Carino multi-period, Dalio 4-quadrant macro regimes |
+| **MCP Server & Agent Tools** | `src/portfolio_engine/mcp/` | Model Context Protocol server, stdio transport, 29 tools |
+| **API & Web Studio** | `src/portfolio_engine/app/` | FastAPI REST endpoints, schemas, and Single-Screen Studio UI |
+
+
 # Testing Standards
 
 All meaningful financial logic requires tests.
@@ -246,6 +266,12 @@ Tests must include edge cases such as:
 - negative returns near -100%
 
 Never weaken or delete a failing test merely to make the suite pass.
+
+## Fast Test Feedback Loop
+- **During development**: Always run targeted test files (e.g. `uv run pytest tests/test_regional_equity.py`) to get feedback in 2-5 seconds.
+- **Never run full suite repeatedly**: The full test suite has 375+ tests and takes ~2 minutes. Run it only upon task completion.
+- **Mock external networks**: Network calls in tests must always be mocked or use `:memory:` store fixtures.
+
 
 
 # Numerical Standards
