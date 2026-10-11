@@ -2,6 +2,25 @@
 
 <!-- version list -->
 
+## v0.1.4 (2026-10-11)
+
+### Features
+
+- **analytics**: Multi-Regional Equity Market Monitor with 7 pillars (Valuation, Fundamentals, OECD CLI Cycle, Monetary Rates, Credit OAS, Price Momentum, and EUR Currency Translation)
+- **analytics**: Authentic Fed Model Equity Risk Premium (ERP) calculations across US, Eurozone, Japan, and Emerging Markets
+- **analytics**: Point-in-Time expanding percentiles (`expanding_percentile`) and Z-scores (`expanding_zscore`) without look-ahead bias
+- **data**: Add `FinnhubProvider` supporting 80+ fundamental metrics, company profiles, insider transactions, and analyst recommendations
+- **data**: Add `ShillerProvider` supporting Robert Shiller (Yale University / Multpl) secular S&P 500 CAPE, trailing P/E, and dividend yields from 1871 to present
+- **data**: Add `AlfredProvider` for point-in-time archival vintage ingestion from St. Louis Fed ALFRED
+- **mcp**: Expand tool catalog to 29 tools with `get_regional_equity_monitor`, `get_macro_series`, `get_vix_history`, `get_yield_curve_history`, `get_monetary_policy_history`, and `get_portfolio_macro_attribution`
+- **ui**: Single-Screen Studio Regional Equity Monitor tab with valuation gauges, trend badges, and relative spread tables
+
+### Bug Fixes
+
+- **optimization**: Prevent Minimum Variance optimizer from collapsing into trivial 100% cash by enforcing explicit cash boundaries
+- **data**: Maintain strict `None` integrity for missing macroeconomic forecasts instead of copying previous values
+- **ui**: Improve contrast and readability in macroeconomic alerts synthesis
+
 ## v0.1.3 (2026-10-06)
 
 ### Bug Fixes

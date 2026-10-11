@@ -49,7 +49,7 @@ PORTFOLIO_MCP_ROLE=ADMIN uv run portfolio-mcp
 
 For complete MCP setup and reference manuals:
 - **[MCP Architecture & Setup Guide](MCP.md)**
-- **[MCP Tool Catalog (21 Tools)](MCP_TOOLS.md)**
+- **[MCP Tool Catalog (29 Tools)](MCP_TOOLS.md)**
 - **[Declarative Strategy Schema & Examples](STRATEGY_SCHEMA.md)**
 
 ## Development checks
@@ -67,8 +67,8 @@ uv run pytest
 src/portfolio_engine/
 ├── app/             FastAPI application, REST API schemas, and Web Studio SPA
 ├── core/            Instruments and logging configuration
-├── data/            DuckDB store, providers (Stooq, Yahoo, FRED), and total return
-├── analytics/       Returns, drawdown, volatility, Sharpe, Sortino, Calmar
+├── data/            DuckDB store, providers (Stooq, Yahoo, FRED, ALFRED, Finnhub, Shiller), and total return
+├── analytics/       Returns, volatility, drawdowns, ratios, and multi-regional equity monitor
 ├── portfolio/       Positions, allocation accounting, rebalancing, and NAV
 ├── backtest/        Order generation, execution, financing, and deterministic backtesting
 ├── risk/            Sample/EWMA/Ledoit-Wolf covariance, VaR, CVaR, Euler risk contributions
@@ -81,7 +81,7 @@ src/portfolio_engine/
 ├── attribution/     Brinson-Fachler, Brinson-Hood-Beebower, and multi-period Carino linking
 ├── reporting/       Tearsheets (HTML/MD/JSON) and allocation drift/risk surveillance alerts
 └── mcp/             Model Context Protocol server, stdio transport, role permissions & audit
-tests/               Automated test suite (264 passing unit and integration tests)
+tests/               Automated test suite (375+ passing unit and integration tests)
 examples/            Executable research examples and smoke tests
 ```
 

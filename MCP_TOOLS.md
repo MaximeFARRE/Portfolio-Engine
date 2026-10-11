@@ -24,7 +24,15 @@ Complete reference catalog of all tools exposed by the **Portfolio Engine** Mode
 | | `list_strategies` | `READ` | List all registered strategies. |
 | | `clone_strategy` | `WRITE` | Duplicate strategy with selective parameter overrides. |
 | | `delete_strategy` | `ADMIN` | Permanently remove strategy definition. |
-| **Optimization & Macro** | `get_macro_regimes` | `READ` | Ray Dalio 4-quadrant growth/inflation, 10Y-2Y yield curve spread, and asset tilts. |
+| **Optimization & Macro** | `get_regional_equity_monitor` | `READ` | Multi-regional equity dashboard: 7 pillars, valuations, Fed model ERP, and CLI spreads. |
+| | `get_macro_regimes` | `READ` | Ray Dalio 4-quadrant growth/inflation, 10Y-2Y yield curve spread, and asset tilts. |
+| | `get_macro_series` | `READ` | Historical observations for macroeconomic series Point-in-Time. |
+| | `get_vix_history` | `READ` | CBOE VIX historical time series, percentiles, and market volatility regime. |
+| | `get_fear_and_greed_index` | `READ` | Multi-factor sentiment index, historical moving averages, and classification. |
+| | `get_yield_curve_history` | `READ` | 10Y-2Y Treasury yield curve slope (T10Y2Y) and recession inversion status. |
+| | `get_monetary_policy_history` | `READ` | Federal Funds rate series and central bank stance classification. |
+| | `get_portfolio_macro_attribution` | `READ` | Portfolio performance decomposed across Dalio macroeconomic quadrants. |
+| | `refresh_macro_historical_data` | `WRITE` | Check/refresh historical ALFRED macroeconomic series with vintage safeguards. |
 | | `compute_efficient_frontier` | `READ` | Markowitz Efficient Frontier curve, Tangency portfolio, and Min Variance weights. |
 | | `run_validation_simulation` | `RUN` | Forward Monte Carlo fan chart projection and transaction cost sensitivity curve. |
 | **Backtesting & Risk** | `run_backtest` | `RUN` | Execute next-observation backtest, record `EXP-XXXXX`. |
@@ -256,4 +264,42 @@ Exports comprehensive institutional tearsheets in `markdown`, `json`, or `html` 
 - **Parameters**:
   - `identifier` (string, required): Experiment ID or run ID.
   - `format` (string, default: `"markdown"`): Output format (`"markdown"`, `"json"`, or `"html"`).
+
+---
+
+## 8. Regional Equity & Macroeconomic Tools
+
+### `get_regional_equity_monitor(as_of=None)`
+Computes the multi-regional Equity Market Monitor across US, Europe, Japan, and Emerging Markets. Evaluates 7 pillars: Valuation (trailing P/E, P/B, Dividend Yield, Fed Model ERP), Fundamentals, OECD CLI Cycle, Monetary Rates, Credit OAS, Price Momentum & Trend, and Currency / FX Translation. Returns relative spreads vs US and cross-variable insight alerts.
+- **Parameters**:
+  - `as_of` (string, optional): Point-in-Time observation cutoff (`YYYY-MM-DD`).
+
+### `get_macro_series(series_ids, as_of=None)`
+Retrieves historical observations for specific macroeconomic series (e.g. `T10Y2Y`, `BAMLH0A0HYM2`, `FEDFUNDS`, `SHILLER_CAPE_US`) with Point-in-Time cutoff filtering.
+- **Parameters**:
+  - `series_ids` (list[str], required): List of FRED/Shiller series identifiers.
+  - `as_of` (string, optional): Point-in-Time observation cutoff date.
+
+### `get_vix_history(period="1Y")`
+Returns CBOE VIX historical time series, trailing rolling mean, percentiles, and volatility regime classification (`complacent`, `normal`, `elevated`, `panic`).
+- **Parameters**:
+  - `period` (string, default: `"1Y"`): Lookback window (`1M`, `3M`, `6M`, `1Y`, `3Y`, `5Y`, `MAX`).
+
+### `get_yield_curve_history(period="1Y")`
+Returns the 10-Year minus 2-Year Treasury yield spread (`T10Y2Y`), historical curve steepening/flattening, and recession inversion alert status.
+- **Parameters**:
+  - `period` (string, default: `"1Y"`): Lookback window.
+
+### `get_monetary_policy_history(period="1Y")`
+Returns the Effective Federal Funds Rate (`FEDFUNDS`) historical trajectory and central bank monetary stance classification (`accommodative`, `neutral`, `restrictive`).
+- **Parameters**:
+  - `period` (string, default: `"1Y"`): Lookback window.
+
+### `get_portfolio_macro_attribution(universe=None, weights=None, experiment_id=None, ...)`
+Decomposes portfolio returns across the Ray Dalio 4-quadrant macroeconomic regimes (Growth Up/Down $\times$ Inflation Up/Down) with benchmark relative alpha and regime Sharpe ratios.
+- **Parameters**:
+  - `experiment_id` (string, optional): Backtest experiment ID (`EXP-XXXXX`).
+  - `universe` (list[str], optional): Asset universe tickers.
+  - `weights` (list[float], optional): Portfolio asset allocation weights.
+
 

@@ -59,7 +59,8 @@ Compatibilité Cash :
 
 | Méthode | Règle Cash |
 |---|---|
-| Markowitz, Sharpe max, variance min, CVaR min | Cash variable autorisé |
+| Markowitz, Sharpe max, CVaR min | Cash variable autorisé |
+| Variance min (Minimum Variance) | Cash contraint à ses bornes explicites (0 % si par défaut [0, 1] pour éviter l'effondrement trivial à 100 % cash à variance nulle) |
 | Equal Weight | Cash reçoit 1/N si ce poids respecte ses bornes |
 | ERC, HRP, diversification max | Cash doit être absent ou fixé (`min = max`) |
 

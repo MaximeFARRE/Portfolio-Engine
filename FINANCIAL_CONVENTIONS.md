@@ -308,5 +308,40 @@ The Model Context Protocol (MCP) server acts as a control layer for AI models:
 - **Deterministic Actionable Errors**: Exceptions return structured machine-actionable dictionaries with `error_code`, `message`, and `suggestion` to enable autonomous self-correction without hallucinating.
 - **Audit Logging**: Every invocation is logged with execution duration, role credentials, and parameters in an in-memory audit ring buffer.
 
+## Valuation Multiples & Equity Risk Premia (ERP)
+
+### Trailing Ratios on ETF Baskets
+- For equity baskets and regional ETFs (e.g. SPY, EZU, EWJ, EEM), valuation multiples ($P/E$, $P/B$, Dividend Yield) represent the certified harmonic weighted average of underlying constituents (*holdings*).
+- Never synthesize arbitrary multiples when official fund holding multiples are available.
+
+### Equity Risk Premium (Fed Model)
+The canonical Equity Risk Premium (ERP) is defined as the spread between the equity market's earnings yield and the benchmark sovereign risk-free borrowing cost:
+$$\text{Earnings Yield} = \frac{100}{P/E_{\text{trailing}}}$$
+$$\text{ERP} = \text{Earnings Yield} - Y_{10\text{Y, sovereign}}$$
+- **United States**: $EY_{\text{SPY}} - Y_{\text{US 10Y Treasury (DGS10)}}$
+- **Eurozone**: $EY_{\text{EZU}} - Y_{\text{Germany 10Y Bund (IRLTLT01DEM156N)}}$
+- **Japan**: $EY_{\text{EWJ}} - Y_{\text{Japan 10Y JGB (IRLTLT01JPM156N)}}$
+
+### Secular Shiller CAPE & Point-in-Time Percentiles
+- **Robert Shiller CAPE**: Cyclically Adjusted Price-to-Earnings ratio, smoothing real earnings over a trailing 10-year window adjusted for CPI inflation, sourced from Yale University / Multpl secular records (1871–present).
+- **Point-in-Time Expanding Percentiles**: Historical valuation ranks must strictly forbid look-ahead bias:
+  $$P_t = \frac{\sum_{s=0}^t \mathbb{I}(x_s \le x_t)}{t + 1} \times 100\%$$
+  Future valuations beyond date $t$ are never included in the historical distribution at time $t$.
+
+## Minimum Variance Optimization with Cash
+- Cash possesses zero realized sample variance by construction.
+- If unconstrained, a Minimum Variance optimizer would trivially allocate 100% to Cash ($\sigma_p = 0$). This trivial solution is financially uninformative for risky asset allocation.
+- **Rule**: Minimum Variance must enforce user-specified cash boundaries $[lb_{\text{cash}}, ub_{\text{cash}}]$. If cash has default bounds $[0, 1]$, cash allocation is constrained to its lower bound ($0.0$) during minimum variance portfolio construction unless the user explicitly defines a non-zero interval (e.g. $[5\%, 10\%]$).
+
+## Macroeconomic Forecast & Consensus Integrity
+- If an upcoming macroeconomic event (e.g. Non-Farm Payrolls, CPI, PMI) does not have an official market forecast or consensus estimate published, the `forecast` field must remain `None`.
+- It is strictly forbidden to copy or substitute the previous release value into the forecast field, as this manufactures false consensus and distorts surprise indices.
+
+## Multi-Currency Translation for EUR Investors
+When an investor's reference base currency is EUR and assets are denominated in foreign currency (e.g. USD, JPY):
+$$R_{\text{EUR}} = (1 + R_{\text{local}}) \cdot (1 + R_{\text{fx}}) - 1$$
+Where $R_{\text{fx}}$ is the percentage appreciation/depreciation of the foreign currency relative to EUR over the evaluation holding period.
+
+
 
 

@@ -108,3 +108,34 @@ All roadmap phases through Phase 12 are **Completed** with comprehensive test co
   - `volatility_filter`: Elevated market volatility regime detection and exposure reduction
 - **Composite Systematic Strategy Pipeline**:
   - Composable pipeline executing Point-in-Time Signal Filter $\to$ Allocation Optimizer $\to$ Regime Overlay $\to$ Volatility Target $\to$ Validated Cash-Aware Allocation
+
+## Phase 14 — Point-in-Time Macroeconomic Architecture & ALFRED Vintage Integration (Completed)
+- **ALFRED Archival Vintages**:
+  - `AlfredProvider` querying archival St. Louis Fed releases with explicit vintage dates.
+  - Strict prevention of macroeconomic revision look-ahead bias.
+- **Dalio 4-Quadrant Macro Regime Classification**:
+  - Growth (INDPRO, UNRATE, SAHM) $\times$ Inflation (CPIAUCSL, T5YIE) regime quadrants.
+  - Credit stress overlays (High Yield OAS, VIX regime) and Yield Curve Slope (T10Y2Y).
+- **Macro Economic Calendar & Surprise Indicators**:
+  - Economic release calendar with authentic `actual`, `estimate`, and `previous` figures.
+  - Zero tolerance for synthetic forecast substitution.
+
+## Phase 15 — Multi-Regional Equity Monitor & Valuation Architecture (Completed)
+- **7 Regional Analysis Pillars**:
+  - Comprehensive dashboard spanning US, Eurozone, Japan, and Emerging Markets.
+  - Pillars: Valuation, Realized Fundamentals, OECD CLI Cycle, Monetary Rates, Credit OAS, Price Momentum & Trend, and Currency / FX Translation.
+- **Authentic Fund Holdings Valuation & Fed Model ERP**:
+  - Certified trailing P/E, P/B, and dividend yield from regional benchmark ETF holdings (SPY, EZU, EWJ, EEM).
+  - Equity Risk Premium ($\text{ERP} = EY - 10\text{Y Yield}$) using Germany 10Y Bund, Japan 10Y JGB, and US 10Y Treasury.
+- **Relative Spreads & Cross-Variable Insights**:
+  - Valuation discount vs US, ERP spreads, and OECD CLI growth acceleration differentials.
+  - Compounded EUR investor total returns taking into account foreign currency appreciation/depreciation.
+
+## Phase 16 — Advanced Data Ingestion Layer & Secular Shiller Valuation (Completed)
+- **Finnhub Integration**:
+  - `FinnhubProvider` for 80+ company fundamental ratios, SEC filings, insider transactions, and analyst consensus trends.
+- **Robert Shiller Secular CAPE & Historical Fundamentals**:
+  - `ShillerProvider` retrieving secular S&P 500 records dating back to 1871 (Yale University / Multpl).
+  - Cyclically Adjusted P/E (Shiller CAPE 10-year smoothed), secular P/E, and secular dividend yields.
+- **Non-Look-Ahead Expanding Percentiles & Z-Scores**:
+  - Strictly Point-in-Time ranking of current valuation multiples against 150+ years of historical market cycles.

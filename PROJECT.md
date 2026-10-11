@@ -106,11 +106,11 @@ The system is intended to reach standards compatible with professional asset-man
 
 ## Current Implementation Status
 
-The project has achieved its primary mission and completed all 12 roadmap phases:
+The project has achieved its primary mission and completed all 16 roadmap phases:
 - **Core Quant Engine**: Fully implemented with 8 optimizers, Black-Litterman, Walk-Forward, and stress testing.
-- **Data & Storage**: Persistent column-oriented DuckDB storage for bars, corporate actions, and point-in-time macro data.
-- **Interactive UI**: High-performance Single-Screen Portfolio Studio powered by a decoupled FastAPI backend.
-- **Autonomous AI Control**: Model Context Protocol (MCP) server with 21 domain tools, 4-tier security roles, and full audit trail.
+- **Data & Storage**: Persistent column-oriented DuckDB storage for bars, corporate actions, and point-in-time macro data with 6 providers (`Stooq, Yahoo, FRED, ALFRED, Finnhub, Shiller`).
+- **Interactive UI**: High-performance Single-Screen Portfolio Studio powered by a decoupled FastAPI backend with Multi-Regional Equity Monitor.
+- **Autonomous AI Control**: Model Context Protocol (MCP) server with 29 domain tools, 4-tier security roles, and full audit trail.
 
 ## Non-Goals (Out of Scope)
 
@@ -135,8 +135,8 @@ The project deliberately remains focused on **research, risk, optimization, and 
 src/portfolio_engine/
 ├── app/             FastAPI application, REST API schemas, and Web Studio SPA
 ├── core/            Instruments, types, and logging configuration
-├── data/            DuckDB analytical store, providers (Stooq, Yahoo, FRED), and Total Return
-├── analytics/       Returns, drawdown, volatility, Sharpe, Sortino, Calmar
+├── data/            DuckDB analytical store, providers (Stooq, Yahoo, FRED, ALFRED, Finnhub, Shiller), and Total Return
+├── analytics/       Returns, volatility, drawdowns, ratios, and multi-regional equity monitor
 ├── portfolio/       Positions, allocation accounting, rebalancing, and NAV
 ├── backtest/        Order generation, execution, financing, and deterministic backtesting
 ├── risk/            Sample/EWMA/Ledoit-Wolf covariance, VaR, CVaR, Euler risk contributions
@@ -149,6 +149,6 @@ src/portfolio_engine/
 ├── attribution/     Brinson-Fachler, Brinson-Hood-Beebower, and multi-period Carino linking
 ├── reporting/       Tearsheets (HTML/MD/JSON) and allocation drift/risk surveillance alerts
 └── mcp/             Model Context Protocol server, stdio transport, role permissions & audit
-tests/               Automated test suite (264 passing unit and integration tests)
+tests/               Automated test suite (375+ passing unit and integration tests)
 examples/            Executable research examples and smoke tests
 ```

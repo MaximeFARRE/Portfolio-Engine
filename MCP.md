@@ -151,6 +151,6 @@ Every tool execution is recorded in an in-memory ring buffer (default 200 entrie
 
 ## 7. Documentation Index
 
-- [MCP Tool Catalog (21 Tools)](./MCP_TOOLS.md)
+- [MCP Tool Catalog (29 Tools)](./MCP_TOOLS.md)
 - [Declarative Strategy Schema & Examples](./STRATEGY_SCHEMA.md)
 - [Financial Conventions & Zero Look-Ahead Guarantees](./FINANCIAL_CONVENTIONS.md)
