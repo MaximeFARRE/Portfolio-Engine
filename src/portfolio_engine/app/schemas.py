@@ -376,15 +376,17 @@ class MacroIndicatorSeries(BaseModel):
     name: str
     category: str
     unit: str
-    latest_value: float
-    latest_date: str
-    change_1y: float
-    change_1m: float = 0.0
+    latest_value: float | None = None
+    latest_date: str | None = None
+    change_1y: float | None = None
+    change_1m: float | None = None
     status_label: str
     status_color: str
     frequency: str = "Journalier"
     source: str = "St. Louis Fed (FRED)"
-    data_freshness_days: int = 0
+    data_freshness_days: int | None = None
+    data_status: Literal["available", "partial", "unavailable"] = "available"
+    unavailability_reason: str | None = None
     timeseries: list[MacroPointDto]
 
 
@@ -393,21 +395,23 @@ class MacroRegimeAnalysis(BaseModel):
 
     growth_status: str
     inflation_status: str
-    growth_score: float = 0.0
-    inflation_score: float = 0.0
+    growth_score: float | None = None
+    inflation_score: float | None = None
     active_quadrant: str
     quadrant_label: str
     quadrant_description: str
     favorable_assets: list[str]
     unfavorable_assets: list[str]
-    yield_curve_spread_10y_2y: float
-    yield_curve_inverted: bool
-    fed_funds_rate: float
-    cpi_inflation_yoy: float
-    vix_index: float
-    credit_spread_hy: float = 0.0
-    real_yield_10y: float = 0.0
-    financial_stress_alert: bool = False
+    yield_curve_spread_10y_2y: float | None = None
+    yield_curve_inverted: bool | None = None
+    fed_funds_rate: float | None = None
+    cpi_inflation_yoy: float | None = None
+    vix_index: float | None = None
+    credit_spread_hy: float | None = None
+    real_yield_10y: float | None = None
+    financial_stress_alert: bool | None = None
+    data_status: Literal["available", "partial", "unavailable"] = "available"
+    unavailability_reason: str | None = None
     indicators: list[MacroIndicatorSeries]
 
 
@@ -940,18 +944,20 @@ class VixTimeseriesPoint(BaseModel):
 class VixHistoryResponse(BaseModel):
     """Historical VIX time series and volatility regime metrics."""
 
-    current_value: float
-    current_date: str
+    current_value: float | None = None
+    current_date: str | None = None
     period: str
-    period_avg: float
-    period_min: float
-    period_max: float
+    period_avg: float | None = None
+    period_min: float | None = None
+    period_max: float | None = None
     change_1m: float | None = None
     change_1y: float | None = None
     regime_label: str
     regime_color: str
     observations_count: int
     timeseries: list[VixTimeseriesPoint]
+    data_status: Literal["available", "unavailable"] = "available"
+    unavailability_reason: str | None = None
 
 
 class FearAndGreedHistoricalPoint(BaseModel):
@@ -974,19 +980,21 @@ class FearAndGreedComponent(BaseModel):
 class FearAndGreedResponse(BaseModel):
     """CNN-style Fear & Greed Index with multi-horizon averages and historical evolution."""
 
-    current_score: float
+    current_score: float | None = None
     current_rating: str
     current_rating_label: str
     rating_color: str
-    previous_close: float
-    avg_7d: float
-    avg_30d: float
+    previous_close: float | None = None
+    avg_7d: float | None = None
+    avg_30d: float | None = None
     previous_1_year: float | None = None
-    updated_at: str
+    updated_at: str | None = None
     period: str
     observations_count: int
     components: list[FearAndGreedComponent] = Field(default_factory=list)
     history: list[FearAndGreedHistoricalPoint] = Field(default_factory=list)
+    data_status: Literal["available", "unavailable"] = "available"
+    unavailability_reason: str | None = None
 
 
 class YieldCurvePoint(BaseModel):
@@ -1003,23 +1011,25 @@ class YieldCurveHistoryResponse(BaseModel):
     """Historical yield curve spread observations, inversion metrics, and banking sector impact."""
 
     period: str
-    current_date: str
-    current_t10y2y: float
+    current_date: str | None = None
+    current_t10y2y: float | None = None
     current_t10y3m: float | None = None
     current_dgs10: float | None = None
     current_dgs2: float | None = None
-    is_inverted: bool
+    is_inverted: bool | None = None
     status_label: str
     status_color: str
     banking_impact_label: str
     banking_impact_color: str
-    period_avg_t10y2y: float
-    period_min_t10y2y: float
-    period_max_t10y2y: float
+    period_avg_t10y2y: float | None = None
+    period_min_t10y2y: float | None = None
+    period_max_t10y2y: float | None = None
     change_1m: float | None = None
     change_1y: float | None = None
     observations_count: int
     timeseries: list[YieldCurvePoint]
+    data_status: Literal["available", "unavailable"] = "available"
+    unavailability_reason: str | None = None
 
 
 class MonetaryPolicyPoint(BaseModel):
@@ -1035,19 +1045,21 @@ class MonetaryPolicyHistoryResponse(BaseModel):
     """Monetary policy stance, policy rate, real interest rate, and financial conditions."""
 
     period: str
-    current_date: str
-    current_fedfunds: float
+    current_date: str | None = None
+    current_fedfunds: float | None = None
     current_real_rate_10y: float | None = None
     current_dgs10: float | None = None
     policy_stance_label: str
     policy_stance_color: str
-    period_avg_fedfunds: float
-    period_min_fedfunds: float
-    period_max_fedfunds: float
+    period_avg_fedfunds: float | None = None
+    period_min_fedfunds: float | None = None
+    period_max_fedfunds: float | None = None
     change_1m: float | None = None
     change_1y: float | None = None
     observations_count: int
     timeseries: list[MonetaryPolicyPoint]
+    data_status: Literal["available", "unavailable"] = "available"
+    unavailability_reason: str | None = None
 
 
 class EconomicEventItem(BaseModel):
@@ -1104,6 +1116,8 @@ class EconomicCalendarResponse(BaseModel):
     next_key_event: EconomicEventItem | None = None
     days: list[EconomicCalendarDay]
     all_events: list[EconomicEventItem]
+    data_status: Literal["available", "partial", "unavailable"] = "available"
+    unavailability_reason: str | None = None
 
 
 # ============================================================================
@@ -1244,5 +1258,4 @@ class RegionalEquityMonitorResponse(BaseModel):
     relative_spreads_vs_us: list[RegionalRelativeSpreadItem]
     cross_variable_insights: list[CrossVariableInsightItem]
     methodology_notes: list[str]
-
 

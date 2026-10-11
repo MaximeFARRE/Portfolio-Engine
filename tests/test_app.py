@@ -571,10 +571,15 @@ def test_vix_history_endpoint() -> None:
     data = response.json()
     assert "period" in data
     assert data["period"] == "1Y"
-    assert "current_value" in data
+    assert data["data_status"] in {"available", "unavailable"}
     assert "regime_label" in data
     assert "timeseries" in data
-    assert len(data["timeseries"]) > 0
+    if data["data_status"] == "available":
+        assert data["current_value"] is not None
+        assert data["timeseries"]
+    else:
+        assert data["current_value"] is None
+        assert data["unavailability_reason"]
 
 
 def test_fear_and_greed_endpoint() -> None:
@@ -582,15 +587,17 @@ def test_fear_and_greed_endpoint() -> None:
     response = client.get("/api/fear-and-greed?period=1M")
     assert response.status_code == 200
     data = response.json()
-    assert "current_score" in data
-    assert 0 <= data["current_score"] <= 100
+    assert data["data_status"] in {"available", "unavailable"}
     assert "current_rating" in data
-    assert "avg_7d" in data
-    assert "avg_30d" in data
     assert "history" in data
-    assert len(data["history"]) > 0
     assert "components" in data
-    assert len(data["components"]) > 0
+    if data["data_status"] == "available":
+        assert data["current_score"] is not None
+        assert 0 <= data["current_score"] <= 100
+        assert data["history"]
+    else:
+        assert data["current_score"] is None
+        assert data["unavailability_reason"]
 
 
 def test_yield_curve_history_endpoint() -> None:
@@ -600,12 +607,17 @@ def test_yield_curve_history_endpoint() -> None:
     data = response.json()
     assert "period" in data
     assert data["period"] == "1Y"
-    assert "current_t10y2y" in data
+    assert data["data_status"] in {"available", "unavailable"}
     assert "is_inverted" in data
     assert "status_label" in data
     assert "banking_impact_label" in data
     assert "timeseries" in data
-    assert len(data["timeseries"]) > 0
+    if data["data_status"] == "available":
+        assert data["current_t10y2y"] is not None
+        assert data["timeseries"]
+    else:
+        assert data["current_t10y2y"] is None
+        assert data["unavailability_reason"]
 
 
 def test_monetary_policy_history_endpoint() -> None:
@@ -615,10 +627,15 @@ def test_monetary_policy_history_endpoint() -> None:
     data = response.json()
     assert "period" in data
     assert data["period"] == "1Y"
-    assert "current_fedfunds" in data
+    assert data["data_status"] in {"available", "unavailable"}
     assert "policy_stance_label" in data
     assert "timeseries" in data
-    assert len(data["timeseries"]) > 0
+    if data["data_status"] == "available":
+        assert data["current_fedfunds"] is not None
+        assert data["timeseries"]
+    else:
+        assert data["current_fedfunds"] is None
+        assert data["unavailability_reason"]
 
 
 def test_research_tournament_api_lifecycle(
@@ -711,7 +728,7 @@ def test_economic_calendar_endpoint() -> None:
     assert "start_date" in data
     assert "end_date" in data
     assert "total_events" in data
-    assert data["total_events"] > 0
+    assert data["data_status"] in {"available", "unavailable"}
     assert "published_count" in data
     assert "upcoming_count" in data
     assert "positive_count" in data
@@ -719,15 +736,23 @@ def test_economic_calendar_endpoint() -> None:
     assert "days" in data
     assert len(data["days"]) >= 14
     assert "all_events" in data
-    assert len(data["all_events"]) > 0
-
-    first_ev = data["all_events"][0]
-    assert "id" in first_ev
-    assert "event_name" in first_ev
-    assert "category" in first_ev
-    assert "explanation" in first_ev
-    assert len(first_ev["explanation"]) > 10
-    assert first_ev["market_impact"] in ["positive", "negative", "neutral", "pending"]
+    if data["data_status"] == "available":
+        assert data["all_events"]
+        first_ev = data["all_events"][0]
+        assert "id" in first_ev
+        assert "event_name" in first_ev
+        assert "category" in first_ev
+        assert "explanation" in first_ev
+        assert len(first_ev["explanation"]) > 10
+        assert first_ev["market_impact"] in {
+            "positive",
+            "negative",
+            "neutral",
+            "pending",
+        }
+    else:
+        assert data["total_events"] == 0
+        assert data["unavailability_reason"]
 
 
 def test_regional_equity_monitor_endpoint() -> None:
@@ -764,5 +789,3 @@ def test_regional_equity_monitor_endpoint() -> None:
     assert "cross_variable_insights" in data
     assert "methodology_notes" in data
     assert len(data["methodology_notes"]) >= 4
-
-
