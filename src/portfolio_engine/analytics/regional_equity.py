@@ -549,36 +549,19 @@ def build_regional_equity_profile(
         },
     }
 
-    v_data = valuation_profiles.get(region_id, valuation_profiles["us"])
-    pe_val = v_data["trailing_pe"]
-    fwd_pe = v_data["forward_pe"]
-    pb_val = v_data["pb"]
-    dy_val = v_data["dy"]
-    ey_val = round((1.0 / pe_val) * 100.0, 2) if pe_val else None
-
-    # Expanding percentiles against historical baseline
-    pe_pct = calculate_percentile_vs_history(pe_val, v_data["hist_pe"])
-    pe_z = calculate_zscore_vs_history(pe_val, v_data["hist_pe"])
-    dy_pct = calculate_percentile_vs_history(dy_val, v_data["hist_dy"])
-
-    rel_pe = (
-        round(pe_val / us_pe, 2)
-        if pe_val and us_pe and region_id != "us"
-        else (1.0 if region_id == "us" else None)
-    )
-
-    # Valuation status classification
-    val_status = "neutral"
-    if pe_pct is not None:
-        if pe_pct > 75.0:
-            val_status = "expensive"
-        elif pe_pct < 35.0:
-            val_status = "cheap"
-
-    status_summary = (
-        f"P/E {pe_val:.1f}x (Percentile historique: {pe_pct:.0f}%, Z-score: {pe_z:+.2f}). "
-        f"Earnings Yield: {ey_val:.2f}%."
-    )
+    # No licensed, point-in-time regional fundamentals feed is connected yet.
+    # Do not present manually curated figures as live regional valuations.
+    pe_val = None
+    fwd_pe = None
+    pb_val = None
+    dy_val = None
+    ey_val = None
+    pe_pct = None
+    pe_z = None
+    dy_pct = None
+    rel_pe = None
+    val_status = "unavailable"
+    status_summary = "Données de valorisation régionales indisponibles."
 
     # 3. Macro cycle pillar via OECD CLI
     cli_series_id = REGIONAL_CLI_SERIES.get(region_id, "USALOLITOAASTSAM")
@@ -607,38 +590,38 @@ def build_regional_equity_profile(
     # 4. Monetary & Rates
     pol_id = REGIONAL_POLICY_RATES.get(region_id, "FEDFUNDS")
     pol_df = macro_store_reader(pol_id) if macro_store_reader else pd.DataFrame()
-    latest_pol = float(pol_df.iloc[-1]["value"]) if not pol_df.empty else 4.88
+    latest_pol = float(pol_df.iloc[-1]["value"]) if not pol_df.empty else None
 
     sov_id = REGIONAL_10Y_SOVEREIGN_YIELDS.get(region_id, "DGS10")
     sov_df = macro_store_reader(sov_id) if macro_store_reader else pd.DataFrame()
-    latest_sov = float(sov_df.iloc[-1]["value"]) if not sov_df.empty else 4.05
+    latest_sov = float(sov_df.iloc[-1]["value"]) if not sov_df.empty else None
 
     real_rate_val: float | None = None
     if region_id == "us":
         tips_df = macro_store_reader("DFII10") if macro_store_reader else pd.DataFrame()
-        real_rate_val = float(tips_df.iloc[-1]["value"]) if not tips_df.empty else 1.95
-    elif region_id == "europe":
-        real_rate_val = round(latest_sov - 2.2, 2)  # Bund minus ECB 2% inflation target
-    elif region_id == "japan":
-        real_rate_val = round(latest_sov - 2.5, 2)
-    elif region_id == "em":
-        real_rate_val = round(latest_sov - 3.0, 2)
+        real_rate_val = float(tips_df.iloc[-1]["value"]) if not tips_df.empty else None
 
     curve_slope: float | None = None
     if region_id == "us":
         slope_df = macro_store_reader("T10Y2Y") if macro_store_reader else pd.DataFrame()
-        curve_slope = float(slope_df.iloc[-1]["value"]) if not slope_df.empty else 0.42
-    else:
-        curve_slope = round(latest_sov - latest_pol, 2)
+        curve_slope = float(slope_df.iloc[-1]["value"]) if not slope_df.empty else None
 
-    stance = "restrictive" if latest_pol > 4.0 else ("accommodative" if latest_pol < 1.5 else "neutral")
+    stance = (
+        "unavailable"
+        if latest_pol is None
+        else "restrictive"
+        if latest_pol > 4.0
+        else "accommodative"
+        if latest_pol < 1.5
+        else "neutral"
+    )
 
     # Equity Risk Premium = Earnings Yield - 10Y Real Rate
     erp_val = round(ey_val - real_rate_val, 2) if ey_val and real_rate_val is not None else None
 
     monetary_pillar = RegionalMonetaryRatesPillar(
-        policy_rate_pct=round(latest_pol, 2),
-        sovereign_10y_yield_pct=round(latest_sov, 2),
+        policy_rate_pct=round(latest_pol, 2) if latest_pol is not None else None,
+        sovereign_10y_yield_pct=round(latest_sov, 2) if latest_sov is not None else None,
         curve_slope_10y_2y_pct=round(curve_slope, 2) if curve_slope is not None else None,
         real_rate_10y_pct=real_rate_val,
         monetary_stance=stance,
@@ -699,12 +682,10 @@ def build_regional_equity_profile(
         "japan": {"eps_yoy": 12.1, "eps_3y": 9.2, "roe": 9.8},
         "em": {"eps_yoy": 7.8, "eps_3y": 4.6, "roe": 11.2},
     }
-    f_data = eps_growth_profiles.get(region_id, eps_growth_profiles["us"])
-
     fundamentals_pillar = RegionalFundamentalsPillar(
-        trailing_eps_growth_yoy=f_data["eps_yoy"],
-        trailing_eps_growth_3y_cagr=f_data["eps_3y"],
-        roe_pct=f_data["roe"],
+        trailing_eps_growth_yoy=None,
+        trailing_eps_growth_3y_cagr=None,
+        roe_pct=None,
     )
 
     # 7. Currency for EUR Investor
@@ -718,14 +699,16 @@ def build_regional_equity_profile(
 
     fx_change_12m: float | None = None
     eur_tr_12m: float | None = ret_12m
-    diff_local_eur: float | None = 0.0
+    diff_local_eur: float | None = None
+    fx_spot: float | None = None
 
-    if region_id != "europe":
+    if cm["code"] == "USD":
         # EUR/USD move
         eur_usd_df = macro_store_reader("DEXUSEU") if macro_store_reader else pd.DataFrame()
         if not eur_usd_df.empty and len(eur_usd_df) >= 252:
             latest_fx = float(eur_usd_df.iloc[-1]["value"])
             fx_12m_ago = float(eur_usd_df.iloc[-252]["value"])
+            fx_spot = latest_fx
             # When EUR/USD rises, USD weakens for EUR investor
             fx_usd_ret = (fx_12m_ago / latest_fx - 1.0) * 100.0
             fx_change_12m = round((latest_fx / fx_12m_ago - 1.0) * 100.0, 2)
@@ -738,7 +721,7 @@ def build_regional_equity_profile(
     currency_pillar = RegionalCurrencyPillar(
         currency_code=cm["code"],
         fx_pair=cm["pair"],
-        fx_spot=1.08 if cm["code"] == "USD" else (162.5 if cm["code"] == "JPY" else 1.0),
+        fx_spot=fx_spot,
         fx_change_12m_pct=fx_change_12m,
         total_return_in_eur_12m_pct=eur_tr_12m,
         local_vs_eur_differential_pct=diff_local_eur,

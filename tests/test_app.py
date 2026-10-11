@@ -829,10 +829,11 @@ def test_regional_equity_monitor_endpoint() -> None:
     assert "credit" in us
     assert "momentum" in us
     assert "currency" in us
-    assert us["valuation"]["trailing_pe"] is not None
+    assert us["valuation"]["trailing_pe"] is None
+    assert us["valuation"]["valuation_status"] == "unavailable"
 
     europe = data["regions"]["europe"]
-    assert europe["valuation"]["relative_pe_vs_us"] is not None
+    assert europe["valuation"]["relative_pe_vs_us"] is None
 
     assert "relative_spreads_vs_us" in data
     assert len(data["relative_spreads_vs_us"]) == 3

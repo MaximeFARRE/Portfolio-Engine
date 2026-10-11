@@ -184,27 +184,28 @@ def test_compute_regional_equity_monitor_end_to_end() -> None:
     # Validate US profile
     us = res.regions["us"]
     assert us.region_name == "États-Unis"
-    assert us.valuation.trailing_pe is not None
-    assert us.valuation.earnings_yield_pct is not None
+    assert us.valuation.trailing_pe is None
+    assert us.valuation.valuation_status == "unavailable"
+    assert us.fundamentals.trailing_eps_growth_yoy is None
     assert us.macro_cycle.cli_level is not None
-    assert us.monetary_rates.policy_rate_pct is not None
+    assert us.monetary_rates.policy_rate_pct is None
+    assert us.monetary_rates.monetary_stance == "unavailable"
     assert us.momentum.return_12m_pct is not None
 
     # Validate Europe relative spread vs US
     europe = res.regions["europe"]
-    assert europe.valuation.relative_pe_vs_us is not None
-    assert europe.valuation.relative_pe_vs_us < 1.0  # Europe typically trades at discount
+    assert europe.valuation.relative_pe_vs_us is None
 
     # Validate Spreads list
     assert len(res.relative_spreads_vs_us) == 3
     for sp in res.relative_spreads_vs_us:
-        assert sp.relative_pe_ratio is not None
-        assert sp.pe_discount_vs_us_pct is not None
-        assert sp.earnings_yield_spread_pct is not None
+        assert sp.relative_pe_ratio is None
+        assert sp.pe_discount_vs_us_pct is None
+        assert sp.earnings_yield_spread_pct is None
 
     # Validate Methodology Notes & Insights
     assert len(res.methodology_notes) >= 4
-    assert len(res.cross_variable_insights) > 0
+    assert res.cross_variable_insights == []
 
 
 def test_regional_monitor_missing_data_robustness() -> None:
@@ -216,7 +217,8 @@ def test_regional_monitor_missing_data_robustness() -> None:
     assert len(res.regions) == 4
     for rid, profile in res.regions.items():
         assert profile.region_id == rid
-        assert profile.valuation.trailing_pe is not None
+        assert profile.valuation.trailing_pe is None
+        assert profile.valuation.valuation_status == "unavailable"
         # Momentum returns are None because no market bars exist
         assert profile.momentum.return_12m_pct is None
         assert profile.momentum.price_vs_sma200_pct is None
@@ -266,10 +268,8 @@ def test_relative_spreads_signals_and_insights_logic() -> None:
 
     # Check that discount vs US is properly signed
     for sp in spreads:
-        if sp.region_id in ("europe", "em"):
-            # European and Emerging P/E are lower than US (discount is negative)
-            assert sp.pe_discount_vs_us_pct is not None and sp.pe_discount_vs_us_pct < 0
-            assert sp.relative_pe_ratio is not None and sp.relative_pe_ratio < 1.0
+        assert sp.pe_discount_vs_us_pct is None
+        assert not sp.attractive_valuation_signal
 
     # Validate that insights contain assessments and narratives
     for ins in res.cross_variable_insights:
@@ -291,4 +291,3 @@ def test_currency_hedging_and_translation_formula() -> None:
     r_fx_down = -0.10
     eur_total_ret_down = ((1.0 + r_local) * (1.0 + r_fx_down) - 1.0) * 100.0
     assert round(eur_total_ret_down, 2) == -1.00
-
