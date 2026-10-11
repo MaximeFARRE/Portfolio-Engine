@@ -2110,7 +2110,19 @@ def compute_macro_regimes(data_store: Any = None) -> MacroRegimeAnalysis:
         for series_id in required_for_regime
         if indicator_by_id[series_id].latest_value is None
     )
-    if missing_for_regime:
+    history_requirements = {
+        "CPIAUCSL": 13,
+        "T5YIE": 7,
+        "INDPRO": 13,
+        "UNRATE": 4,
+    }
+    insufficient_history = sorted(
+        series_id
+        for series_id, minimum_observations in history_requirements.items()
+        if len(indicator_by_id[series_id].timeseries) < minimum_observations
+    )
+    if missing_for_regime or insufficient_history:
+        missing_inputs = missing_for_regime + insufficient_history
         return MacroRegimeAnalysis(
             growth_status="Indisponible",
             inflation_status="Indisponible",
@@ -2118,14 +2130,16 @@ def compute_macro_regimes(data_store: Any = None) -> MacroRegimeAnalysis:
             quadrant_label="Régime macro indisponible",
             quadrant_description=(
                 "Le régime ne peut pas être calculé sans observations réelles pour : "
-                + ", ".join(missing_for_regime)
+                + ", ".join(missing_inputs)
                 + "."
             ),
             favorable_assets=[],
             unfavorable_assets=[],
             indicators=indicators,
             data_status="unavailable",
-            unavailability_reason="Les données nécessaires au calcul du régime sont incomplètes.",
+            unavailability_reason=(
+                "Les données nécessaires au calcul du régime sont absentes ou trop courtes."
+            ),
         )
 
     # Key metric extractions. Required values were checked immediately above.

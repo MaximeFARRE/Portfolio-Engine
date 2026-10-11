@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+from datetime import date
+
 import numpy as np
 import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
 from portfolio_engine.app.api import app
-from portfolio_engine.app.services import get_monetary_policy_history_service
+from portfolio_engine.app.services import (
+    compute_macro_regimes,
+    get_monetary_policy_history_service,
+)
 
 
 @pytest.fixture
@@ -573,6 +578,25 @@ def test_macro_history_refresh_requires_explicit_vintages() -> None:
     data = response.json()
     assert data["status"] == "REQUIRES_EXPLICIT_VINTAGES"
     assert "millésimes" in data["message"]
+
+
+def test_macro_regime_rejects_insufficient_history() -> None:
+    one_observation = pd.DataFrame(
+        {"observation_date": [date(2025, 1, 1)], "value": [1.0]}
+    )
+
+    class SparseMacroStore:
+        def ensure_macro_series(self, *args: object, **kwargs: object) -> None:
+            return None
+
+        def get_macro_series(self, series_id: str) -> pd.DataFrame:
+            return one_observation.copy()
+
+    result = compute_macro_regimes(data_store=SparseMacroStore())
+
+    assert result.data_status == "unavailable"
+    assert result.active_quadrant == "unavailable"
+    assert result.growth_score is None
 
 
 def test_vix_history_endpoint() -> None:
