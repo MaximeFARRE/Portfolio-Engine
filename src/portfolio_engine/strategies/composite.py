@@ -229,7 +229,7 @@ class SystematicStrategy:
             cov = sample_covariance(returns)
 
         if self.method == "minimum_variance":
-            return minimum_variance(cov)
+            return minimum_variance(cov, lower_bounds=eff_lb, upper_bounds=eff_ub)
 
         if self.method == "mean_variance":
             mu = returns.mean()

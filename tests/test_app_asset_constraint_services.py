@@ -66,6 +66,75 @@ def test_minimum_variance_treats_cash_as_zero_volatility(market_prices: None) ->
     assert response.json()["weights"]["CASH"] == pytest.approx(0.4)
 
 
+def test_minimum_variance_sets_cash_to_zero_when_unconstrained(
+    market_prices: None,
+) -> None:
+    response = TestClient(app).post(
+        "/api/optimize",
+        json={
+            "strategy": "minimum_variance",
+            "risk_free_rate": 0.03,
+            "assets": [
+                {"ticker": "SPY"},
+                {"ticker": "TLT"},
+                {"ticker": "CASH"},
+            ],
+        },
+    )
+
+    assert response.status_code == 200
+    weights = response.json()["weights"]
+    assert weights["CASH"] == pytest.approx(0.0)
+    assert weights["SPY"] + weights["TLT"] == pytest.approx(1.0)
+    assert weights["SPY"] > 0.0
+    assert weights["TLT"] > 0.0
+
+
+def test_minimum_variance_respects_cash_interval_limit(
+    market_prices: None,
+) -> None:
+    response = TestClient(app).post(
+        "/api/optimize",
+        json={
+            "strategy": "minimum_variance",
+            "risk_free_rate": 0.03,
+            "assets": [
+                {"ticker": "SPY"},
+                {"ticker": "TLT"},
+                {"ticker": "CASH", "min_weight": 0.05, "max_weight": 0.10},
+            ],
+        },
+    )
+
+    assert response.status_code == 200
+    weights = response.json()["weights"]
+    assert 0.05 - 1e-6 <= weights["CASH"] <= 0.10 + 1e-6
+    assert weights["CASH"] == pytest.approx(0.10)
+    assert weights["SPY"] + weights["TLT"] == pytest.approx(0.90)
+
+
+def test_minimum_variance_caps_cash_when_only_lower_bound_set(
+    market_prices: None,
+) -> None:
+    response = TestClient(app).post(
+        "/api/optimize",
+        json={
+            "strategy": "minimum_variance",
+            "risk_free_rate": 0.03,
+            "assets": [
+                {"ticker": "SPY"},
+                {"ticker": "TLT"},
+                {"ticker": "CASH", "min_weight": 0.05},
+            ],
+        },
+    )
+
+    assert response.status_code == 200
+    weights = response.json()["weights"]
+    assert weights["CASH"] == pytest.approx(0.05)
+    assert weights["SPY"] + weights["TLT"] == pytest.approx(0.95)
+
+
 def test_risk_parity_requires_cash_to_be_fixed(market_prices: None) -> None:
     response = TestClient(app).post(
         "/api/optimize",

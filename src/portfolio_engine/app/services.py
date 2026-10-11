@@ -268,6 +268,54 @@ def _validate_solved_weights(
     return ordered.clip(lower=0.0)
 
 
+def _cash_adjusted_min_var_bounds(
+    assets: pd.Index, lower: pd.Series[float], upper: pd.Series[float]
+) -> tuple[pd.Series[float], pd.Series[float]]:
+    """Determine minimum-variance asset bounds honoring cash constraints.
+
+    If cash is present without an explicit limit (default 0% to 100%), cash is set
+    to 0% to avoid trivializing the optimization to a 100% cash / 0% variance portfolio.
+    If an explicit cash interval is defined (e.g. [5%, 10%]), that interval is honored.
+    """
+    mv_lower = lower.copy()
+    mv_upper = upper.copy()
+    if CASH_TICKER not in assets:
+        return mv_lower, mv_upper
+
+    c_low = float(lower[CASH_TICKER])
+    c_high = float(upper[CASH_TICKER])
+    has_custom_limit = not (np.isclose(c_low, 0.0) and np.isclose(c_high, 1.0))
+
+    if not has_custom_limit:
+        # Default unconstrained cash: set cash to zero
+        mv_lower[CASH_TICKER] = 0.0
+        mv_upper[CASH_TICKER] = 0.0
+    else:
+        # An explicit limit is defined on cash: honor the interval.
+        # If only a lower bound was set (e.g. min 5%, max 100%), cap upper bound to avoid 100% cash
+        if np.isclose(c_high, 1.0) and c_low > 1e-8:
+            mv_lower[CASH_TICKER] = c_low
+            mv_upper[CASH_TICKER] = c_low
+        else:
+            mv_lower[CASH_TICKER] = c_low
+            mv_upper[CASH_TICKER] = c_high
+
+    risky_assets = [t for t in assets if t != CASH_TICKER]
+    if risky_assets:
+        sum_risky_upper = float(upper[risky_assets].sum())
+        if sum_risky_upper < 1.0 - 1e-8:
+            min_cash_required = 1.0 - sum_risky_upper
+            mv_lower[CASH_TICKER] = max(float(mv_lower[CASH_TICKER]), min_cash_required)
+            mv_upper[CASH_TICKER] = max(float(mv_upper[CASH_TICKER]), min_cash_required)
+
+        sum_risky_lower = float(lower[risky_assets].sum())
+        max_cash_allowed = max(0.0, 1.0 - sum_risky_lower)
+        mv_upper[CASH_TICKER] = min(float(mv_upper[CASH_TICKER]), max_cash_allowed)
+        mv_lower[CASH_TICKER] = min(float(mv_lower[CASH_TICKER]), float(mv_upper[CASH_TICKER]))
+
+    return mv_lower, mv_upper
+
+
 def _solve_optimization(
     request: OptimizationRequest,
     returns: pd.DataFrame,
@@ -282,7 +330,8 @@ def _solve_optimization(
     if strategy == "equal_weight":
         return _validate_solved_weights(equal_weight(assets), lower, upper)
     if strategy == "minimum_variance":
-        return minimum_variance(covariance, lower_bounds=lower, upper_bounds=upper)
+        mv_lower, mv_upper = _cash_adjusted_min_var_bounds(assets, lower, upper)
+        return minimum_variance(covariance, lower_bounds=mv_lower, upper_bounds=mv_upper)
     if strategy == "maximum_sharpe":
         return maximum_sharpe(
             expected_returns,

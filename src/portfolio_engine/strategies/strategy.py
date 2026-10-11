@@ -169,7 +169,9 @@ class OptimizationStrategy:
             cov = sample_covariance(returns)
 
         if self.method == "minimum_variance":
-            return minimum_variance(cov)
+            return minimum_variance(
+                cov, lower_bounds=self.lower_bounds, upper_bounds=self.upper_bounds
+            )
 
         if self.method == "mean_variance":
             mu = returns.mean()
