@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime
 from pathlib import Path
+from threading import Barrier
 
 import pandas as pd
 
@@ -138,6 +140,45 @@ def test_data_store_macro_point_in_time_filtering() -> None:
     res_revised = store.get_macro_series("GDP", as_of=as_of_march)
     assert len(res_revised) == 1
     assert res_revised.iloc[0]["value"] == 2.8
+
+
+def test_data_store_isolates_concurrent_macro_reads_by_thread() -> None:
+    store = DataStore()
+    expected_values = {
+        "VIXCLS": 15.41,
+        "DGS10": 5.22,
+        "T10Y2Y": 0.44,
+        "FEDFUNDS": 3.75,
+    }
+    store.insert_macro_series(
+        [
+            MacroPoint(
+                series_id=series_id,
+                observation_date=date(2026, 10, 8),
+                publication_date=datetime(2026, 10, 8, 14, 30, tzinfo=UTC),
+                value=value,
+                provider="test",
+            )
+            for series_id, value in expected_values.items()
+        ]
+    )
+
+    barrier = Barrier(len(expected_values))
+
+    def read_repeatedly(series_id: str) -> int:
+        connection_id = id(store._conn)
+        for _ in range(25):
+            barrier.wait()
+            result = store.get_macro_series(series_id)
+            assert len(result) == 1
+            assert result.iloc[0]["series_id"] == series_id
+            assert result.iloc[0]["value"] == expected_values[series_id]
+        return connection_id
+
+    with ThreadPoolExecutor(max_workers=len(expected_values)) as executor:
+        connection_ids = list(executor.map(read_repeatedly, expected_values))
+
+    assert len(set(connection_ids)) == len(expected_values)
 
 
 def test_data_store_ensure_macro_series() -> None:

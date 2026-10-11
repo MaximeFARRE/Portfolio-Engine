@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from datetime import date, datetime
 from pathlib import Path
+from threading import Lock, local
 from typing import TYPE_CHECKING, Any, cast
 
 import duckdb
@@ -30,14 +31,19 @@ class DataStore:
         Args:
             db_path: Path to database file, or None / ':memory:' for in-memory.
         """
+        self._connection_local = local()
+        self._connections_lock = Lock()
+        self._connections: list[duckdb.DuckDBPyConnection] = []
+        self._closed = False
+
         if db_path is None or str(db_path) == ":memory:":
-            self._conn = duckdb.connect(":memory:")
+            root_connection = duckdb.connect(":memory:")
             self._db_path: Path | None = None
         else:
             path = Path(db_path)
             path.parent.mkdir(parents=True, exist_ok=True)
             try:
-                self._conn = duckdb.connect(str(path))
+                root_connection = duckdb.connect(str(path))
             except duckdb.IOException as exc:
                 if "Could not set lock on file" in str(
                     exc
@@ -53,7 +59,25 @@ class DataStore:
                 raise
             self._db_path = path
 
+        self._root_connection = root_connection
+        self._connections.append(root_connection)
+        self._connection_local.connection = root_connection
         self._init_schema()
+
+    @property
+    def _conn(self) -> duckdb.DuckDBPyConnection:
+        """Return an isolated DuckDB connection for the current thread."""
+        connection = getattr(self._connection_local, "connection", None)
+        if connection is not None:
+            return cast("duckdb.DuckDBPyConnection", connection)
+
+        with self._connections_lock:
+            if self._closed:
+                raise RuntimeError("DataStore connection is closed")
+            connection = self._root_connection.cursor()
+            self._connections.append(connection)
+            self._connection_local.connection = connection
+        return connection
 
     def _init_schema(self) -> None:
         self._conn.execute(
@@ -598,8 +622,16 @@ class DataStore:
             )
 
     def close(self) -> None:
-        """Close connection."""
-        self._conn.close()
+        """Close all thread-local connections owned by this store."""
+        with self._connections_lock:
+            if self._closed:
+                return
+            self._closed = True
+            connections = list(reversed(self._connections))
+            self._connections.clear()
+
+        for connection in connections:
+            connection.close()
 
 
 _DEFAULT_DATASTORE: DataStore | None = None
