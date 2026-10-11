@@ -1817,7 +1817,6 @@ def compute_macro_regimes(data_store: Any = None) -> MacroRegimeAnalysis:
             "category": "Taux & Courbe",
             "unit": "%",
             "frequency": "Journalier",
-            "fallback_val": 0.44,
         },
         {
             "id": "T10Y3M",
@@ -1825,7 +1824,6 @@ def compute_macro_regimes(data_store: Any = None) -> MacroRegimeAnalysis:
             "category": "Taux & Courbe",
             "unit": "%",
             "frequency": "Journalier",
-            "fallback_val": 0.99,
         },
         {
             "id": "DGS10",
@@ -1833,7 +1831,6 @@ def compute_macro_regimes(data_store: Any = None) -> MacroRegimeAnalysis:
             "category": "Taux & Courbe",
             "unit": "%",
             "frequency": "Journalier",
-            "fallback_val": 4.10,
         },
         {
             "id": "DGS2",
@@ -1841,7 +1838,6 @@ def compute_macro_regimes(data_store: Any = None) -> MacroRegimeAnalysis:
             "category": "Taux & Courbe",
             "unit": "%",
             "frequency": "Journalier",
-            "fallback_val": 3.85,
         },
         {
             "id": "DFII10",
@@ -1849,7 +1845,6 @@ def compute_macro_regimes(data_store: Any = None) -> MacroRegimeAnalysis:
             "category": "Taux & Courbe",
             "unit": "%",
             "frequency": "Journalier",
-            "fallback_val": 2.87,
         },
         {
             "id": "FEDFUNDS",
@@ -1857,7 +1852,6 @@ def compute_macro_regimes(data_store: Any = None) -> MacroRegimeAnalysis:
             "category": "Politique Monétaire",
             "unit": "%",
             "frequency": "Journalier",
-            "fallback_val": 3.75,
         },
         # Famille 2 : Inflation & Anticipations
         {
@@ -1866,7 +1860,6 @@ def compute_macro_regimes(data_store: Any = None) -> MacroRegimeAnalysis:
             "category": "Inflation",
             "unit": "Indice",
             "frequency": "Mensuel",
-            "fallback_val": 334.1,
         },
         {
             "id": "CPILFESL",
@@ -1874,7 +1867,6 @@ def compute_macro_regimes(data_store: Any = None) -> MacroRegimeAnalysis:
             "category": "Inflation",
             "unit": "Indice",
             "frequency": "Mensuel",
-            "fallback_val": 337.8,
         },
         {
             "id": "PCEPILFE",
@@ -1882,7 +1874,6 @@ def compute_macro_regimes(data_store: Any = None) -> MacroRegimeAnalysis:
             "category": "Inflation",
             "unit": "Indice",
             "frequency": "Mensuel",
-            "fallback_val": 130.5,
         },
         {
             "id": "T5YIE",
@@ -1890,7 +1881,6 @@ def compute_macro_regimes(data_store: Any = None) -> MacroRegimeAnalysis:
             "category": "Inflation",
             "unit": "%",
             "frequency": "Journalier",
-            "fallback_val": 2.34,
         },
         # Famille 3 : Crédit & Liquidité
         {
@@ -1899,7 +1889,6 @@ def compute_macro_regimes(data_store: Any = None) -> MacroRegimeAnalysis:
             "category": "Crédit & Liquidité",
             "unit": "%",
             "frequency": "Journalier",
-            "fallback_val": 3.15,
         },
         {
             "id": "BAMLC0A0CM",
@@ -1907,7 +1896,6 @@ def compute_macro_regimes(data_store: Any = None) -> MacroRegimeAnalysis:
             "category": "Crédit & Liquidité",
             "unit": "%",
             "frequency": "Journalier",
-            "fallback_val": 0.82,
         },
         {
             "id": "WALCL",
@@ -1915,7 +1903,6 @@ def compute_macro_regimes(data_store: Any = None) -> MacroRegimeAnalysis:
             "category": "Crédit & Liquidité",
             "unit": "M$ ",
             "frequency": "Hebdomadaire",
-            "fallback_val": 6747560.0,
         },
         {
             "id": "WM2NS",
@@ -1923,7 +1910,6 @@ def compute_macro_regimes(data_store: Any = None) -> MacroRegimeAnalysis:
             "category": "Crédit & Liquidité",
             "unit": "Mds $",
             "frequency": "Mensuel",
-            "fallback_val": 23305.0,
         },
         # Famille 4 : Croissance & Activité Économique
         {
@@ -1932,7 +1918,6 @@ def compute_macro_regimes(data_store: Any = None) -> MacroRegimeAnalysis:
             "category": "Croissance & Activité",
             "unit": "Indice",
             "frequency": "Mensuel",
-            "fallback_val": 103.1,
         },
         {
             "id": "UNRATE",
@@ -1940,7 +1925,6 @@ def compute_macro_regimes(data_store: Any = None) -> MacroRegimeAnalysis:
             "category": "Croissance & Activité",
             "unit": "%",
             "frequency": "Mensuel",
-            "fallback_val": 4.2,
         },
         {
             "id": "SAHMREALTIME",
@@ -1948,7 +1932,6 @@ def compute_macro_regimes(data_store: Any = None) -> MacroRegimeAnalysis:
             "category": "Croissance & Activité",
             "unit": "Pts",
             "frequency": "Mensuel",
-            "fallback_val": 0.0,
         },
         # Famille 5 : Risque & Sentiment
         {
@@ -1957,7 +1940,6 @@ def compute_macro_regimes(data_store: Any = None) -> MacroRegimeAnalysis:
             "category": "Volatilité & Sentiment",
             "unit": "Pts",
             "frequency": "Journalier",
-            "fallback_val": 15.41,
         },
     ]
 
@@ -1986,15 +1968,17 @@ def compute_macro_regimes(data_store: Any = None) -> MacroRegimeAnalysis:
                     name=str(meta["name"]),
                     category=str(meta["category"]),
                     unit=str(meta["unit"]),
-                    latest_value=float(str(meta["fallback_val"])),
-                    latest_date=str(today),
-                    change_1y=0.0,
-                    change_1m=0.0,
+                    latest_value=None,
+                    latest_date=None,
+                    change_1y=None,
+                    change_1m=None,
                     status_label="Données indisponibles (erreur source)",
                     status_color="#94A3B8",
                     frequency=freq,
                     source="St. Louis Fed (FRED)",
-                    data_freshness_days=0,
+                    data_freshness_days=None,
+                    data_status="unavailable",
+                    unavailability_reason="Aucune observation n'est disponible dans le cache FRED.",
                     timeseries=[],
                 )
             )
@@ -2111,36 +2095,55 @@ def compute_macro_regimes(data_store: Any = None) -> MacroRegimeAnalysis:
             )
         )
 
-    # Key metric extractions
-    t10y2y_val = next(
-        (i.latest_value for i in indicators if i.series_id == "T10Y2Y"), 0.44
+    # A regime is only meaningful if all inputs used by the classifier are observed.
+    indicator_by_id = {indicator.series_id: indicator for indicator in indicators}
+    required_for_regime = {
+        "T10Y2Y",
+        "T10Y3M",
+        "CPIAUCSL",
+        "T5YIE",
+        "INDPRO",
+        "UNRATE",
+    }
+    missing_for_regime = sorted(
+        series_id
+        for series_id in required_for_regime
+        if indicator_by_id[series_id].latest_value is None
     )
-    t10y3m_val = next(
-        (i.latest_value for i in indicators if i.series_id == "T10Y3M"), 0.99
-    )
-    fedfunds_val = next(
-        (i.latest_value for i in indicators if i.series_id == "FEDFUNDS"), 3.75
-    )
-    vix_val = next(
-        (i.latest_value for i in indicators if i.series_id == "VIXCLS"), 15.41
-    )
-    hy_spread_val = next(
-        (i.latest_value for i in indicators if i.series_id == "BAMLH0A0HYM2"), 3.15
-    )
-    real_yield_val = next(
-        (i.latest_value for i in indicators if i.series_id == "DFII10"), 2.87
-    )
-    sahm_val = next(
-        (i.latest_value for i in indicators if i.series_id == "SAHMREALTIME"), 0.0
-    )
+    if missing_for_regime:
+        return MacroRegimeAnalysis(
+            growth_status="Indisponible",
+            inflation_status="Indisponible",
+            active_quadrant="unavailable",
+            quadrant_label="Régime macro indisponible",
+            quadrant_description=(
+                "Le régime ne peut pas être calculé sans observations réelles pour : "
+                + ", ".join(missing_for_regime)
+                + "."
+            ),
+            favorable_assets=[],
+            unfavorable_assets=[],
+            indicators=indicators,
+            data_status="unavailable",
+            unavailability_reason="Les données nécessaires au calcul du régime sont incomplètes.",
+        )
+
+    # Key metric extractions. Required values were checked immediately above.
+    t10y2y_val = cast(float, indicator_by_id["T10Y2Y"].latest_value)
+    t10y3m_val = cast(float, indicator_by_id["T10Y3M"].latest_value)
+    fedfunds_val = indicator_by_id["FEDFUNDS"].latest_value
+    vix_val = indicator_by_id["VIXCLS"].latest_value
+    hy_spread_val = indicator_by_id["BAMLH0A0HYM2"].latest_value
+    real_yield_val = indicator_by_id["DFII10"].latest_value
+    sahm_val = indicator_by_id["SAHMREALTIME"].latest_value
 
     cpi_ind = next((i for i in indicators if i.series_id == "CPIAUCSL"), None)
     if cpi_ind and len(cpi_ind.timeseries) >= 13:
         cpi_now = cpi_ind.timeseries[-1].value
         cpi_prev = cpi_ind.timeseries[-13].value
-        cpi_yoy = float((cpi_now / cpi_prev) - 1.0) * 100.0 if cpi_prev > 0 else 2.8
+        cpi_yoy = float((cpi_now / cpi_prev) - 1.0) * 100.0 if cpi_prev > 0 else None
     else:
-        cpi_yoy = 2.8
+        cpi_yoy = None
 
     # Dynamic composite growth momentum
     growth_score = 0.0
@@ -2252,7 +2255,14 @@ def compute_macro_regimes(data_store: Any = None) -> MacroRegimeAnalysis:
             "Obligations High Yield",
         ]
 
-    stress_alert = bool(hy_spread_val > 5.5 or vix_val > 25.0 or sahm_val >= 0.50)
+    stress_alert = (
+        hy_spread_val is not None
+        and hy_spread_val > 5.5
+        or vix_val is not None
+        and vix_val > 25.0
+        or sahm_val is not None
+        and sahm_val >= 0.50
+    )
 
     return MacroRegimeAnalysis(
         growth_status=growth_status,
@@ -2266,11 +2276,11 @@ def compute_macro_regimes(data_store: Any = None) -> MacroRegimeAnalysis:
         unfavorable_assets=unfav,
         yield_curve_spread_10y_2y=round(t10y2y_val, 3),
         yield_curve_inverted=is_inverted,
-        fed_funds_rate=round(fedfunds_val, 2),
-        cpi_inflation_yoy=round(cpi_yoy, 2),
-        vix_index=round(vix_val, 2),
-        credit_spread_hy=round(hy_spread_val, 2),
-        real_yield_10y=round(real_yield_val, 2),
+        fed_funds_rate=round(fedfunds_val, 2) if fedfunds_val is not None else None,
+        cpi_inflation_yoy=round(cpi_yoy, 2) if cpi_yoy is not None else None,
+        vix_index=round(vix_val, 2) if vix_val is not None else None,
+        credit_spread_hy=round(hy_spread_val, 2) if hy_spread_val is not None else None,
+        real_yield_10y=round(real_yield_val, 2) if real_yield_val is not None else None,
         financial_stress_alert=stress_alert,
         indicators=indicators,
     )
