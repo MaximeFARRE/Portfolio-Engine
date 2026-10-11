@@ -2367,12 +2367,14 @@ def get_vix_history_service(
 
     change_1m: float | None = None
     change_1y: float | None = None
-    if len(df_pts) >= 22:
-        val_1m = float(df_pts.iloc[-22]["value"])
-        change_1m = round(current_val - val_1m, 2)
-    if len(df_pts) >= 253:
-        val_1y = float(df_pts.iloc[-253]["value"])
-        change_1y = round(current_val - val_1y, 2)
+    change_1m = _calendar_change(
+        df_pts, "value", pd.Timestamp(current_dt), pd.DateOffset(months=1)
+    )
+    change_1y = _calendar_change(
+        df_pts, "value", pd.Timestamp(current_dt), pd.DateOffset(years=1)
+    )
+    change_1m = round(change_1m, 2) if change_1m is not None else None
+    change_1y = round(change_1y, 2) if change_1y is not None else None
 
     if current_val < 15.0:
         reg_lbl = "Complaisance (<15)"
@@ -2414,6 +2416,19 @@ def get_vix_history_service(
         observations_count=len(sliced),
         timeseries=timeseries,
     )
+
+
+def _calendar_change(
+    observations: pd.DataFrame,
+    value_column: str,
+    current_date: pd.Timestamp,
+    offset: pd.DateOffset,
+) -> float | None:
+    """Return the change versus the latest observation available before a calendar date."""
+    prior = observations[observations["dt"] <= current_date - offset]
+    if prior.empty:
+        return None
+    return float(observations.iloc[-1][value_column]) - float(prior.iloc[-1][value_column])
 
 
 def get_fear_and_greed_service(
@@ -2719,12 +2734,14 @@ def get_yield_curve_history_service(
     all_t10 = merged.dropna(subset=["T10Y2Y"])
     change_1m: float | None = None
     change_1y: float | None = None
-    if len(all_t10) >= 22:
-        val_1m = float(all_t10.iloc[-22]["T10Y2Y"])
-        change_1m = round(current_t10y2y - val_1m, 2)
-    if len(all_t10) >= 253:
-        val_1y = float(all_t10.iloc[-253]["T10Y2Y"])
-        change_1y = round(current_t10y2y - val_1y, 2)
+    change_1m = _calendar_change(
+        all_t10, "T10Y2Y", pd.Timestamp(current_dt), pd.DateOffset(months=1)
+    )
+    change_1y = _calendar_change(
+        all_t10, "T10Y2Y", pd.Timestamp(current_dt), pd.DateOffset(years=1)
+    )
+    change_1m = round(change_1m, 2) if change_1m is not None else None
+    change_1y = round(change_1y, 2) if change_1y is not None else None
 
     step = max(1, len(sliced) // 1000)
     sampled = sliced.iloc[::step]
@@ -2871,12 +2888,14 @@ def get_monetary_policy_history_service(
     all_ff = merged.dropna(subset=["FEDFUNDS"])
     change_1m: float | None = None
     change_1y: float | None = None
-    if len(all_ff) >= 22:
-        val_1m = float(all_ff.iloc[-22]["FEDFUNDS"])
-        change_1m = round(current_fed - val_1m, 2)
-    if len(all_ff) >= 253:
-        val_1y = float(all_ff.iloc[-253]["FEDFUNDS"])
-        change_1y = round(current_fed - val_1y, 2)
+    change_1m = _calendar_change(
+        all_ff, "FEDFUNDS", pd.Timestamp(current_dt), pd.DateOffset(months=1)
+    )
+    change_1y = _calendar_change(
+        all_ff, "FEDFUNDS", pd.Timestamp(current_dt), pd.DateOffset(years=1)
+    )
+    change_1m = round(change_1m, 2) if change_1m is not None else None
+    change_1y = round(change_1y, 2) if change_1y is not None else None
 
     step = max(1, len(sliced) // 1000)
     sampled = sliced.iloc[::step]

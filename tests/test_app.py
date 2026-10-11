@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from portfolio_engine.app.api import app
+from portfolio_engine.app.services import get_monetary_policy_history_service
 
 
 @pytest.fixture
@@ -646,6 +647,26 @@ def test_monetary_policy_history_endpoint() -> None:
     else:
         assert data["current_fedfunds"] is None
         assert data["unavailability_reason"]
+
+
+def test_monetary_policy_changes_use_calendar_offsets() -> None:
+    dates = pd.date_range("2024-01-01", periods=13, freq="MS")
+    fedfunds = pd.DataFrame(
+        {
+            "observation_date": dates.date,
+            "value": [3.0, 3.25, 3.5, 3.75, 4.0, 4.25, 4.5, 4.5, 4.5, 4.5, 4.5, 4.75, 5.0],
+        }
+    )
+
+    class MonthlyMacroStore:
+        def get_macro_series(self, series_id: str) -> pd.DataFrame:
+            return fedfunds.copy() if series_id == "FEDFUNDS" else pd.DataFrame()
+
+    result = get_monetary_policy_history_service(data_store=MonthlyMacroStore())
+
+    assert result.current_fedfunds == 5.0
+    assert result.change_1m == 0.25
+    assert result.change_1y == 2.0
 
 
 def test_research_tournament_api_lifecycle(
