@@ -956,11 +956,11 @@ def compute_regional_equity_monitor(
     insights = generate_cross_variable_insights(regions_map, spreads)
 
     methodology_notes = [
-        "1. Calculs sans look-ahead bias : percentiles et z-scores sont calculés sur l'historique disponible uniquement.",
-        "2. Consensus forward PIT : absence délibérée de consensus analystes synthétiques non vérifiables ; priorité aux métriques réalisées.",
+        "1. Les séries FRED/OECD peuvent être révisées ; ce moniteur n'est pas une reconstitution historique Point-in-Time.",
+        "2. Absence délibérée de consensus analystes synthétiques non vérifiables ; priorité aux métriques réalisées.",
         "3. Indicateurs avancés OECD CLI : niveau normalisé (base 100), direction à 3 mois et accélération à 6 mois.",
         "4. Spread de crédit non-US : les séries ICE BofA sur FRED (Europe/EM) sont restreintes à une fenêtre de 3 ans par la source.",
-        "5. Investisseur EUR : performance totale intégrant la variation des taux de change (EUR/USD et EUR/JPY).",
+        "5. Investisseur EUR : conversion affichée uniquement lorsqu'une série FX adaptée est disponible ; sinon la colonne EUR reste indisponible.",
     ]
 
     return RegionalEquityMonitorResult(

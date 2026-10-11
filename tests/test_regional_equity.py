@@ -205,6 +205,10 @@ def test_compute_regional_equity_monitor_end_to_end() -> None:
 
     # Validate Methodology Notes & Insights
     assert len(res.methodology_notes) >= 4
+    notes = " ".join(res.methodology_notes)
+    assert "révisées" in notes
+    assert "n'est pas une reconstitution historique Point-in-Time" in notes
+    assert "uniquement lorsqu'une série FX adaptée est disponible" in notes
     assert res.cross_variable_insights == []
 
 

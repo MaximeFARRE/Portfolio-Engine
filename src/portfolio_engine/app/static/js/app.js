@@ -6820,14 +6820,13 @@ class PortfolioStudioApp {
       const cyclePhase = mac.cycle_phase || 'expansion';
       const cycleLabel = cycleLabels[cyclePhase] || cyclePhase;
 
-      const pePct = val.pe_percentile_vs_history !== null && val.pe_percentile_vs_history !== undefined
-        ? val.pe_percentile_vs_history
-        : 50.0;
-      const pePctWidth = Math.min(Math.max(pePct, 5), 100);
-      const gaugeColor = pePct < 35 ? '#10b981' : (pePct > 75 ? '#ef4444' : '#38bdf8');
+      const hasPePercentile = Number.isFinite(val.pe_percentile_vs_history);
+      const pePct = hasPePercentile ? val.pe_percentile_vs_history : null;
+      const pePctWidth = hasPePercentile ? Math.min(Math.max(pePct, 5), 100) : 0;
+      const gaugeColor = !hasPePercentile ? '#94a3b8' : (pePct < 35 ? '#10b981' : (pePct > 75 ? '#ef4444' : '#38bdf8'));
 
       const ret12mLocal = mom.return_12m_pct !== null && mom.return_12m_pct !== undefined ? `${mom.return_12m_pct > 0 ? '+' : ''}${mom.return_12m_pct.toFixed(1)}%` : '--';
-      const ret12mEur = cur.total_return_in_eur_12m_pct !== null && cur.total_return_in_eur_12m_pct !== undefined ? `${cur.total_return_in_eur_12m_pct > 0 ? '+' : ''}${cur.total_return_in_eur_12m_pct.toFixed(1)}%` : ret12mLocal;
+      const ret12mEur = cur.total_return_in_eur_12m_pct !== null && cur.total_return_in_eur_12m_pct !== undefined ? `${cur.total_return_in_eur_12m_pct > 0 ? '+' : ''}${cur.total_return_in_eur_12m_pct.toFixed(1)}%` : '--';
 
       html += `
         <div class="equity-card" id="equity-card-${rid}">
@@ -6846,7 +6845,7 @@ class PortfolioStudioApp {
           <div class="equity-gauge-box">
             <div class="equity-gauge-labels">
               <span>Percentile Valorisation P/E</span>
-              <strong style="color: ${gaugeColor};">${pePct.toFixed(0)}% (${val.pe_zscore_vs_history !== null ? (val.pe_zscore_vs_history > 0 ? '+' : '') + val.pe_zscore_vs_history.toFixed(2) + 'σ' : '--'})</strong>
+              <strong style="color: ${gaugeColor};">${hasPePercentile ? `${pePct.toFixed(0)}% (${val.pe_zscore_vs_history !== null ? (val.pe_zscore_vs_history > 0 ? '+' : '') + val.pe_zscore_vs_history.toFixed(2) + 'σ' : '--'})` : 'Données indisponibles'}</strong>
             </div>
             <div class="equity-gauge-track">
               <div class="equity-gauge-fill" style="width: ${pePctWidth}%; background: ${gaugeColor};"></div>
@@ -6991,7 +6990,7 @@ class PortfolioStudioApp {
       const cur = r.currency || {};
 
       const ret12mLocal = mom.return_12m_pct !== null && mom.return_12m_pct !== undefined ? `${mom.return_12m_pct > 0 ? '+' : ''}${mom.return_12m_pct.toFixed(1)}%` : '--';
-      const ret12mEur = cur.total_return_in_eur_12m_pct !== null && cur.total_return_in_eur_12m_pct !== undefined ? `${cur.total_return_in_eur_12m_pct > 0 ? '+' : ''}${cur.total_return_in_eur_12m_pct.toFixed(1)}%` : ret12mLocal;
+      const ret12mEur = cur.total_return_in_eur_12m_pct !== null && cur.total_return_in_eur_12m_pct !== undefined ? `${cur.total_return_in_eur_12m_pct > 0 ? '+' : ''}${cur.total_return_in_eur_12m_pct.toFixed(1)}%` : '--';
 
       html += `
         <tr>
