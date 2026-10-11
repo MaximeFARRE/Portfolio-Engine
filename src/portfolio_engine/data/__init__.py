@@ -9,6 +9,7 @@ from portfolio_engine.data.providers import (
     BaseDataProvider,
     FinnhubProvider,
     FredProvider,
+    ShillerProvider,
     StooqProvider,
     YahooProvider,
 )
@@ -37,6 +38,7 @@ __all__ = [
     "DataStore",
     "FinnhubProvider",
     "FredProvider",
+    "ShillerProvider",
     "get_default_datastore",
     "InstrumentRecord",
     "InstrumentResolver",

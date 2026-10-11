@@ -457,3 +457,101 @@ class FinnhubProvider(BaseDataProvider):
             logger.warning("Finnhub economic calendar error: %s", err)
             return []
 
+
+class ShillerProvider(BaseDataProvider):
+    """Provider for Robert Shiller secular equity valuation and S&P 500 historical metrics.
+
+    Retrieves long-term secular series back to 1871 (S&P 500 Shiller CAPE, Trailing P/E,
+    Dividend Yield, Price to Book, and secular Earnings Yield) from Multpl and Yale datasets.
+    """
+
+    SERIES_URL_MAP: dict[str, str] = {
+        "SHILLER_CAPE_US": "shiller-pe",
+        "CAPE": "shiller-pe",
+        "SP500_PE_TRAILING": "s-p-500-pe-ratio",
+        "SP500_DIVIDEND_YIELD": "s-p-500-dividend-yield",
+        "SP500_PRICE_TO_BOOK": "s-p-500-price-to-book",
+        "SP500_EARNINGS_YIELD": "s-p-500-earnings-yield",
+    }
+
+    @property
+    def name(self) -> str:
+        return "shiller"
+
+    def fetch_bars(self, symbol: str, start: date, end: date) -> list[MarketBar]:
+        return []
+
+    def fetch_macro_series(
+        self,
+        series_id: str,
+        start: date,
+        end: date,
+    ) -> list[MacroPoint]:
+        clean_id = series_id.strip().upper()
+        slug = self.SERIES_URL_MAP.get(clean_id)
+        if not slug:
+            slug = clean_id.lower().replace("_", "-")
+
+        url = f"https://www.multpl.com/{slug}/table/by-month?f=m"
+        req = urllib.request.Request(
+            url,
+            headers={
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) PortfolioEngine/0.1"
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                html = resp.read().decode("utf-8")
+        except Exception as exc:
+            logger.warning("ShillerProvider fetch failed for '%s': %s", series_id, exc)
+            return []
+
+        try:
+            dfs = pd.read_html(io.StringIO(html))
+        except Exception as exc:
+            logger.warning(
+                "ShillerProvider failed parsing HTML for '%s': %s", series_id, exc
+            )
+            return []
+
+        if not dfs:
+            return []
+
+        df = dfs[0]
+        points: list[MacroPoint] = []
+        for _, row in df.iterrows():
+            raw_val = (
+                str(row["Value"])
+                .replace("†", "")
+                .replace("%", "")
+                .replace(",", "")
+                .strip()
+            )
+            try:
+                val = float(raw_val)
+            except ValueError:
+                continue
+
+            try:
+                obs_date = pd.to_datetime(row["Date"]).date()
+            except Exception:
+                continue
+
+            if obs_date < start or obs_date >= end:
+                continue
+
+            pub_ts = datetime(obs_date.year, obs_date.month, 1, tzinfo=UTC)
+            points.append(
+                MacroPoint(
+                    series_id=clean_id,
+                    observation_date=obs_date,
+                    publication_date=pub_ts,
+                    value=val,
+                    provider="shiller",
+                )
+            )
+
+        points.sort(key=lambda p: p.observation_date)
+        return points
+
+

@@ -444,10 +444,18 @@ class DataStore:
                 and min_obs > date(2015, 1, 1)
             )
             if force or count < 5 or is_stale or needs_older:
-                if active_provider is None:
-                    active_provider = provider or FredProvider()
+                if provider is not None:
+                    fetcher = provider
+                elif clean_id.startswith("SHILLER_") or clean_id.startswith("SP500_") or clean_id == "CAPE":
+                    from portfolio_engine.data.providers import ShillerProvider
+
+                    fetcher = ShillerProvider()
+                else:
+                    if active_provider is None:
+                        active_provider = FredProvider()
+                    fetcher = active_provider
                 try:
-                    pts = active_provider.fetch_macro_series(clean_id, start_date, end_date)
+                    pts = fetcher.fetch_macro_series(clean_id, start_date, end_date)
                     if pts:
                         self.insert_macro_series(pts)
                 except Exception as err:

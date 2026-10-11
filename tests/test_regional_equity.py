@@ -294,3 +294,40 @@ def test_currency_hedging_and_translation_formula() -> None:
     r_fx_down = -0.10
     eur_total_ret_down = ((1.0 + r_local) * (1.0 + r_fx_down) - 1.0) * 100.0
     assert round(eur_total_ret_down, 2) == -1.00
+
+
+def test_shiller_secular_percentiles_and_zscore_computation() -> None:
+    """Ensure that providing secular historical P/E and CAPE series correctly derives PIT percentiles."""
+    store = DataStore(":memory:")
+    # Insert 50 months of historical P/E from 15.0 to 24.0
+    dates = pd.date_range("2020-01-01", periods=50, freq="MS")
+    pts: list[MacroPoint] = []
+    for i, d in enumerate(dates):
+        pe_v = 15.0 + (i % 10) * 1.0  # Range 15 to 24
+        pts.append(
+            MacroPoint(
+                series_id="SP500_PE_TRAILING",
+                observation_date=d.date(),
+                publication_date=d.to_pydatetime().replace(tzinfo=UTC),
+                value=pe_v,
+                provider="shiller",
+            )
+        )
+        pts.append(
+            MacroPoint(
+                series_id="SHILLER_CAPE_US",
+                observation_date=d.date(),
+                publication_date=d.to_pydatetime().replace(tzinfo=UTC),
+                value=25.0 + (i % 8) * 1.0,
+                provider="shiller",
+            )
+        )
+    store.insert_macro_series(pts)
+
+    res = compute_regional_equity_monitor(store)
+    us = res.regions["us"]
+    assert us.valuation.pe_percentile_vs_history is not None
+    assert 0.0 <= us.valuation.pe_percentile_vs_history <= 100.0
+    assert us.valuation.pe_zscore_vs_history is not None
+    assert "Shiller" in us.valuation.status_summary
+

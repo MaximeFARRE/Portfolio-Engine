@@ -12,6 +12,7 @@ from portfolio_engine.data import (
     AlfredProvider,
     FinnhubProvider,
     FredProvider,
+    ShillerProvider,
     StooqProvider,
     YahooProvider,
 )
@@ -192,9 +193,45 @@ def test_finnhub_provider_handles_calendar_premium_limitation() -> None:
         hdrs={},  # type: ignore
         fp=None,
     )
-
     with patch("urllib.request.urlopen", side_effect=http_error):
         events = provider.fetch_economic_calendar(date(2026, 10, 1), date(2026, 10, 7))
 
     assert events == []
+
+
+def test_shiller_provider_parses_html_correctly() -> None:
+    fake_html = """
+    <html>
+      <body>
+        <table>
+          <tr><th>Date</th><th>Value</th></tr>
+          <tr><td>Oct 1, 2026</td><td>41.87</td></tr>
+          <tr><td>Sep 1, 2026</td><td>40.90</td></tr>
+          <tr><td>Aug 1, 2026</td><td>&dagger; 38.50%</td></tr>
+        </table>
+      </body>
+    </html>
+    """
+    provider = ShillerProvider()
+    mock_resp = MagicMock()
+    mock_resp.read.return_value = fake_html.encode("utf-8")
+    mock_resp.__enter__.return_value = mock_resp
+
+    with patch("urllib.request.urlopen", return_value=mock_resp):
+        points = provider.fetch_macro_series(
+            "SHILLER_CAPE_US",
+            date(2026, 8, 1),
+            date(2026, 11, 1),
+        )
+
+    assert len(points) == 3
+    # Ordered oldest to newest
+    assert points[0].observation_date == date(2026, 8, 1)
+    assert points[0].value == 38.50
+    assert points[1].observation_date == date(2026, 9, 1)
+    assert points[1].value == 40.90
+    assert points[2].observation_date == date(2026, 10, 1)
+    assert points[2].value == 41.87
+    assert points[0].provider == "shiller"
+
 

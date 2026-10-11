@@ -556,6 +556,63 @@ def build_regional_equity_profile(
     except Exception as exc:
         logger.debug("Failed fetching live ETF fundamentals for %s: %s", symbol, exc)
 
+    # Secular historical percentiles & Z-scores (Robert Shiller / Multpl dataset)
+    if region_id == "us" and macro_store_reader:
+        pe_hist = macro_store_reader("SP500_PE_TRAILING")
+        if not pe_hist.empty and "value" in pe_hist.columns:
+            vals = pe_hist["value"].dropna().tolist()
+            if pe_val is not None:
+                vals.append(pe_val)
+            pe_s = pd.Series(vals)
+            pe_pct_series = expanding_percentile(pe_s, min_periods=10)
+            pe_z_series = expanding_zscore(pe_s, min_periods=10)
+            if not pe_pct_series.empty and pd.notna(pe_pct_series.iloc[-1]):
+                pe_pct = round(float(pe_pct_series.iloc[-1]), 1)
+            if not pe_z_series.empty and pd.notna(pe_z_series.iloc[-1]):
+                pe_z = round(float(pe_z_series.iloc[-1]), 2)
+
+        dy_hist = macro_store_reader("SP500_DIVIDEND_YIELD")
+        if not dy_hist.empty and "value" in dy_hist.columns:
+            vals_dy = dy_hist["value"].dropna().tolist()
+            if dy_val is not None:
+                vals_dy.append(dy_val)
+            dy_s = pd.Series(vals_dy)
+            dy_pct_series = expanding_percentile(dy_s, min_periods=10)
+            if not dy_pct_series.empty and pd.notna(dy_pct_series.iloc[-1]):
+                dy_pct = round(float(dy_pct_series.iloc[-1]), 1)
+
+        cape_hist = macro_store_reader("SHILLER_CAPE_US")
+        if not cape_hist.empty and "value" in cape_hist.columns and pe_val is not None:
+            latest_cape = float(cape_hist.iloc[-1]["value"])
+            cape_pct_s = expanding_percentile(cape_hist["value"], min_periods=10)
+            cape_pct_val = (
+                round(float(cape_pct_s.iloc[-1]), 1)
+                if not cape_pct_s.empty and pd.notna(cape_pct_s.iloc[-1])
+                else None
+            )
+            pct_text = f", {pe_pct:.0f}e percentile" if pe_pct is not None else ""
+            cape_text = (
+                f" et Shiller CAPE ({latest_cape:.1f}x, {cape_pct_val:.0f}e percentile)"
+                if cape_pct_val is not None
+                else ""
+            )
+            status_summary = (
+                f"Trailing P/E réel ({pe_val:.1f}x{pct_text}){cape_text} "
+                f"sur l'historique séculaire Robert Shiller 1871-présent."
+            )
+
+    elif region_id != "us" and us_pe is not None and pe_val is not None:
+        rel_pe = round(pe_val / us_pe, 2)
+        pe_disc = round((pe_val / us_pe - 1.0) * 100.0, 1)
+        if pe_disc < -20.0:
+            val_status = "attractive"
+        elif pe_disc > 10.0:
+            val_status = "expensive"
+        status_summary = (
+            f"Trailing P/E réel ({pe_val:.1f}x) avec une décote relative de "
+            f"{abs(pe_disc):.1f}% par rapport aux US ({us_pe:.1f}x)."
+        )
+
     # 3. Macro cycle pillar via OECD CLI
     cli_series_id = REGIONAL_CLI_SERIES.get(region_id, "USALOLITOAASTSAM")
     cli_df = macro_store_reader(cli_series_id) if macro_store_reader else pd.DataFrame()
@@ -752,7 +809,7 @@ def compute_relative_spreads(
     us_ey = us.valuation.earnings_yield_pct or 3.97
     us_accel = us.macro_cycle.cli_acceleration_6m or 0.0
     us_12m = us.momentum.return_12m_pct or 0.0
-    us_erp = us.valuation.equity_risk_premium_pct or 2.02
+    us_erp = us.valuation.equity_risk_premium_pct if us.valuation.equity_risk_premium_pct is not None else -1.25
 
     historical_rel_pe_dist: dict[str, list[float]] = {
         "europe": [0.65, 0.70, 0.72, 0.75, 0.68, 0.68],
@@ -869,7 +926,7 @@ def compute_regional_equity_monitor(
     """
     as_of_date_str = str(date.today() if as_of is None else pd.to_datetime(as_of).date())
 
-    # Ensure all regional macro series are cached in DuckDB
+    # Ensure all regional macro series and Shiller valuation histories are cached in DuckDB
     needed_series = set()
     needed_series.update(REGIONAL_CLI_SERIES.values())
     needed_series.update(REGIONAL_POLICY_RATES.values())
@@ -877,9 +934,11 @@ def compute_regional_equity_monitor(
     needed_series.update(REGIONAL_REAL_YIELDS.values())
     needed_series.update(REGIONAL_CREDIT_SPREADS.values())
     needed_series.update(REGIONAL_FX_SERIES.values())
+    shiller_series = ["SHILLER_CAPE_US", "SP500_PE_TRAILING", "SP500_DIVIDEND_YIELD"]
     if hasattr(store, "ensure_macro_series"):
         try:
             store.ensure_macro_series(list(needed_series), "1980-01-01", date.today())
+            store.ensure_macro_series(shiller_series, "1871-01-01", date.today())
         except Exception as exc:
             logger.debug("Failed ensuring regional macro series: %s", exc)
 
@@ -973,6 +1032,7 @@ def compute_regional_equity_monitor(
         "3. Indicateurs avancés OECD CLI : niveau normalisé (base 100), direction à 3 mois et accélération à 6 mois.",
         "4. Spread de crédit non-US : les séries ICE BofA sur FRED (Europe/EM) sont restreintes à une fenêtre de 3 ans par la source.",
         "5. Investisseur EUR : conversion affichée uniquement lorsqu'une série FX adaptée est disponible ; sinon la colonne EUR reste indisponible.",
+        "6. Historique séculaire de valorisation US (P/E séculaire, CAPE) : alimenté par les séries Robert Shiller / Yale University (1871-présent).",
     ]
 
     return RegionalEquityMonitorResult(
