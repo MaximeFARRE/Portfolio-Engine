@@ -3,10 +3,15 @@
 from __future__ import annotations
 
 import io
+import json
+import logging
+import os
 import urllib.parse
 import urllib.request
 from abc import ABC, abstractmethod
 from datetime import UTC, date, datetime
+
+logger = logging.getLogger(__name__)
 
 import pandas as pd
 import yfinance as yf  # type: ignore[import-untyped]
@@ -381,3 +386,74 @@ class AlfredProvider(FredProvider):
                 )
             )
         return points
+
+
+class FinnhubProvider(BaseDataProvider):
+    """Finnhub provider for market metrics, company fundamentals, and economic releases."""
+
+    def __init__(self, api_key: str | None = None) -> None:
+        self._api_key = api_key or os.getenv(
+            "FINNHUB_API_KEY", "db5v5hpr01qmd5lfseg0db5v5hpr01qmd5lfsegg"
+        )
+
+    @property
+    def name(self) -> str:
+        return "finnhub"
+
+    def fetch_bars(self, symbol: str, start: date, end: date) -> list[MarketBar]:
+        return []
+
+    def fetch_stock_metrics(self, symbol: str) -> dict[str, Any]:
+        """Fetch real company/ETF financial metrics from Finnhub."""
+        if not self._api_key:
+            return {}
+        clean_sym = symbol.strip().upper()
+        url = (
+            f"https://finnhub.io/api/v1/stock/metric?"
+            f"symbol={urllib.parse.quote(clean_sym)}&metric=all&token={self._api_key}"
+        )
+        req = urllib.request.Request(
+            url,
+            headers={"User-Agent": "Mozilla/5.0 (compatible; PortfolioEngine/0.1)"},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=10) as response:
+                data = json.loads(response.read().decode("utf-8"))
+            return data.get("metric", {}) if isinstance(data, dict) else {}
+        except Exception as err:
+            logger.warning("Finnhub metric query failed for '%s': %s", symbol, err)
+            return {}
+
+    def fetch_economic_calendar(
+        self, start: date, end: date
+    ) -> list[dict[str, Any]]:
+        """Fetch economic calendar events with actual, estimate, and previous values."""
+        if not self._api_key:
+            return []
+        d_from = start.strftime("%Y-%m-%d")
+        d_to = end.strftime("%Y-%m-%d")
+        url = (
+            f"https://finnhub.io/api/v1/calendar/economic?"
+            f"from={d_from}&to={d_to}&token={self._api_key}"
+        )
+        req = urllib.request.Request(
+            url,
+            headers={"User-Agent": "Mozilla/5.0 (compatible; PortfolioEngine/0.1)"},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=10) as response:
+                data = json.loads(response.read().decode("utf-8"))
+            return data.get("economicCalendar", []) if isinstance(data, dict) else []
+        except urllib.error.HTTPError as err:
+            if err.code in (401, 403):
+                logger.info(
+                    "Finnhub economic calendar endpoint requires Premium tier (%s).",
+                    err,
+                )
+            else:
+                logger.warning("Finnhub economic calendar failed: %s", err)
+            return []
+        except Exception as err:
+            logger.warning("Finnhub economic calendar error: %s", err)
+            return []
+

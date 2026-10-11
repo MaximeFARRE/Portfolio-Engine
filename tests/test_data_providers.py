@@ -8,7 +8,13 @@ from unittest.mock import MagicMock, patch
 import pandas as pd
 import pytest
 
-from portfolio_engine.data import AlfredProvider, FredProvider, StooqProvider, YahooProvider
+from portfolio_engine.data import (
+    AlfredProvider,
+    FinnhubProvider,
+    FredProvider,
+    StooqProvider,
+    YahooProvider,
+)
 
 
 def test_stooq_provider_parses_csv_correctly() -> None:
@@ -158,3 +164,37 @@ def test_yahoo_provider_parses_history_and_actions() -> None:
     assert len(actions) == 1
     assert actions[0].action_type == "dividend"
     assert actions[0].value == 1.58
+
+
+def test_finnhub_provider_fetch_stock_metrics() -> None:
+    provider = FinnhubProvider(api_key="test_key")
+    fake_payload = b'{"metric": {"peNormalizedAnnual": 25.1, "pbAnnual": 1.8}}'
+
+    mock_resp = MagicMock()
+    mock_resp.read.return_value = fake_payload
+    mock_resp.__enter__.return_value = mock_resp
+
+    with patch("urllib.request.urlopen", return_value=mock_resp):
+        metrics = provider.fetch_stock_metrics("SPY")
+
+    assert metrics.get("peNormalizedAnnual") == 25.1
+    assert metrics.get("pbAnnual") == 1.8
+
+
+def test_finnhub_provider_handles_calendar_premium_limitation() -> None:
+    import urllib.error
+
+    provider = FinnhubProvider(api_key="test_key")
+    http_error = urllib.error.HTTPError(
+        url="https://finnhub.io/api/v1/calendar/economic",
+        code=403,
+        msg="Forbidden",
+        hdrs={},  # type: ignore
+        fp=None,
+    )
+
+    with patch("urllib.request.urlopen", side_effect=http_error):
+        events = provider.fetch_economic_calendar(date(2026, 10, 1), date(2026, 10, 7))
+
+    assert events == []
+

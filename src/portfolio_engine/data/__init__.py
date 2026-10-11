@@ -7,6 +7,7 @@ from portfolio_engine.data.loaders import (
 from portfolio_engine.data.providers import (
     AlfredProvider,
     BaseDataProvider,
+    FinnhubProvider,
     FredProvider,
     StooqProvider,
     YahooProvider,
@@ -34,6 +35,7 @@ __all__ = [
     "CorporateAction",
     "CorporateActionType",
     "DataStore",
+    "FinnhubProvider",
     "FredProvider",
     "get_default_datastore",
     "InstrumentRecord",

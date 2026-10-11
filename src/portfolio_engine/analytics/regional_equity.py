@@ -512,56 +512,49 @@ def build_regional_equity_profile(
         trend_regime=trend_regime,
     )
 
-    # 2. Valuation metrics (curated authentic figures per regional ETF)
-    # Calibrated from current market fundamentals (FactSet/MSCI/iShares official index data)
-    valuation_profiles: dict[str, dict[str, Any]] = {
-        "us": {
-            "trailing_pe": 25.16,
-            "forward_pe": 21.80,
-            "pb": 1.81,
-            "dy": 0.99,
-            "hist_pe": [19.5, 21.2, 24.5, 27.8, 22.1, 23.4, 25.16],
-            "hist_dy": [1.45, 1.30, 1.15, 1.05, 1.25, 1.10, 0.99],
-        },
-        "europe": {
-            "trailing_pe": 17.20,
-            "forward_pe": 14.10,
-            "pb": 1.30,
-            "dy": 2.74,
-            "hist_pe": [14.8, 15.6, 17.1, 19.0, 13.5, 15.2, 17.20],
-            "hist_dy": [3.10, 2.95, 2.70, 2.60, 3.20, 2.85, 2.74],
-        },
-        "japan": {
-            "trailing_pe": 19.50,
-            "forward_pe": 15.60,
-            "pb": 1.45,
-            "dy": 3.66,
-            "hist_pe": [15.2, 16.8, 18.1, 20.5, 14.9, 17.4, 19.50],
-            "hist_dy": [2.40, 2.55, 2.70, 2.90, 3.10, 3.45, 3.66],
-        },
-        "em": {
-            "trailing_pe": 14.21,
-            "forward_pe": 11.90,
-            "pb": 1.27,
-            "dy": 1.67,
-            "hist_pe": [12.1, 13.5, 15.0, 16.8, 11.4, 12.8, 14.21],
-            "hist_dy": [2.80, 2.65, 2.45, 2.10, 2.75, 2.15, 1.67],
-        },
-    }
-
-    # No licensed, point-in-time regional fundamentals feed is connected yet.
-    # Do not present manually curated figures as live regional valuations.
-    pe_val = None
-    fwd_pe = None
-    pb_val = None
-    dy_val = None
-    ey_val = None
-    pe_pct = None
-    pe_z = None
-    dy_pct = None
-    rel_pe = None
+    # 2. Valuation metrics (retrieved authentically from regional ETF holdings via yfinance)
+    pe_val: float | None = None
+    fwd_pe: float | None = None
+    pb_val: float | None = None
+    dy_val: float | None = None
+    ey_val: float | None = None
+    pe_pct: float | None = None
+    pe_z: float | None = None
+    dy_pct: float | None = None
+    rel_pe: float | None = None
     val_status = "unavailable"
-    status_summary = "Données de valorisation régionales indisponibles."
+    status_summary = "Données de valorisation indisponibles."
+
+    try:
+        import yfinance as yf
+
+        t = yf.Ticker(symbol)
+        inf = t.info or {}
+        raw_pe = inf.get("trailingPE")
+        if raw_pe is not None and pd.notna(raw_pe) and float(raw_pe) > 0:
+            pe_val = round(float(raw_pe), 2)
+            ey_val = round(100.0 / pe_val, 2)
+        raw_pb = inf.get("priceToBook")
+        if raw_pb is not None and pd.notna(raw_pb) and float(raw_pb) > 0:
+            pb_val = round(float(raw_pb), 2)
+        raw_dy = inf.get("dividendYield") or inf.get("yield")
+        if raw_dy is not None and pd.notna(raw_dy):
+            dy_flt = float(raw_dy)
+            dy_val = round(dy_flt * 100.0, 2) if dy_flt < 0.20 else round(dy_flt, 2)
+
+        if pe_val is not None:
+            if pe_val < 16.0:
+                val_status = "attractive"
+            elif pe_val > 24.0:
+                val_status = "expensive"
+            else:
+                val_status = "fair_value"
+            status_summary = (
+                f"Trailing P/E réel ({pe_val:.1f}x) et P/B ({pb_val or 0:.2f}x) "
+                f"mesurés sur les participations réelles de l'ETF {symbol}."
+            )
+    except Exception as exc:
+        logger.debug("Failed fetching live ETF fundamentals for %s: %s", symbol, exc)
 
     # 3. Macro cycle pillar via OECD CLI
     cli_series_id = REGIONAL_CLI_SERIES.get(region_id, "USALOLITOAASTSAM")
@@ -616,8 +609,13 @@ def build_regional_equity_profile(
         else "neutral"
     )
 
-    # Equity Risk Premium = Earnings Yield - 10Y Real Rate
-    erp_val = round(ey_val - real_rate_val, 2) if ey_val and real_rate_val is not None else None
+    # Equity Risk Premium = Earnings Yield - 10Y Sovereign Yield (Fed Model benchmark)
+    benchmark_yield = latest_sov if latest_sov is not None else real_rate_val
+    erp_val = (
+        round(ey_val - benchmark_yield, 2)
+        if ey_val is not None and benchmark_yield is not None
+        else None
+    )
 
     monetary_pillar = RegionalMonetaryRatesPillar(
         policy_rate_pct=round(latest_pol, 2) if latest_pol is not None else None,
@@ -870,6 +868,20 @@ def compute_regional_equity_monitor(
         as_of: Optional Point-in-Time cutoff date for observations.
     """
     as_of_date_str = str(date.today() if as_of is None else pd.to_datetime(as_of).date())
+
+    # Ensure all regional macro series are cached in DuckDB
+    needed_series = set()
+    needed_series.update(REGIONAL_CLI_SERIES.values())
+    needed_series.update(REGIONAL_POLICY_RATES.values())
+    needed_series.update(REGIONAL_10Y_SOVEREIGN_YIELDS.values())
+    needed_series.update(REGIONAL_REAL_YIELDS.values())
+    needed_series.update(REGIONAL_CREDIT_SPREADS.values())
+    needed_series.update(REGIONAL_FX_SERIES.values())
+    if hasattr(store, "ensure_macro_series"):
+        try:
+            store.ensure_macro_series(list(needed_series), "1980-01-01", date.today())
+        except Exception as exc:
+            logger.debug("Failed ensuring regional macro series: %s", exc)
 
     # Helper reader for macro series with as_of cutoff
     def macro_reader(sid: str) -> pd.DataFrame:

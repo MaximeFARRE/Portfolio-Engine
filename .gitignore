@@ -12,3 +12,5 @@ build/
 /data/
 *.duckdb
 tmp/
+.env
+.env.*
