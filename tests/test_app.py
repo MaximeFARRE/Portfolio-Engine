@@ -89,6 +89,12 @@ def test_studio_identifies_results_as_in_sample_analysis() -> None:
     assert "Actifs et règles de poids" in response.text
     assert 'class="studio-subnav"' not in response.text
     assert "2020-01-01 ➔ 2025-01-01" in response.text
+    assert "ALFRED requis pour le PIT" in response.text
+    assert "millésimes ALFRED explicites" in response.text
+
+    script_response = client.get("/js/app.js")
+    assert "REQUIRES_EXPLICIT_VINTAGES" in script_response.text
+    assert "Attribution historique indisponible" in script_response.text
 
 
 def test_studio_has_shared_visibility_and_accessible_status_styles() -> None:

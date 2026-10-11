@@ -756,9 +756,9 @@
               <div class="card-header" style="flex-wrap: wrap; gap: 8px;">
                 <div class="header-titles">
                   <h3>Attribution Historique par Régime Macroéconomique (Ray Dalio)</h3>
-                  <span class="card-hint">Évaluation empirique causale Point-in-Time (ALFRED / FRED) : performance, volatilité et alpha réalisés dans chaque quadrant économique</span>
+                  <span class="card-hint">L’attribution historique n’est calculée que si des millésimes ALFRED explicites sont disponibles ; les séries FRED courantes restent réservées au suivi actuel.</span>
                 </div>
-                <div class="macro-attrib-source-badge" style="font-size: 11px; padding: 4px 10px; background: rgba(59, 130, 246, 0.12); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.25); border-radius: 9999px;">Point-in-Time Strict (ALFRED/FRED)</div>
+                <div class="macro-attrib-source-badge" style="font-size: 11px; padding: 4px 10px; background: rgba(59, 130, 246, 0.12); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.25); border-radius: 9999px;">PIT : millésimes ALFRED requis</div>
               </div>
               <div class="table-container" style="padding: 12px 20px; overflow-x: auto;">
                 <table class="compare-metrics-table" id="macro-regimes-attribution-table">
@@ -1205,9 +1205,9 @@
                   <h2 class="meta-portfolio-name">Surveillance Macroéconomique & All-Weather Regimes</h2>
                 </div>
                 <div id="macro-stress-badge-container" style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
-                  <button type="button" id="btn-refresh-macro-deep" class="btn-sm" style="display: inline-flex; align-items: center; gap: 6px; font-size: 11px; padding: 4px 10px;" title="Actualiser et synchroniser la profondeur 50+ ans depuis ALFRED">
+                  <button type="button" id="btn-refresh-macro-deep" class="btn-sm" style="display: inline-flex; align-items: center; gap: 6px; font-size: 11px; padding: 4px 10px;" title="Un calendrier explicite de millésimes ALFRED est requis avant tout chargement historique PIT.">
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
-                    <span>Actualiser ALFRED (50+ ans)</span>
+                    <span>Historique PIT : millésimes requis</span>
                   </button>
                   <span id="macro-stress-badge" class="badge" style="background: rgba(16, 185, 129, 0.15); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.3); font-size: 12px; padding: 4px 10px; font-weight: 600; border-radius: 9999px;">Conditions Sereines</span>
                 </div>
@@ -1215,11 +1215,11 @@
               <div class="meta-summary-chips">
                 <div class="summary-chip">
                   <span class="chip-label">Source des Données</span>
-                  <strong class="chip-value">ALFRED / FRED (Point-in-Time)</strong>
+                  <strong class="chip-value">FRED actuel · ALFRED requis pour le PIT</strong>
                 </div>
                 <div class="summary-chip">
                   <span class="chip-label">Profondeur Historique</span>
-                  <strong class="chip-value" style="color: #60a5fa;">50+ Ans (depuis 1960/1976)</strong>
+                  <strong class="chip-value" style="color: #60a5fa;">Selon les données réellement chargées</strong>
                 </div>
                 <div class="summary-chip">
                   <span class="chip-label">Fraîcheur des Cotations</span>
@@ -2047,8 +2047,8 @@
               <!-- Macro x Portfolio Historical Regime Performance Breakdown -->
               <div style="margin-top: 14px;">
                 <div style="font-size: 13px; font-weight: 600; color: var(--text-main); margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
-                  <span>Performance Historique du Portefeuille Studio par Cadran Dalio (Point-in-Time)</span>
-                  <span id="macro-view-attrib-methodology" style="font-size: 11px; font-weight: 500; color: #60a5fa;">Sans Biais de Regard (ALFRED/FRED)</span>
+                  <span>Performance Historique du Portefeuille Studio par Cadran Dalio (PIT)</span>
+                  <span id="macro-view-attrib-methodology" style="font-size: 11px; font-weight: 500; color: #60a5fa;">Millésimes ALFRED explicites requis</span>
                 </div>
                 <div class="table-container" style="overflow-x: auto;">
                   <table class="compare-metrics-table" id="macro-view-regimes-table">

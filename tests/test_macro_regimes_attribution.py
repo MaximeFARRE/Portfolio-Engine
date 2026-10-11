@@ -77,6 +77,31 @@ def test_classify_macro_regimes_strict_point_in_time():
     assert regimes.empty
 
 
+def test_classify_macro_regimes_rejects_current_fred_history() -> None:
+    """Current revised FRED observations cannot support strict PIT attribution."""
+
+    class CurrentFredStore:
+        def get_macro_series(self, series_ids: object) -> pd.DataFrame:
+            del series_ids
+            return pd.DataFrame(
+                {
+                    "series_id": ["INDPRO"],
+                    "observation_date": [pd.Timestamp("2020-01-01")],
+                    "publication_date": [pd.Timestamp("2020-02-15", tz="UTC")],
+                    "value": [100.0],
+                    "provider": ["fred"],
+                }
+            )
+
+    regimes = classify_historical_macro_regimes(
+        pd.date_range("2020-02-20", periods=5, freq="B"),
+        store=CurrentFredStore(),
+        fetch_if_missing=False,
+    )
+
+    assert regimes.empty
+
+
 def test_alfred_provider_vintage_parsing():
     """Verify AlfredProvider returns observations with correct vintage publication timestamps."""
     from datetime import date

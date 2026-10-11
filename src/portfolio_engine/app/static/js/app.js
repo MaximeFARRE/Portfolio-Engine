@@ -2648,7 +2648,7 @@ class PortfolioStudioApp {
 
     if (!macroAttrib || !macroAttrib.regimes || !macroAttrib.regimes.length) {
       targets.forEach((t) => {
-        t.innerHTML = '<tr><td colspan="9" style="text-align: center; color: var(--text-muted); padding: 1.5rem;">Aucune donnée d\'attribution macroéconomique disponible sur cette période.</td></tr>';
+        t.innerHTML = '<tr><td colspan="9" style="text-align: center; color: var(--text-muted); padding: 1.5rem;">Attribution historique indisponible : des millésimes ALFRED explicites sont requis pour préserver le Point-in-Time.</td></tr>';
       });
       return;
     }
@@ -3350,12 +3350,19 @@ class PortfolioStudioApp {
     const btn = document.getElementById('btn-refresh-macro-deep');
     if (btn) {
       btn.disabled = true;
-      btn.innerHTML = '<span>Synchronisation ALFRED (50+ ans)...</span>';
+      btn.innerHTML = '<span>Vérification des millésimes ALFRED...</span>';
     }
     try {
       const res = await fetch('/api/macro-regimes/refresh?start_year=1960', { method: 'POST' });
       if (!res.ok) throw new Error('Échec du rafraîchissement');
       const data = await res.json();
+      if (data.status === 'REQUIRES_EXPLICIT_VINTAGES') {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = '<span>Millésimes ALFRED requis</span>';
+        }
+        return;
+      }
       if (data.status !== 'COMPLETED') {
         throw new Error(data.message || 'Millésimes ALFRED requis');
       }
@@ -3365,7 +3372,7 @@ class PortfolioStudioApp {
         btn.innerHTML = `<span>✓ ${Number(data.total_points_loaded || 0).toLocaleString()} obs Point-in-Time</span>`;
         setTimeout(() => {
           btn.disabled = false;
-          btn.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg> Actualiser ALFRED (50+ ans)';
+          btn.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg> Historique PIT : millésimes requis';
         }, 4000);
       }
     } catch (err) {

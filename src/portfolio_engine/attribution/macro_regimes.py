@@ -144,8 +144,32 @@ def classify_historical_macro_regimes(
         except Exception:
             pass  # Fall back to existing cached rows in store if network is offline
 
-    # Fetch observations
+    # Fetch observations. Current FRED downloads contain revised history and only
+    # estimated release timestamps; they must not be used for a strict
+    # point-in-time attribution. A complete explicit ALFRED vintage schedule is
+    # required before returning historical regimes.
     raw_df = store.get_macro_series(required_series)
+    if raw_df.empty or "provider" not in raw_df.columns:
+        return pd.DataFrame(
+            columns=[
+                "regime",
+                "regime_label",
+                "growth_score",
+                "inflation_score",
+                "stress_alert",
+            ]
+        )
+    providers = raw_df["provider"].dropna().astype(str).str.casefold()
+    if providers.empty or not providers.eq("alfred").all():
+        return pd.DataFrame(
+            columns=[
+                "regime",
+                "regime_label",
+                "growth_score",
+                "inflation_score",
+                "stress_alert",
+            ]
+        )
 
     # Map each series causally
     merged_features: dict[str, pd.Series] = {}
