@@ -6,8 +6,9 @@ from datetime import date
 from unittest.mock import MagicMock, patch
 
 import pandas as pd
+import pytest
 
-from portfolio_engine.data import FredProvider, StooqProvider, YahooProvider
+from portfolio_engine.data import AlfredProvider, FredProvider, StooqProvider, YahooProvider
 
 
 def test_stooq_provider_parses_csv_correctly() -> None:
@@ -97,6 +98,33 @@ def test_fred_provider_applies_conservative_publication_lag_to_monthly_series() 
     assert points[0].publication_date.year == 2026
     assert points[0].publication_date.month == 9
     assert points[0].publication_date.day == 15
+
+
+def test_alfred_provider_requires_an_explicit_vintage_date() -> None:
+    provider = AlfredProvider()
+
+    with pytest.raises(ValueError, match="explicit vintage_date"):
+        provider.fetch_macro_series("CPIAUCSL", date(2024, 1, 1), date(2024, 2, 1))
+
+
+def test_alfred_provider_stores_the_requested_vintage_as_availability_date() -> None:
+    csv_content = """observation_date,CPIAUCSL
+2024-01-01,308.417
+"""
+    provider = AlfredProvider()
+    mock_response = MagicMock()
+    mock_response.read.return_value = csv_content.encode("utf-8")
+    mock_response.__enter__.return_value = mock_response
+
+    with patch("urllib.request.urlopen", return_value=mock_response):
+        points = provider.fetch_macro_series(
+            "CPIAUCSL",
+            date(2024, 1, 1),
+            date(2024, 2, 1),
+            vintage_date=date(2024, 2, 15),
+        )
+
+    assert points[0].publication_date.isoformat() == "2024-02-15T00:00:00+00:00"
 
 
 def test_yahoo_provider_parses_history_and_actions() -> None:

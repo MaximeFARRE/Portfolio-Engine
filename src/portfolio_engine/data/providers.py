@@ -229,7 +229,6 @@ class FredProvider(BaseDataProvider):
         date_col = df.columns[0]
         val_col = df.columns[1]
 
-        # Monthly macroeconomic series with publication lag (release occurs the following month)
         monthly_series = {
             "CPIAUCSL",
             "CPILFESL",
@@ -242,6 +241,7 @@ class FredProvider(BaseDataProvider):
         }
         is_monthly = clean_id in monthly_series
 
+        # Monthly macroeconomic series with publication lag (release occurs the following month)
         points: list[MacroPoint] = []
         for _, row in df.iterrows():
             val_str = str(row[val_col]).strip()
@@ -314,15 +314,17 @@ class AlfredProvider(FredProvider):
         vintage_date: date | str | None = None,
     ) -> list[MacroPoint]:
         clean_id = series_id.strip().upper()
-        if vintage_date is not None:
-            v_str = (
-                vintage_date.strftime("%Y-%m-%d")
-                if isinstance(vintage_date, date)
-                else str(vintage_date)
+        if vintage_date is None:
+            raise ValueError(
+                "ALFRED ingestion requires an explicit vintage_date; use FredProvider "
+                "for a current, non-point-in-time series."
             )
-            url = f"https://alfred.stlouisfed.org/graph/alfredgraph.csv?id={urllib.parse.quote(clean_id)}&vintage_date={urllib.parse.quote(v_str)}"
-        else:
-            url = f"https://alfred.stlouisfed.org/graph/alfredgraph.csv?id={urllib.parse.quote(clean_id)}"
+        v_date = pd.to_datetime(vintage_date).date()
+        v_str = v_date.isoformat()
+        url = (
+            "https://alfred.stlouisfed.org/graph/alfredgraph.csv?"
+            f"id={urllib.parse.quote(clean_id)}&vintage_date={urllib.parse.quote(v_str)}"
+        )
 
         req = urllib.request.Request(
             url,
@@ -331,9 +333,10 @@ class AlfredProvider(FredProvider):
         try:
             with urllib.request.urlopen(req, timeout=15) as response:
                 content = response.read().decode("utf-8")
-        except Exception:
-            # Gracefully fall back to standard FRED endpoint if vintage service is temporarily unreachable
-            return super().fetch_macro_series(series_id, start, end)
+        except Exception as err:
+            raise RuntimeError(
+                f"Failed to fetch ALFRED vintage '{v_str}' for series '{clean_id}': {err}"
+            ) from err
 
         if not content or not content.strip():
             return []
@@ -344,18 +347,6 @@ class AlfredProvider(FredProvider):
 
         date_col = df.columns[0]
         val_col = df.columns[1]
-
-        monthly_series = {
-            "CPIAUCSL",
-            "CPILFESL",
-            "PCEPILFE",
-            "INDPRO",
-            "UNRATE",
-            "SAHMREALTIME",
-            "RSXFS",
-            "WM2NS",
-        }
-        is_monthly = clean_id in monthly_series
 
         points: list[MacroPoint] = []
         for _, row in df.iterrows():
@@ -375,25 +366,10 @@ class AlfredProvider(FredProvider):
             except ValueError:
                 continue
 
-            if vintage_date is not None:
-                v_date = pd.to_datetime(vintage_date).date()
-                pub_ts = datetime(v_date.year, v_date.month, v_date.day, 14, 30, tzinfo=UTC)
-            elif is_monthly:
-                pub_month = obs_date.month + 1
-                pub_year = obs_date.year
-                if pub_month > 12:
-                    pub_month = 1
-                    pub_year += 1
-                pub_ts = datetime(pub_year, pub_month, 15, 14, 30, tzinfo=UTC)
-            else:
-                pub_ts = datetime(
-                    obs_date.year,
-                    obs_date.month,
-                    obs_date.day,
-                    14,
-                    30,
-                    tzinfo=UTC,
-                )
+            # A vintage snapshot establishes only that the value was available
+            # no later than that day.  Keep the timestamp conservative rather
+            # than inventing an intraday release time.
+            pub_ts = datetime(v_date.year, v_date.month, v_date.day, tzinfo=UTC)
 
             points.append(
                 MacroPoint(
@@ -405,4 +381,3 @@ class AlfredProvider(FredProvider):
                 )
             )
         return points
-
