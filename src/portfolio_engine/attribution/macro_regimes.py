@@ -74,6 +74,14 @@ REGIME_METADATA = {
 }
 
 
+def _safe_sharpe_ratio(returns: pd.Series[float], periods_per_year: int) -> float:
+    """Return zero for a constant return path, whose Sharpe ratio is undefined."""
+    try:
+        return float(sharpe_ratio(returns, periods_per_year=periods_per_year))
+    except ValueError:
+        return 0.0
+
+
 def classify_historical_macro_regimes(
     trading_dates: pd.DatetimeIndex,
     store: DataStore | None = None,
@@ -210,12 +218,45 @@ def classify_historical_macro_regimes(
                 merged_features[f"{s_id}_{extra_col}"] = asof_res[extra_col]
 
     feat_df = pd.DataFrame(merged_features, index=clean_dates)
+    required_features = [
+        "INDPRO_indpro_yoy",
+        "UNRATE_unrate_1y",
+        "SAHMREALTIME",
+        "T10Y2Y",
+        "CPIAUCSL_cpi_yoy",
+        "CPIAUCSL_cpi_accel",
+        "T5YIE",
+        "BAMLH0A0HYM2",
+        "VIXCLS",
+    ]
+    if any(feature not in feat_df.columns for feature in required_features):
+        return pd.DataFrame(
+            columns=[
+                "regime",
+                "regime_label",
+                "growth_score",
+                "inflation_score",
+                "stress_alert",
+            ]
+        )
+    feat_df = feat_df.dropna(subset=required_features)
+    if feat_df.empty:
+        return pd.DataFrame(
+            columns=[
+                "regime",
+                "regime_label",
+                "growth_score",
+                "inflation_score",
+                "stress_alert",
+            ]
+        )
+    clean_dates = pd.DatetimeIndex(feat_df.index)
 
     # Calculate Causal Composite Growth Score S_G(t)
-    indpro_1y_pct = feat_df.get("INDPRO_indpro_yoy", pd.Series(0.0, index=clean_dates)).fillna(0.0)
-    unrate_1y_chg = feat_df.get("UNRATE_unrate_1y", pd.Series(0.0, index=clean_dates)).fillna(0.0)
-    sahm = feat_df.get("SAHMREALTIME", pd.Series(0.0, index=clean_dates)).fillna(0.0)
-    t10y2y = feat_df.get("T10Y2Y", pd.Series(0.5, index=clean_dates)).fillna(0.5)
+    indpro_1y_pct = feat_df["INDPRO_indpro_yoy"]
+    unrate_1y_chg = feat_df["UNRATE_unrate_1y"]
+    sahm = feat_df["SAHMREALTIME"]
+    t10y2y = feat_df["T10Y2Y"]
 
     growth_scores = (
         np.clip(indpro_1y_pct * 20.0, -0.6, 0.6)
@@ -226,9 +267,9 @@ def classify_historical_macro_regimes(
     growth_scores = np.clip(growth_scores, -1.0, 1.0)
 
     # Calculate Causal Composite Inflation Score S_I(t)
-    cpi_1y_pct = feat_df.get("CPIAUCSL_cpi_yoy", pd.Series(0.025, index=clean_dates)).fillna(0.025)
-    cpi_accel = feat_df.get("CPIAUCSL_cpi_accel", pd.Series(0.0, index=clean_dates)).fillna(0.0)
-    t5yie = feat_df.get("T5YIE", pd.Series(2.2, index=clean_dates)).fillna(2.2)
+    cpi_1y_pct = feat_df["CPIAUCSL_cpi_yoy"]
+    cpi_accel = feat_df["CPIAUCSL_cpi_accel"]
+    t5yie = feat_df["T5YIE"]
 
     inflation_scores = (
         np.clip((cpi_1y_pct - 0.025) * 20.0, -0.6, 0.6)
@@ -255,8 +296,8 @@ def classify_historical_macro_regimes(
             labels.append(REGIME_METADATA["deflation"]["name"])
 
     # Financial Stress Alert Flag
-    hy_spread = feat_df.get("BAMLH0A0HYM2", pd.Series(3.5, index=clean_dates)).fillna(3.5)
-    vix = feat_df.get("VIXCLS", pd.Series(18.0, index=clean_dates)).fillna(18.0)
+    hy_spread = feat_df["BAMLH0A0HYM2"]
+    vix = feat_df["VIXCLS"]
     stress_alert = (hy_spread > 5.5) | (vix > 25.0) | (sahm >= 0.50)
 
     res_df = pd.DataFrame(
@@ -340,8 +381,12 @@ def compute_macro_regime_attribution(
         # Compounded CAGR during regime episodes
         reg_cagr = float(wealth.iloc[-1] ** (periods_per_year / days_count) - 1.0)
         reg_vol = float(annualized_volatility(reg_p_ret, periods_per_year=periods_per_year))
-        reg_sharpe = float(reg_cagr / reg_vol) if reg_vol > 1e-6 else 0.0
-        reg_dd = float(drawdown_series(wealth).min())
+        reg_sharpe = _safe_sharpe_ratio(reg_p_ret, periods_per_year)
+        episode_ids = mask.ne(mask.shift()).cumsum()[mask]
+        reg_dd = min(
+            float(drawdown_series((1.0 + episode_returns).cumprod()).min())
+            for _, episode_returns in reg_p_ret.groupby(episode_ids)
+        )
 
         b_cagr_val: float | None = None
         b_sharpe_val: float | None = None
@@ -351,7 +396,7 @@ def compute_macro_regime_attribution(
             b_wealth = (1.0 + reg_b_ret).cumprod()
             b_cagr_val = float(b_wealth.iloc[-1] ** (periods_per_year / days_count) - 1.0)
             b_vol = float(annualized_volatility(reg_b_ret, periods_per_year=periods_per_year))
-            b_sharpe_val = float(b_cagr_val / b_vol) if b_vol > 1e-6 else 0.0
+            b_sharpe_val = _safe_sharpe_ratio(reg_b_ret, periods_per_year)
             act_ret_val = round(reg_cagr - b_cagr_val, 4)
 
         # Asset Breakdown

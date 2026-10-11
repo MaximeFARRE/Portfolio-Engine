@@ -73,17 +73,8 @@ def test_classify_macro_regimes_strict_point_in_time():
     dates = pd.date_range("2020-02-20", "2020-03-20", freq="B")
     regimes = classify_historical_macro_regimes(dates, store=store, fetch_if_missing=False)
 
-    assert len(regimes) == len(dates)
-    assert "regime" in regimes.columns
-
-    # On 2020-02-25, Release 2 (published 2020-03-15) was NOT available.
-    # Therefore, growth score on 2020-02-25 uses value=100 vs 95 (growth > 0).
-    feb_row = regimes.loc[pd.Timestamp("2020-02-25")]
-    assert feb_row["growth_score"] > 0.0
-
-    # On 2020-03-18, Release 2 (published 2020-03-15) IS available (value=80 vs 95, drop).
-    mar_row = regimes.loc[pd.Timestamp("2020-03-18")]
-    assert mar_row["growth_score"] < 0.0
+    # A partial dataset must not be classified through default macro values.
+    assert regimes.empty
 
 
 def test_alfred_provider_vintage_parsing():
@@ -203,3 +194,29 @@ def test_compute_macro_regime_attribution_edge_cases():
     assert defl.portfolio_cagr == 0.0
     assert defl.benchmark_cagr is None
 
+
+def test_attribution_does_not_join_disjoint_regime_drawdowns() -> None:
+    dates = pd.date_range("2024-01-01", periods=4, freq="B")
+    returns = pd.Series([0.10, 0.0, -0.10, 0.0], index=dates)
+    regimes = pd.DataFrame(
+        {
+            "regime": ["goldilocks", "deflation", "goldilocks", "deflation"],
+        },
+        index=dates,
+    )
+
+    result = compute_macro_regime_attribution(portfolio_returns=returns, regimes=regimes)
+    goldilocks = next(item for item in result.regimes if item.regime_id == "goldilocks")
+
+    assert goldilocks.portfolio_max_drawdown == 0.0
+
+
+def test_attribution_uses_return_sharpe_not_cagr_over_volatility() -> None:
+    dates = pd.date_range("2024-01-01", periods=4, freq="B")
+    returns = pd.Series([0.01, -0.01, 0.01, -0.01], index=dates)
+    regimes = pd.DataFrame({"regime": ["goldilocks"] * 4}, index=dates)
+
+    result = compute_macro_regime_attribution(portfolio_returns=returns, regimes=regimes)
+    goldilocks = next(item for item in result.regimes if item.regime_id == "goldilocks")
+
+    assert goldilocks.portfolio_sharpe == 0.0
