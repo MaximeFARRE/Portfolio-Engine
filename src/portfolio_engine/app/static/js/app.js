@@ -3376,10 +3376,21 @@ class PortfolioStudioApp {
 
   renderMacroRegimes(data) {
     if (!data) return;
+    const formatNumber = (value, digits = 2, suffix = '') => (
+      Number.isFinite(value) ? `${value.toFixed(digits)}${suffix}` : '—'
+    );
+    const formatSigned = (value, digits = 2, suffix = '') => (
+      Number.isFinite(value) ? `${value >= 0 ? '+' : ''}${value.toFixed(digits)}${suffix}` : '—'
+    );
 
     // 1. Header Badges & Scores
     if (this.macroStressBadge) {
-      if (data.financial_stress_alert) {
+      if (data.financial_stress_alert === null || data.financial_stress_alert === undefined) {
+        this.macroStressBadge.textContent = 'Données macro incomplètes';
+        this.macroStressBadge.style.background = 'rgba(148, 163, 184, 0.15)';
+        this.macroStressBadge.style.color = '#94a3b8';
+        this.macroStressBadge.style.borderColor = 'rgba(148, 163, 184, 0.3)';
+      } else if (data.financial_stress_alert) {
         this.macroStressBadge.textContent = '⚠️ Alerte Stress Financier (HY / Vol)';
         this.macroStressBadge.style.background = 'rgba(239, 68, 68, 0.15)';
         this.macroStressBadge.style.color = '#ef4444';
@@ -3393,15 +3404,15 @@ class PortfolioStudioApp {
     }
 
     if (this.macroGrowthScore) {
-      const gs = data.growth_score ?? 0;
-      this.macroGrowthScore.textContent = `${gs >= 0 ? '+' : ''}${gs.toFixed(2)} (${data.growth_status})`;
-      this.macroGrowthScore.style.color = gs >= 0 ? '#10b981' : '#ef4444';
+      const gs = data.growth_score;
+      this.macroGrowthScore.textContent = `${formatSigned(gs)} (${data.growth_status})`;
+      this.macroGrowthScore.style.color = Number.isFinite(gs) && gs >= 0 ? '#10b981' : '#94a3b8';
     }
 
     if (this.macroInflationScore) {
-      const is = data.inflation_score ?? 0;
-      this.macroInflationScore.textContent = `${is >= 0 ? '+' : ''}${is.toFixed(2)} (${data.inflation_status})`;
-      this.macroInflationScore.style.color = is >= 0 ? '#f59e0b' : '#3b82f6';
+      const is = data.inflation_score;
+      this.macroInflationScore.textContent = `${formatSigned(is)} (${data.inflation_status})`;
+      this.macroInflationScore.style.color = Number.isFinite(is) && is >= 0 ? '#f59e0b' : '#94a3b8';
     }
 
     if (this.macroActiveRegimeName) {
@@ -3417,81 +3428,81 @@ class PortfolioStudioApp {
     // 2. Scorecards (6 Key Indicators)
     if (this.macroScorecards.t10y2y && this.macroScorecards.t10y2y.val) {
       const v = data.yield_curve_spread_10y_2y;
-      this.macroScorecards.t10y2y.val.textContent = `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`;
-      this.macroScorecards.t10y2y.val.style.color = v < 0 ? '#DC2626' : '#059669';
+      this.macroScorecards.t10y2y.val.textContent = formatSigned(v, 2, '%');
+      this.macroScorecards.t10y2y.val.style.color = Number.isFinite(v) ? (v < 0 ? '#DC2626' : '#059669') : '#94a3b8';
       
       const t10Ind = (data.indicators || []).find((i) => i.series_id === 'T10Y2Y');
       if (t10Ind) {
         this.macroScorecards.t10y2y.status.textContent = t10Ind.status_label;
         this.macroScorecards.t10y2y.status.style.color = t10Ind.status_color;
         const chg = t10Ind.change_1y;
-        this.macroScorecards.t10y2y.chg.textContent = `${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%`;
+        this.macroScorecards.t10y2y.chg.textContent = formatSigned(chg, 2, '%');
       }
     }
 
     if (this.macroScorecards.dfii10 && this.macroScorecards.dfii10.val) {
-      const v = data.real_yield_10y ?? 0;
-      this.macroScorecards.dfii10.val.textContent = `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`;
-      this.macroScorecards.dfii10.val.style.color = v > 2.0 ? '#D97706' : (v < 0 ? '#DC2626' : '#059669');
+      const v = data.real_yield_10y;
+      this.macroScorecards.dfii10.val.textContent = formatSigned(v, 2, '%');
+      this.macroScorecards.dfii10.val.style.color = !Number.isFinite(v) ? '#94a3b8' : (v > 2.0 ? '#D97706' : (v < 0 ? '#DC2626' : '#059669'));
       
       const dfiiInd = (data.indicators || []).find((i) => i.series_id === 'DFII10');
       if (dfiiInd) {
         this.macroScorecards.dfii10.status.textContent = dfiiInd.status_label;
         this.macroScorecards.dfii10.status.style.color = dfiiInd.status_color;
         const chg = dfiiInd.change_1y;
-        this.macroScorecards.dfii10.chg.textContent = `${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%`;
+        this.macroScorecards.dfii10.chg.textContent = formatSigned(chg, 2, '%');
       }
     }
 
     if (this.macroScorecards.hy && this.macroScorecards.hy.val) {
-      const v = data.credit_spread_hy ?? 0;
-      this.macroScorecards.hy.val.textContent = `${v.toFixed(2)}%`;
-      this.macroScorecards.hy.val.style.color = v > 5.0 ? '#DC2626' : '#059669';
+      const v = data.credit_spread_hy;
+      this.macroScorecards.hy.val.textContent = formatNumber(v, 2, '%');
+      this.macroScorecards.hy.val.style.color = !Number.isFinite(v) ? '#94a3b8' : (v > 5.0 ? '#DC2626' : '#059669');
       
       const hyInd = (data.indicators || []).find((i) => i.series_id === 'BAMLH0A0HYM2');
       if (hyInd) {
         this.macroScorecards.hy.status.textContent = hyInd.status_label;
         this.macroScorecards.hy.status.style.color = hyInd.status_color;
         const chg = hyInd.change_1y;
-        this.macroScorecards.hy.chg.textContent = `${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%`;
+        this.macroScorecards.hy.chg.textContent = formatSigned(chg, 2, '%');
       }
     }
 
     if (this.macroScorecards.cpi && this.macroScorecards.cpi.val) {
       const v = data.cpi_inflation_yoy;
-      this.macroScorecards.cpi.val.textContent = `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`;
-      this.macroScorecards.cpi.val.style.color = v > 3.2 ? '#D97706' : '#059669';
+      this.macroScorecards.cpi.val.textContent = formatSigned(v, 2, '%');
+      this.macroScorecards.cpi.val.style.color = !Number.isFinite(v) ? '#94a3b8' : (v > 3.2 ? '#D97706' : '#059669');
       this.macroScorecards.cpi.status.textContent = data.inflation_status;
-      this.macroScorecards.cpi.status.style.color = v > 3.2 ? '#D97706' : '#059669';
+      this.macroScorecards.cpi.status.style.color = !Number.isFinite(v) ? '#94a3b8' : (v > 3.2 ? '#D97706' : '#059669');
       
       const cpiInd = (data.indicators || []).find((i) => i.series_id === 'CPIAUCSL');
       if (cpiInd) {
         const chg = cpiInd.change_1y;
-        this.macroScorecards.cpi.chg.textContent = `${chg >= 0 ? '+' : ''}${chg.toFixed(1)} pts`;
+        this.macroScorecards.cpi.chg.textContent = formatSigned(chg, 1, ' pts');
       }
     }
 
     if (this.macroScorecards.fedfunds && this.macroScorecards.fedfunds.val) {
       const v = data.fed_funds_rate;
-      this.macroScorecards.fedfunds.val.textContent = `${v.toFixed(2)}%`;
+      this.macroScorecards.fedfunds.val.textContent = formatNumber(v, 2, '%');
       const ffInd = (data.indicators || []).find((i) => i.series_id === 'FEDFUNDS');
       if (ffInd) {
         this.macroScorecards.fedfunds.status.textContent = ffInd.status_label;
         this.macroScorecards.fedfunds.status.style.color = ffInd.status_color;
         const chg = ffInd.change_1y;
-        this.macroScorecards.fedfunds.chg.textContent = `${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%`;
+        this.macroScorecards.fedfunds.chg.textContent = formatSigned(chg, 2, '%');
       }
     }
 
     if (this.macroScorecards.vix && this.macroScorecards.vix.val) {
       const v = data.vix_index;
-      this.macroScorecards.vix.val.textContent = `${v.toFixed(1)} Pts`;
+      this.macroScorecards.vix.val.textContent = formatNumber(v, 1, ' Pts');
       const vixInd = (data.indicators || []).find((i) => i.series_id === 'VIXCLS');
       if (vixInd) {
         this.macroScorecards.vix.status.textContent = vixInd.status_label;
         this.macroScorecards.vix.status.style.color = vixInd.status_color;
         const chg = vixInd.change_1y;
-        this.macroScorecards.vix.chg.textContent = `${chg >= 0 ? '+' : ''}${chg.toFixed(1)} pts`;
+        this.macroScorecards.vix.chg.textContent = formatSigned(chg, 1, ' pts');
       }
     }
 
@@ -3518,21 +3529,21 @@ class PortfolioStudioApp {
     // 5. Render Full 18 Indicators Catalog Table
     if (this.macroIndicatorsTbody && data.indicators) {
       this.macroIndicatorsTbody.innerHTML = data.indicators.map((ind) => {
-        const mChg = ind.change_1m ?? 0;
-        const yChg = ind.change_1y ?? 0;
+        const mChg = ind.change_1m;
+        const yChg = ind.change_1y;
         const mSign = mChg > 0 ? '+' : '';
         const ySign = yChg > 0 ? '+' : '';
-        const mColor = Math.abs(mChg) < 0.001 ? 'var(--text-muted)' : (mChg > 0 ? '#10b981' : '#ef4444');
-        const yColor = Math.abs(yChg) < 0.001 ? 'var(--text-muted)' : (yChg > 0 ? '#10b981' : '#ef4444');
+        const mColor = !Number.isFinite(mChg) || Math.abs(mChg) < 0.001 ? 'var(--text-muted)' : (mChg > 0 ? '#10b981' : '#ef4444');
+        const yColor = !Number.isFinite(yChg) || Math.abs(yChg) < 0.001 ? 'var(--text-muted)' : (yChg > 0 ? '#10b981' : '#ef4444');
         
-        let freshnessBadge = ind.latest_date;
+        let freshnessBadge = ind.latest_date || '—';
         let freshBg = 'rgba(100, 116, 139, 0.1)';
         let freshCol = 'var(--text-secondary)';
-        if (ind.data_freshness_days <= 7) {
+        if (Number.isFinite(ind.data_freshness_days) && ind.data_freshness_days <= 7) {
           freshnessBadge = `J-${ind.data_freshness_days}`;
           freshBg = 'rgba(16, 185, 129, 0.15)';
           freshCol = '#10b981';
-        } else if (ind.data_freshness_days <= 45) {
+        } else if (Number.isFinite(ind.data_freshness_days) && ind.data_freshness_days <= 45) {
           freshnessBadge = `${ind.latest_date.slice(0, 7)}`;
           freshBg = 'rgba(59, 130, 246, 0.12)';
           freshCol = '#3b82f6';
@@ -3550,9 +3561,9 @@ class PortfolioStudioApp {
               <span class="badge" style="background: rgba(59, 130, 246, 0.1); color: #3b82f6; font-size: 11px; padding: 2px 8px; border-radius: 9999px;">${ind.category}</span>
             </td>
             <td style="text-align: center; font-size: 12px; color: var(--text-secondary);">${ind.frequency}</td>
-            <td style="text-align: right; font-weight: 700; font-family: var(--font-mono); font-size: 13.5px; color: var(--text-primary);">${ind.latest_value.toFixed(2)} ${ind.unit}</td>
-            <td style="text-align: right; font-family: var(--font-mono); font-size: 12px; color: ${mColor};">${mSign}${mChg.toFixed(2)}</td>
-            <td style="text-align: right; font-family: var(--font-mono); font-size: 12px; color: ${yColor};">${ySign}${yChg.toFixed(2)}</td>
+            <td style="text-align: right; font-weight: 700; font-family: var(--font-mono); font-size: 13.5px; color: var(--text-primary);">${formatNumber(ind.latest_value)} ${ind.latest_value === null ? '' : ind.unit}</td>
+            <td style="text-align: right; font-family: var(--font-mono); font-size: 12px; color: ${mColor};">${Number.isFinite(mChg) ? `${mSign}${mChg.toFixed(2)}` : '—'}</td>
+            <td style="text-align: right; font-family: var(--font-mono); font-size: 12px; color: ${yColor};">${Number.isFinite(yChg) ? `${ySign}${yChg.toFixed(2)}` : '—'}</td>
             <td>
               <span class="macro-badge" style="color: ${ind.status_color}; border: 1px solid ${ind.status_color}44; background: ${ind.status_color}18; font-size: 11px; padding: 2px 8px; border-radius: 6px;">${ind.status_label}</span>
             </td>
@@ -4129,6 +4140,17 @@ class PortfolioStudioApp {
     const chg1mEl = document.getElementById('vix-chg-1m');
     const chg1yEl = document.getElementById('vix-chg-1y');
 
+    if (data.data_status === 'unavailable') {
+      if (valEl) valEl.textContent = '—';
+      if (badgeEl) badgeEl.textContent = data.unavailability_reason || data.regime_label;
+      if (avgEl) avgEl.textContent = '—';
+      if (rangeEl) rangeEl.textContent = '—';
+      if (chg1mEl) chg1mEl.textContent = '—';
+      if (chg1yEl) chg1yEl.textContent = '—';
+      this.renderVixSvgChart([]);
+      return;
+    }
+
     if (valEl) valEl.textContent = data.current_value.toFixed(2);
     if (badgeEl) {
       badgeEl.textContent = data.regime_label;
@@ -4341,6 +4363,18 @@ class PortfolioStudioApp {
     const rangeEl = document.getElementById('yc-period-range');
     const chg1mEl = document.getElementById('yc-chg-1m');
     const chg1yEl = document.getElementById('yc-chg-1y');
+
+    if (data.data_status === 'unavailable') {
+      if (valEl) valEl.textContent = '—';
+      if (statusBadge) statusBadge.textContent = data.unavailability_reason || data.status_label;
+      if (bankVal) bankVal.textContent = 'Indisponible';
+      if (avgEl) avgEl.textContent = '—';
+      if (rangeEl) rangeEl.textContent = '—';
+      if (chg1mEl) chg1mEl.textContent = '—';
+      if (chg1yEl) chg1yEl.textContent = '—';
+      this.renderYieldCurveSvgChart([]);
+      return;
+    }
 
     if (valEl) {
       const sign = data.current_t10y2y >= 0 ? '+' : '';
@@ -4589,6 +4623,17 @@ class PortfolioStudioApp {
     const dgs10Val = document.getElementById('mp-dgs10-val');
     const chg1mEl = document.getElementById('mp-chg-1m');
     const chg1yEl = document.getElementById('mp-chg-1y');
+
+    if (data.data_status === 'unavailable') {
+      if (fedVal) fedVal.textContent = '—';
+      if (stanceBadge) stanceBadge.textContent = data.unavailability_reason || data.policy_stance_label;
+      if (realVal) realVal.textContent = '—';
+      if (dgs10Val) dgs10Val.textContent = '—';
+      if (chg1mEl) chg1mEl.textContent = '—';
+      if (chg1yEl) chg1yEl.textContent = '—';
+      this.renderMonetaryPolicySvgChart([]);
+      return;
+    }
 
     if (fedVal) fedVal.textContent = `${data.current_fedfunds.toFixed(2)}%`;
     if (stanceBadge) {
