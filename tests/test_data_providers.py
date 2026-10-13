@@ -14,6 +14,7 @@ from portfolio_engine.data import (
     FredProvider,
     ShillerProvider,
     StooqProvider,
+    TradingViewCalendarProvider,
     YahooProvider,
 )
 
@@ -233,5 +234,64 @@ def test_shiller_provider_parses_html_correctly() -> None:
     assert points[2].observation_date == date(2026, 10, 1)
     assert points[2].value == 41.87
     assert points[0].provider == "shiller"
+
+
+def test_tradingview_calendar_provider_parses_json_correctly() -> None:
+    import json
+
+    mock_data = {
+        "result": [
+            {
+                "id": "event_1",
+                "title": "Inflation Rate YoY",
+                "country": "US",
+                "date": "2026-10-14T12:30:00.000Z",
+                "actual": 3.6,
+                "forecast": 3.6,
+                "previous": 3.4,
+                "importance": 1,
+                "unit": "%",
+            },
+            {
+                "id": "event_2",
+                "title": "Retail Sales MoM",
+                "country": "US",
+                "date": "2026-10-15T12:30:00.000Z",
+                "actual": None,
+                "forecast": 0.3,
+                "previous": 1.2,
+                "importance": 1,
+                "unit": "%",
+            },
+        ]
+    }
+    mock_resp = MagicMock()
+    mock_resp.read.return_value = json.dumps(mock_data).encode("utf-8")
+    mock_resp.__enter__.return_value = mock_resp
+
+    provider = TradingViewCalendarProvider()
+    assert provider.name == "tradingview_calendar"
+    assert provider.fetch_bars("SPY", date(2026, 1, 1), date(2026, 1, 2)) == []
+
+    with patch("urllib.request.urlopen", return_value=mock_resp):
+        events = provider.fetch_economic_calendar(date(2026, 10, 10), date(2026, 10, 20))
+
+    assert len(events) == 2
+    assert events[0]["title"] == "Inflation Rate YoY"
+    assert events[0]["actual"] == 3.6
+    assert events[0]["forecast"] == 3.6
+    assert events[0]["previous"] == 3.4
+    assert events[0]["importance"] == 1
+    assert events[1]["actual"] is None
+    assert events[1]["forecast"] == 0.3
+
+
+def test_tradingview_calendar_provider_handles_network_error_gracefully() -> None:
+    provider = TradingViewCalendarProvider()
+    with patch("urllib.request.urlopen", side_effect=OSError("Network unreachable")):
+        events = provider.fetch_economic_calendar(date(2026, 10, 10), date(2026, 10, 20))
+
+    assert events == []
+
 
 

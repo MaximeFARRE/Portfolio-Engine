@@ -11,6 +11,7 @@ from portfolio_engine.data.providers import (
     FredProvider,
     ShillerProvider,
     StooqProvider,
+    TradingViewCalendarProvider,
     YahooProvider,
 )
 from portfolio_engine.data.resolver import (
@@ -48,6 +49,7 @@ __all__ = [
     "MarketBar",
     "ResolvedListing",
     "StooqProvider",
+    "TradingViewCalendarProvider",
     "compute_total_return_series",
     "validate_isin",
     "YahooProvider",

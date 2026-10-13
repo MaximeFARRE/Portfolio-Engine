@@ -811,6 +811,10 @@ def test_economic_calendar_endpoint() -> None:
             "neutral",
             "pending",
         }
+        events_with_forecast = [
+            e for e in data["all_events"] if e.get("forecast") is not None
+        ]
+        assert len(events_with_forecast) > 0
     else:
         assert data["total_events"] == 0
         assert data["unavailability_reason"]

@@ -3877,16 +3877,7 @@ _ECONOMIC_CALENDAR_CACHE_TTL = 900.0  # 15 minutes
 
 ECONOMIC_INDICATOR_RULES = [
     (
-        r"cpi yy|cpi yoy|consumer price index yy",
-        "Inflation CPI Annuelle (US)",
-        "inflation",
-        "Inflation",
-        "%",
-        False,
-        "Mesure l'évolution sur un an des prix du panier de consommation américain. Un chiffre inférieur aux prévisions favorise l'assouplissement de la Fed et soutient les marchés d'actions.",
-    ),
-    (
-        r"core cpi yy|core cpi yoy",
+        r"core (?:cpi|inflation rate).*(?:yy|yoy)",
         "Inflation Sous-Jacente Core CPI (US)",
         "inflation",
         "Inflation",
@@ -3895,16 +3886,16 @@ ECONOMIC_INDICATOR_RULES = [
         "Exclut l'alimentation et l'énergie pour isoler la tendance structurelle de l'inflation. Indicateur prioritaire pour calibrer les taux directeurs de la Fed.",
     ),
     (
-        r"cpi mm|cpi mom",
-        "Inflation CPI Mensuelle (US)",
+        r"(?:cpi|inflation rate|consumer price index).*(?:yy|yoy)",
+        "Inflation CPI Annuelle (US)",
         "inflation",
         "Inflation",
         "%",
         False,
-        "Mesure la dynamique séquentielle des prix d'un mois sur l'autre aux États-Unis. Permet de détecter les retournements d'inflation à très court terme.",
+        "Mesure l'évolution sur un an des prix du panier de consommation américain. Un chiffre inférieur aux prévisions favorise l'assouplissement de la Fed et soutient les marchés d'actions.",
     ),
     (
-        r"core cpi mm|core cpi mom",
+        r"core (?:cpi|inflation rate).*(?:mm|mom)",
         "Core CPI Mensuel (US)",
         "inflation",
         "Inflation",
@@ -3913,7 +3904,16 @@ ECONOMIC_INDICATOR_RULES = [
         "Variation mensuelle de l'inflation sous-jacente américaine hors postes volatils (énergie et alimentation).",
     ),
     (
-        r"hicp final yy|hicp yy|hicp flash yy",
+        r"(?:cpi|inflation rate).*(?:mm|mom)",
+        "Inflation CPI Mensuelle (US)",
+        "inflation",
+        "Inflation",
+        "%",
+        False,
+        "Mesure la dynamique séquentielle des prix d'un mois sur l'autre aux États-Unis. Permet de détecter les retournements d'inflation à très court terme.",
+    ),
+    (
+        r"(?:hicp|harmonised inflation rate).*(?:yy|yoy)",
         "Inflation Harmonisée IPCH (Zone Euro)",
         "inflation",
         "Inflation",
@@ -3922,7 +3922,7 @@ ECONOMIC_INDICATOR_RULES = [
         "Indice des prix à la consommation harmonisé publié par Eurostat. Détermine directement la politique de taux d'intérêt de la Banque Centrale Européenne (BCE).",
     ),
     (
-        r"ppi final demand yy|producer price index yy",
+        r"(?:producer price index|ppi).*(?:yy|yoy)",
         "Prix à la Production PPI Annuel (US)",
         "inflation",
         "Inflation",
@@ -3931,13 +3931,22 @@ ECONOMIC_INDICATOR_RULES = [
         "Mesure les prix de vente en sortie d'usine. Constitue un indicateur avancé majeur des pressions sur les marges des entreprises et de l'inflation finale au détail.",
     ),
     (
-        r"ppi final demand mm|producer price index mm",
+        r"(?:producer price index|ppi).*(?:mm|mom)",
         "Prix à la Production PPI Mensuel (US)",
         "inflation",
         "Inflation",
         "%",
         False,
         "Variation mensuelle des prix de production industrielle aux États-Unis.",
+    ),
+    (
+        r"cont(?:inuing)? jobless|continuing claims",
+        "Inscriptions Continues au Chômage (US)",
+        "employment",
+        "Emploi",
+        "M",
+        False,
+        "Nombre total de chômeurs indemnisés. Une hausse durable reflète un allongement du temps nécessaire pour retrouver un emploi.",
     ),
     (
         r"initial jobless|jobless claims",
@@ -3949,16 +3958,7 @@ ECONOMIC_INDICATOR_RULES = [
         "Nombre hebdomadaire de nouvelles demandes d'allocations chômage. Une augmentation au-delà des attentes signale une dégradation du marché de l'emploi et un risque de récession.",
     ),
     (
-        r"cont jobless|continuing claims",
-        "Inscriptions Continues au Chômage (US)",
-        "employment",
-        "Emploi",
-        "M",
-        False,
-        "Nombre total de chômeurs indemnisés. Une hausse durable reflète un allongement du temps nécessaire pour retrouver un emploi.",
-    ),
-    (
-        r"nonfarm payrolls|change in nonfarm",
+        r"non[ -]?farm payrolls|change in nonfarm",
         "Créations d'Emplois NFP (US)",
         "employment",
         "Emploi",
@@ -3976,7 +3976,7 @@ ECONOMIC_INDICATOR_RULES = [
         "Part de la population active sans emploi. Une hausse rapide déclenche la règle de Sahm et signale l'entrée imminente en récession.",
     ),
     (
-        r"ism n-mfg pmi|ism services pmi",
+        r"ism (?:n-mfg|services) pmi",
         "Indice ISM Services PMI (US)",
         "activity_pmi",
         "Activité / Services",
@@ -3985,7 +3985,7 @@ ECONOMIC_INDICATOR_RULES = [
         "Enquête auprès des directeurs d'achats dans les services (>75% de l'économie US). Un niveau supérieur à 50 signale une expansion de l'activité économique.",
     ),
     (
-        r"ism mfg pmi|ism manufacturing pmi",
+        r"ism (?:mfg|manufacturing) pmi",
         "Indice ISM Manufacturier (US)",
         "activity_pmi",
         "Activité / Industrie",
@@ -3994,16 +3994,7 @@ ECONOMIC_INDICATOR_RULES = [
         "Activité dans le secteur manufacturier américain. Très corrélé aux bénéfices des entreprises industrielles et aux cycles d'investissement.",
     ),
     (
-        r"retail sales mm|retail sales mom",
-        "Ventes au Détail Mensuelles (US)",
-        "consumer",
-        "Consommation",
-        "%",
-        True,
-        "Dépenses de consommation des ménages américains aux détails, moteur essentiel représentant plus de 68% du PIB des États-Unis.",
-    ),
-    (
-        r"retail sales ex-autos",
+        r"retail sales ex[- ]autos",
         "Ventes au Détail Hors Autos (US)",
         "consumer",
         "Consommation",
@@ -4012,7 +4003,16 @@ ECONOMIC_INDICATOR_RULES = [
         "Consommation des ménages hors achats de véhicules. Mesure plus fidèlement les dépenses courantes discrétionnaires.",
     ),
     (
-        r"u mich sentiment|michigan sentiment",
+        r"retail sales.*(?:mm|mom)",
+        "Ventes au Détail Mensuelles (US)",
+        "consumer",
+        "Consommation",
+        "%",
+        True,
+        "Dépenses de consommation des ménages américains aux détails, moteur essentiel représentant plus de 68% du PIB des États-Unis.",
+    ),
+    (
+        r"u mich sentiment|michigan.*sentiment",
         "Confiance des Ménages Michigan (US)",
         "consumer",
         "Consommation",
@@ -4021,7 +4021,7 @@ ECONOMIC_INDICATOR_RULES = [
         "Indice mesurant l'optimisme, la situation financière et les intentions d'achat des ménages américains.",
     ),
     (
-        r"industrial production mm|industrial output mm",
+        r"(?:industrial production|industrial output).*(?:mm|mom)",
         "Production Industrielle Mensuelle (US)",
         "activity_pmi",
         "Activité / Industrie",
@@ -4030,7 +4030,7 @@ ECONOMIC_INDICATOR_RULES = [
         "Volume de production des usines, mines et services publics. Mesure l'activité économique réelle sans l'effet des prix.",
     ),
     (
-        r"philly fed business|philly fed",
+        r"philly fed",
         "Indice d'Activité Philly Fed (US)",
         "activity_pmi",
         "Activité / Régional",
@@ -4039,7 +4039,7 @@ ECONOMIC_INDICATOR_RULES = [
         "Enquête mensuelle de la Réserve Fédérale de Philadelphie sur les conditions industrielles de la région Mid-Atlantic.",
     ),
     (
-        r"fed funds|fomc rate decision|interest rate decision",
+        r"fed funds|fomc|fed interest rate",
         "Décision de Taux de la Fed (FOMC)",
         "central_bank",
         "Banque Centrale",
@@ -4057,7 +4057,7 @@ ECONOMIC_INDICATOR_RULES = [
         "Taux directeurs de la Banque Centrale Européenne. Détermine le loyer de l'argent et les coûts de financement bancaire en zone euro.",
     ),
     (
-        r"gdp annualized|gdp qoq|gross domestic product",
+        r"gdp (?:annualized|qoq|mom|growth rate)|gross domestic product",
         "Croissance du PIB Réel (US)",
         "growth",
         "Croissance (PIB)",
@@ -4156,66 +4156,36 @@ def get_economic_calendar_service(
     today_str = today.strftime("%Y-%m-%d")
     future_str = future_date.strftime("%Y-%m-%d")
 
-    raw_dfs: list[pd.DataFrame] = []
-
-    try:
-        import yfinance as yf
-
-        # 1. Fetch past 7 days (descending from today to past)
-        cal_past = yf.Calendars(start=past_str, end=today_str)
-        for offset in (0, 100, 200):
-            try:
-                dp = cal_past.get_economic_events_calendar(limit=100, offset=offset)
-                if dp is not None and not dp.empty:
-                    raw_dfs.append(dp)
-                else:
-                    break
-            except Exception:
-                break
-
-        # 2. Fetch next 7 days (descending from future to today)
-        cal_fut = yf.Calendars(start=today_str, end=future_str)
-        for offset in (0, 100, 200):
-            try:
-                df = cal_fut.get_economic_events_calendar(limit=100, offset=offset)
-                if df is not None and not df.empty:
-                    raw_dfs.append(df)
-                else:
-                    break
-            except Exception:
-                break
-
-    except Exception as exc:
-        logger.warning(
-            "Economic calendar retrieval via yfinance encountered an error: %s",
-            exc,
-        )
-
-    all_raw_df = (
-        pd.concat(raw_dfs).reset_index() if raw_dfs else pd.DataFrame()
-    )
-
     items: list[EconomicEventItem] = []
     seen_keys: set[str] = set()
 
-    if not all_raw_df.empty:
-        for _, row in all_raw_df.iterrows():
-            ev_raw = str(row.get("Event", "")).strip()
+    # 1. Primary provider: TradingViewCalendarProvider (real consensus, actual prints, prior revisions)
+    try:
+        from portfolio_engine.data.providers import TradingViewCalendarProvider
+
+        tv_provider = TradingViewCalendarProvider()
+        tv_events = tv_provider.fetch_economic_calendar(past_date, future_date)
+
+        for ev_dict in tv_events:
+            ev_raw = str(ev_dict.get("title", "")).strip()
             if not ev_raw:
                 continue
             ev_lower = ev_raw.lower()
-            region = str(row.get("Region", "US")).upper().strip()
+            region = str(ev_dict.get("country", "US")).upper().strip()
             if region not in REGION_METADATA:
                 continue
 
-            # Match against configured major rules
+            # Ignore non-headline sub-indices to avoid clutter
+            if "4-week" in ev_lower or "control group" in ev_lower:
+                continue
+
             matched_rule = None
             for (
                 pattern,
                 name_fr,
                 cat_id,
                 cat_lbl,
-                unit,
+                unit_def,
                 higher_good,
                 explanation,
             ) in ECONOMIC_INDICATOR_RULES:
@@ -4224,7 +4194,7 @@ def get_economic_calendar_service(
                         name_fr,
                         cat_id,
                         cat_lbl,
-                        unit,
+                        unit_def,
                         higher_good,
                         explanation,
                     )
@@ -4237,7 +4207,7 @@ def get_economic_calendar_service(
                 clean_name,
                 cat_id,
                 cat_lbl,
-                unit,
+                unit_def,
                 higher_good,
                 explanation,
             ) = matched_rule
@@ -4250,7 +4220,8 @@ def get_economic_calendar_service(
                 clean_name = clean_name.replace("(US)", f"({country_name})")
             elif "(Zone Euro)" in clean_name and region != "EU":
                 clean_name = clean_name.replace("(Zone Euro)", f"({country_name})")
-            raw_time = row.get("Event Time")
+
+            raw_time = ev_dict.get("date")
             try:
                 dt_obj = pd.to_datetime(raw_time, utc=True)
                 date_str = dt_obj.strftime("%Y-%m-%d")
@@ -4266,34 +4237,30 @@ def get_economic_calendar_service(
                 continue
             seen_keys.add(dedup_key)
 
-            country_name, flag_emoji = REGION_METADATA.get(
-                region, ("États-Unis", "🇺🇸")
-            )
-
             actual_val = (
-                float(row["Actual"])
-                if pd.notna(row.get("Actual"))
+                float(ev_dict["actual"])
+                if ev_dict.get("actual") is not None and pd.notna(ev_dict["actual"])
                 else None
             )
             forecast_val = (
-                float(row["Expected"])
-                if pd.notna(row.get("Expected"))
+                float(ev_dict["forecast"])
+                if ev_dict.get("forecast") is not None and pd.notna(ev_dict["forecast"])
                 else None
             )
             prev_val = (
-                float(row["Last"])
-                if pd.notna(row.get("Last"))
+                float(ev_dict["previous"])
+                if ev_dict.get("previous") is not None and pd.notna(ev_dict["previous"])
                 else None
             )
 
             is_published = actual_val is not None
-            if not is_published and date_str < today_str and prev_val is not None:
-                # Event happened in past but Actual not reported in Yahoo: use Last as proxy if reasonable
-                pass
-
             impact, impact_lbl, surprise = _calc_market_impact(
                 actual_val, forecast_val, higher_good, is_published
             )
+
+            imp_raw = ev_dict.get("importance", 0)
+            importance_score = 3 if imp_raw == 1 else (2 if imp_raw == 0 else 1)
+            unit_str = str(ev_dict.get("unit") or unit_def)
 
             item_id = f"evt_{len(items)+1}_{date_str}_{region}"
             items.append(
@@ -4309,11 +4276,11 @@ def get_economic_calendar_service(
                     raw_event=ev_raw,
                     category=cat_id,
                     category_label=cat_lbl,
-                    importance=3,
+                    importance=importance_score,
                     actual=round(actual_val, 2) if actual_val is not None else None,
                     forecast=round(forecast_val, 2) if forecast_val is not None else None,
                     previous=round(prev_val, 2) if prev_val is not None else None,
-                    unit=unit,
+                    unit=unit_str,
                     is_published=is_published,
                     market_impact=impact,
                     market_impact_label=impact_lbl,
@@ -4321,179 +4288,161 @@ def get_economic_calendar_service(
                     surprise=surprise,
                 )
             )
+    except Exception as exc:
+        logger.warning("TradingView economic calendar retrieval error: %s", exc)
 
-    # No synthetic releases: a sparse provider response remains sparse.
-    if False:  # pragma: no cover - legacy fixture retained pending its removal
-        sample_schedule = [
-            (
-                today - timedelta(days=5),
-                "14:00",
-                "US",
-                "Indice ISM Services PMI (US)",
-                "activity_pmi",
-                "Activité / Services",
-                "pts",
-                54.9,
-                55.0,
-                55.4,
-                True,
-                "Enquête d'activité dans les services (>75% du PIB US). Un score > 50 signale une expansion.",
-            ),
-            (
-                today - timedelta(days=4),
-                "09:00",
-                "EU",
-                "Ventes au Détail Mensuelles (Zone Euro)",
-                "consumer",
-                "Consommation",
-                "%",
-                0.1,
-                0.2,
-                -0.6,
-                True,
-                "Mesure les volumes de vente au détail dans la Zone Euro, reflétant la santé du consommateur européen.",
-            ),
-            (
-                today - timedelta(days=1),
-                "14:00",
-                "US",
-                "Confiance des Ménages Michigan (US)",
-                "consumer",
-                "Consommation",
-                "pts",
-                46.3,
-                48.0,
-                48.1,
-                True,
-                "Indice mesurant le moral financier et les perspectives d'achats des consommateurs américains.",
-            ),
-            (
-                today + timedelta(days=3),
-                "06:00",
-                "DE",
-                "Inflation Harmonisée IPCH (Allemagne)",
-                "inflation",
-                "Inflation",
-                "%",
-                None,
-                3.3,
-                3.3,
-                False,
-                "Indice des prix à la consommation en Allemagne, première économie de la Zone Euro.",
-            ),
-            (
-                today + timedelta(days=4),
-                "12:30",
-                "US",
-                "Inflation CPI Annuelle (US)",
-                "inflation",
-                "Inflation",
-                "%",
-                None,
-                3.1,
-                3.4,
-                False,
-                "Variation sur un an des prix à la consommation aux USA. Indicateur macroéconomique le plus surveillé.",
-            ),
-            (
-                today + timedelta(days=4),
-                "12:30",
-                "US",
-                "Inflation Sous-Jacente Core CPI (US)",
-                "inflation",
-                "Inflation",
-                "%",
-                None,
-                3.2,
-                3.4,
-                False,
-                "Inflation hors énergie et alimentation. Déterminante pour la politique monétaire de la Fed.",
-            ),
-            (
-                today + timedelta(days=5),
-                "12:30",
-                "US",
-                "Inscriptions Hebdomadaires au Chômage (US)",
-                "employment",
-                "Emploi",
-                "k",
-                None,
-                210.0,
-                197.0,
-                False,
-                "Nouvelles demandes d'allocations chômage. Une hausse rapide annonce un affaiblissement de l'emploi.",
-            ),
-            (
-                today + timedelta(days=5),
-                "12:30",
-                "US",
-                "Ventes au Détail Mensuelles (US)",
-                "consumer",
-                "Consommation",
-                "%",
-                None,
-                0.3,
-                1.2,
-                False,
-                "Mesure la dynamique de consommation des ménages américains aux détails (~70% du PIB).",
-            ),
-            (
-                today + timedelta(days=6),
-                "09:00",
-                "EU",
-                "Inflation Harmonisée IPCH (Zone Euro)",
-                "inflation",
-                "Inflation",
-                "%",
-                None,
-                2.2,
-                2.5,
-                False,
-                "Indice officiel des prix d'Eurostat utilisé par la BCE pour cibler son objectif de 2.0%.",
-            ),
-        ]
-        for (
-            d_val,
-            t_str,
-            reg,
-            name_ev,
-            c_id,
-            c_lbl,
-            unt,
-            act_v,
-            fct_v,
-            prv_v,
-            is_pub,
-            exp_text,
-        ) in sample_schedule:
-            d_str = d_val.strftime("%Y-%m-%d")
-            c_name, flg = REGION_METADATA.get(reg, ("États-Unis", "🇺🇸"))
-            imp, imp_lbl, surp = _calc_market_impact(act_v, fct_v, True, is_pub)
-            items.append(
-                EconomicEventItem(
-                    id=f"evt_mock_{d_str}_{reg}_{c_id}",
-                    date=d_str,
-                    time=t_str,
-                    timestamp=f"{d_str}T{t_str}:00Z",
-                    region=reg,
-                    country_name=c_name,
-                    flag=flg,
-                    event_name=name_ev,
-                    raw_event=name_ev,
-                    category=c_id,
-                    category_label=c_lbl,
-                    importance=3,
-                    actual=act_v,
-                    forecast=fct_v,
-                    previous=prv_v,
-                    unit=unt,
-                    is_published=is_pub,
-                    market_impact=imp,
-                    market_impact_label=imp_lbl,
-                    explanation=exp_text,
-                    surprise=surp,
-                )
+    # 2. Secondary fallback: yfinance if TradingView is unavailable or empty
+    if not items:
+        raw_dfs: list[pd.DataFrame] = []
+        try:
+            import yfinance as yf
+
+            cal_past = yf.Calendars(start=past_str, end=today_str)
+            for offset in (0, 100, 200):
+                try:
+                    dp = cal_past.get_economic_events_calendar(limit=100, offset=offset)
+                    if dp is not None and not dp.empty:
+                        raw_dfs.append(dp)
+                    else:
+                        break
+                except Exception:
+                    break
+
+            cal_fut = yf.Calendars(start=today_str, end=future_str)
+            for offset in (0, 100, 200):
+                try:
+                    df = cal_fut.get_economic_events_calendar(limit=100, offset=offset)
+                    if df is not None and not df.empty:
+                        raw_dfs.append(df)
+                    else:
+                        break
+                except Exception:
+                    break
+
+        except Exception as exc:
+            logger.warning(
+                "Economic calendar retrieval via yfinance encountered an error: %s",
+                exc,
             )
+
+        all_raw_df = (
+            pd.concat(raw_dfs).reset_index() if raw_dfs else pd.DataFrame()
+        )
+
+        if not all_raw_df.empty:
+            for _, row in all_raw_df.iterrows():
+                ev_raw = str(row.get("Event", "")).strip()
+                if not ev_raw:
+                    continue
+                ev_lower = ev_raw.lower()
+                region = str(row.get("Region", "US")).upper().strip()
+                if region not in REGION_METADATA:
+                    continue
+
+                matched_rule = None
+                for (
+                    pattern,
+                    name_fr,
+                    cat_id,
+                    cat_lbl,
+                    unit_def,
+                    higher_good,
+                    explanation,
+                ) in ECONOMIC_INDICATOR_RULES:
+                    if re.search(pattern, ev_lower):
+                        matched_rule = (
+                            name_fr,
+                            cat_id,
+                            cat_lbl,
+                            unit_def,
+                            higher_good,
+                            explanation,
+                        )
+                        break
+
+                if matched_rule is None:
+                    continue
+
+                (
+                    clean_name,
+                    cat_id,
+                    cat_lbl,
+                    unit_def,
+                    higher_good,
+                    explanation,
+                ) = matched_rule
+
+                country_name, flag_emoji = REGION_METADATA.get(
+                    region, ("États-Unis", "🇺🇸")
+                )
+
+                if region != "US" and "(US)" in clean_name:
+                    clean_name = clean_name.replace("(US)", f"({country_name})")
+                elif "(Zone Euro)" in clean_name and region != "EU":
+                    clean_name = clean_name.replace("(Zone Euro)", f"({country_name})")
+                raw_time = row.get("Event Time")
+                try:
+                    dt_obj = pd.to_datetime(raw_time, utc=True)
+                    date_str = dt_obj.strftime("%Y-%m-%d")
+                    time_str = dt_obj.strftime("%H:%M")
+                    iso_ts = dt_obj.isoformat()
+                except Exception:
+                    date_str = today_str
+                    time_str = "14:30"
+                    iso_ts = f"{today_str}T14:30:00Z"
+
+                dedup_key = f"{date_str}_{clean_name}_{region}"
+                if dedup_key in seen_keys:
+                    continue
+                seen_keys.add(dedup_key)
+
+                actual_val = (
+                    float(row["Actual"])
+                    if pd.notna(row.get("Actual"))
+                    else None
+                )
+                forecast_val = (
+                    float(row["Expected"])
+                    if pd.notna(row.get("Expected"))
+                    else None
+                )
+                prev_val = (
+                    float(row["Last"])
+                    if pd.notna(row.get("Last"))
+                    else None
+                )
+
+                is_published = actual_val is not None
+                impact, impact_lbl, surprise = _calc_market_impact(
+                    actual_val, forecast_val, higher_good, is_published
+                )
+
+                item_id = f"evt_{len(items)+1}_{date_str}_{region}"
+                items.append(
+                    EconomicEventItem(
+                        id=item_id,
+                        date=date_str,
+                        time=time_str,
+                        timestamp=iso_ts,
+                        region=region,
+                        country_name=country_name,
+                        flag=flag_emoji,
+                        event_name=clean_name,
+                        raw_event=ev_raw,
+                        category=cat_id,
+                        category_label=cat_lbl,
+                        importance=3,
+                        actual=round(actual_val, 2) if actual_val is not None else None,
+                        forecast=round(forecast_val, 2) if forecast_val is not None else None,
+                        previous=round(prev_val, 2) if prev_val is not None else None,
+                        unit=unit_def,
+                        is_published=is_published,
+                        market_impact=impact,
+                        market_impact_label=impact_lbl,
+                        explanation=explanation,
+                        surprise=surprise,
+                    )
+                )
 
     # Sort items chronologically
     items.sort(key=lambda x: (x.date, x.time or "00:00"))

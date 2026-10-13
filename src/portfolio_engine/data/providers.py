@@ -11,6 +11,8 @@ import urllib.request
 from abc import ABC, abstractmethod
 from datetime import UTC, date, datetime
 
+from typing import Any
+
 logger = logging.getLogger(__name__)
 
 import pandas as pd
@@ -553,5 +555,58 @@ class ShillerProvider(BaseDataProvider):
 
         points.sort(key=lambda p: p.observation_date)
         return points
+
+
+class TradingViewCalendarProvider(BaseDataProvider):
+    """TradingView provider for global economic calendar events with actual, consensus, and prior metrics.
+
+    Retrieves economic releases (Fed, ECB, Inflation, Employment, PMIs, Retail Sales)
+    including actual prints, consensus forecasts, previous revisions, and importance levels
+    without requiring API keys.
+    """
+
+    DEFAULT_COUNTRIES: tuple[str, ...] = ("US", "EU", "DE", "FR", "GB", "JP")
+
+    @property
+    def name(self) -> str:
+        return "tradingview_calendar"
+
+    def fetch_bars(self, symbol: str, start: date, end: date) -> list[MarketBar]:
+        return []
+
+    def fetch_economic_calendar(
+        self,
+        start: date,
+        end: date,
+        countries: tuple[str, ...] | list[str] | None = None,
+        timeout: float = 10.0,
+    ) -> list[dict[str, Any]]:
+        """Fetch economic calendar events with actual, forecast, and previous values."""
+        countries_param = ",".join(countries or self.DEFAULT_COUNTRIES)
+        d_from = f"{start.strftime('%Y-%m-%d')}T00:00:00.000Z"
+        d_to = f"{end.strftime('%Y-%m-%d')}T23:59:59.000Z"
+        url = (
+            f"https://economic-calendar.tradingview.com/events?"
+            f"from={d_from}&to={d_to}&countries={countries_param}"
+        )
+        req = urllib.request.Request(
+            url,
+            headers={
+                "Origin": "https://www.tradingview.com",
+                "User-Agent": (
+                    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+                    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+                ),
+                "Accept": "application/json",
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as response:
+                data = json.loads(response.read().decode("utf-8"))
+            return data.get("result", []) if isinstance(data, dict) else []
+        except Exception as err:
+            logger.warning("TradingView economic calendar query failed: %s", err)
+            return []
+
 
 
