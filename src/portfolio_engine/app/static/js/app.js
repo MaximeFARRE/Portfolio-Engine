@@ -219,6 +219,18 @@ class PortfolioStudioApp {
     this.overviewAllocationSummary = document.getElementById('overview-allocation-summary');
     this.allocationTableBody = document.getElementById('allocation-table-body');
 
+    // Portfolio Correlation & Diversification Elements
+    this.portfolioKpiAvgCorr = document.getElementById('portfolio-kpi-avg-corr');
+    this.portfolioKpiAvgCorrContext = document.getElementById('portfolio-kpi-avg-corr-context');
+    this.portfolioKpiDivRatio = document.getElementById('portfolio-kpi-div-ratio');
+    this.portfolioKpiVolReduction = document.getElementById('portfolio-kpi-vol-reduction');
+    this.portfolioKpiEnb = document.getElementById('portfolio-kpi-enb');
+    this.portfolioCorrMinVal = document.getElementById('portfolio-corr-min-val');
+    this.portfolioCorrMinNames = document.getElementById('portfolio-corr-min-names');
+    this.portfolioCorrMaxVal = document.getElementById('portfolio-corr-max-val');
+    this.portfolioCorrMaxNames = document.getElementById('portfolio-corr-max-names');
+    this.portfolioCorrMatrixContainer = document.getElementById('portfolio-correlation-matrix-container');
+
     // Performance & Moments Elements
     this.monthlyContainer = document.getElementById('monthly-matrix-container');
     this.annualReturnsTableBody = document.getElementById('annual-returns-table-body');
@@ -1737,6 +1749,7 @@ class PortfolioStudioApp {
     this.renderAllocationDonuts(data.assets_breakdown);
     this.renderAllocationTable(data.assets_breakdown);
     this.renderOverviewAllocation(data.assets_breakdown);
+    this.renderPortfolioCorrelation(data.correlation_analytics);
 
     // 5. Performance (Heatmap & Metrics)
     this.renderAnnualReturnsTable(data.annual_returns);
@@ -2456,6 +2469,158 @@ class PortfolioStudioApp {
       `;
       this.allocationTableBody.appendChild(tr);
     });
+  }
+
+  renderPortfolioCorrelation(analytics) {
+    if (!this.portfolioCorrMatrixContainer) return;
+
+    if (!analytics || !analytics.symbols || !analytics.symbols.length) {
+      this.portfolioCorrMatrixContainer.innerHTML = `
+        <div style="text-align: center; color: var(--text-muted); padding: 24px; font-size: 13px;">
+          Données de corrélation indisponibles pour cette sélection.
+        </div>
+      `;
+      return;
+    }
+
+    // 1. Diversification KPI Scorecards
+    if (this.portfolioKpiAvgCorr) {
+      const avg = analytics.average_correlation;
+      this.portfolioKpiAvgCorr.textContent = avg >= 0 ? `+${avg.toFixed(2)}` : avg.toFixed(2);
+      this.portfolioKpiAvgCorr.style.color = avg <= 0.2 ? '#10b981' : (avg <= 0.5 ? '#38bdf8' : '#f59e0b');
+    }
+    if (this.portfolioKpiAvgCorrContext) {
+      const avg = analytics.average_correlation;
+      if (avg < 0.1) {
+        this.portfolioKpiAvgCorrContext.textContent = 'Décorrélation exceptionnelle';
+      } else if (avg <= 0.35) {
+        this.portfolioKpiAvgCorrContext.textContent = 'Forte diversification';
+      } else if (avg <= 0.65) {
+        this.portfolioKpiAvgCorrContext.textContent = 'Diversification modérée';
+      } else {
+        this.portfolioKpiAvgCorrContext.textContent = 'Co-mouvement élevé (redondance)';
+      }
+    }
+
+    if (this.portfolioKpiDivRatio) {
+      const dr = analytics.diversification_ratio;
+      this.portfolioKpiDivRatio.textContent = `${dr.toFixed(2)}x`;
+      this.portfolioKpiDivRatio.style.color = dr >= 1.25 ? '#10b981' : '#38bdf8';
+    }
+
+    if (this.portfolioKpiVolReduction) {
+      const vr = analytics.volatility_reduction_pct;
+      this.portfolioKpiVolReduction.textContent = `${vr.toFixed(1)}%`;
+      this.portfolioKpiVolReduction.style.color = vr >= 20.0 ? '#10b981' : (vr >= 5.0 ? '#38bdf8' : 'var(--text-primary)');
+    }
+
+    if (this.portfolioKpiEnb) {
+      const enb = analytics.effective_number_of_bets;
+      const n = analytics.symbols.length;
+      this.portfolioKpiEnb.textContent = enb ? `${enb.toFixed(1)} / ${n}` : '—';
+      this.portfolioKpiEnb.style.color = enb && enb >= (n * 0.7) ? '#10b981' : '#38bdf8';
+    }
+
+    // 2. Extremes Pairs (Min Corr Diversifier & Max Corr Redundancy)
+    if (this.portfolioCorrMinVal && this.portfolioCorrMinNames) {
+      const minP = analytics.min_correlation_pair;
+      if (minP) {
+        this.portfolioCorrMinVal.textContent = minP.correlation >= 0 ? `+${minP.correlation.toFixed(2)}` : minP.correlation.toFixed(2);
+        const nameA = analytics.labels?.[minP.asset_a] || minP.asset_a;
+        const nameB = analytics.labels?.[minP.asset_b] || minP.asset_b;
+        this.portfolioCorrMinNames.textContent = `${minP.asset_a} ↔ ${minP.asset_b} (${nameA} & ${nameB})`;
+      } else {
+        this.portfolioCorrMinVal.textContent = '—';
+        this.portfolioCorrMinNames.textContent = 'Actif unique (pas de paire)';
+      }
+    }
+
+    if (this.portfolioCorrMaxVal && this.portfolioCorrMaxNames) {
+      const maxP = analytics.max_correlation_pair;
+      if (maxP) {
+        this.portfolioCorrMaxVal.textContent = maxP.correlation >= 0 ? `+${maxP.correlation.toFixed(2)}` : maxP.correlation.toFixed(2);
+        const nameA = analytics.labels?.[maxP.asset_a] || maxP.asset_a;
+        const nameB = analytics.labels?.[maxP.asset_b] || maxP.asset_b;
+        this.portfolioCorrMaxNames.textContent = `${maxP.asset_a} ↔ ${maxP.asset_b} (${nameA} & ${nameB})`;
+      } else {
+        this.portfolioCorrMaxVal.textContent = '—';
+        this.portfolioCorrMaxNames.textContent = 'Actif unique (pas de paire)';
+      }
+    }
+
+    // 3. Heatmap Matrix
+    const { symbols, matrix, labels, asset_volatilities } = analytics;
+    const headerHtml = `
+      <thead>
+        <tr>
+          <th style="text-align: left; padding: 10px 14px; color: var(--text-muted); font-size: 11px; min-width: 140px;">ACTIF</th>
+          ${symbols.map((s) => {
+            const vol = asset_volatilities?.[s] !== undefined ? ` (${(asset_volatilities[s] * 100).toFixed(1)}% vol)` : '';
+            const lbl = labels?.[s] || s;
+            return `<th style="padding: 10px 12px; text-align: center;" title="${lbl}${vol}">${s}</th>`;
+          }).join('')}
+        </tr>
+      </thead>
+    `;
+
+    const rowsHtml = symbols.map((symA, rIdx) => {
+      const volA = asset_volatilities?.[symA] !== undefined ? ` · Vol ${(asset_volatilities[symA] * 100).toFixed(1)}%` : '';
+      const lblA = labels?.[symA] || symA;
+      const cells = symbols.map((symB, cIdx) => {
+        const val = Array.isArray(matrix) ? matrix[rIdx]?.[cIdx] : (matrix[symA]?.[symB]);
+        if (val === undefined || val === null) {
+          return `<td class="corr-matrix-cell" style="background: rgba(255,255,255,0.02); color: #64748b;">—</td>`;
+        }
+
+        let bg = '';
+        let textColor = '#ffffff';
+        if (symA === symB) {
+          bg = 'rgba(59, 130, 246, 0.22)';
+          textColor = '#93c5fd';
+        } else if (val >= 0.7) {
+          const op = 0.25 + (val - 0.7) * 2.0;
+          bg = `rgba(245, 158, 11, ${Math.min(0.85, op).toFixed(2)})`;
+          textColor = '#fef3c7';
+        } else if (val >= 0.25) {
+          const op = 0.12 + (val - 0.25) * 0.45;
+          bg = `rgba(59, 130, 246, ${Math.min(0.55, op).toFixed(2)})`;
+          textColor = '#e2e8f0';
+        } else if (val >= -0.15) {
+          bg = 'rgba(71, 85, 105, 0.25)';
+          textColor = '#94a3b8';
+        } else {
+          // Negative correlation -> Great diversifier!
+          const op = 0.25 + Math.abs(val) * 0.65;
+          bg = `rgba(16, 185, 129, ${Math.min(0.85, op).toFixed(2)})`;
+          textColor = '#a7f3d0';
+        }
+
+        const formatted = val >= 0 ? `+${val.toFixed(2)}` : val.toFixed(2);
+        const titleTooltip = `Corrélation journalière (${symA} vs ${symB}) = ${val.toFixed(3)}`;
+        return `
+          <td class="corr-matrix-cell" style="background: ${bg}; color: ${textColor};" title="${titleTooltip}">
+            ${formatted}
+          </td>
+        `;
+      }).join('');
+
+      return `
+        <tr>
+          <th style="text-align: left; padding: 10px 14px; font-weight: 700;">
+            <div style="font-family: monospace; color: #38bdf8;">${symA}</div>
+            <div style="font-size: 10px; font-weight: 500; color: var(--text-muted); line-height: 1.2;">${lblA}${volA}</div>
+          </th>
+          ${cells}
+        </tr>
+      `;
+    }).join('');
+
+    this.portfolioCorrMatrixContainer.innerHTML = `
+      <table class="corr-matrix-table" style="min-width: 480px;">
+        ${headerHtml}
+        <tbody>${rowsHtml}</tbody>
+      </table>
+    `;
   }
 
   renderAnnualReturnsTable(rows) {

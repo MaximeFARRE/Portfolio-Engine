@@ -577,6 +577,80 @@
               </div>
             </div>
 
+            <!-- 3. Section Matrice de Corrélation & Analyse de Diversification -->
+            <div class="split-card correlation-analysis-card" id="card-portfolio-correlation">
+              <div class="card-header-flex">
+                <div class="card-title-group">
+                  <div style="display: flex; align-items: center; gap: 8px;">
+                    <span class="fi-monitor-dot" style="background: #38bdf8;"></span>
+                    <h3 style="margin: 0; font-size: 1.05rem; font-weight: 700;">Matrice de Corrélation & Diagnostic de Diversification</h3>
+                  </div>
+                  <span class="card-hint">Co-mouvements des rendements quotidiens, sources de décorrélation et réduction de volatilité (Choueifaty & Meucci)</span>
+                </div>
+                <div class="correlation-legend" style="display: flex; align-items: center; gap: 8px;">
+                  <span class="legend-scale-label" style="font-size: 11px; color: #f43f5e; font-weight: 600;">-1.0 (Inverse)</span>
+                  <div class="correlation-gradient-bar" style="width: 100px; height: 8px; border-radius: 4px; background: linear-gradient(to right, #f43f5e, #64748b, #10b981);"></div>
+                  <span class="legend-scale-label" style="font-size: 11px; color: #10b981; font-weight: 600;">+1.0 (Aligné)</span>
+                </div>
+              </div>
+
+              <!-- Diversification KPI Scorecards -->
+              <div class="decision-kpi-grid" style="grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 16px;">
+                <article class="decision-kpi-card">
+                  <span class="decision-kpi-label">Corrélation Moyenne (ρ̄)</span>
+                  <strong class="decision-kpi-value" id="portfolio-kpi-avg-corr">—</strong>
+                  <span class="decision-kpi-context" id="portfolio-kpi-avg-corr-context">Moyenne hors-diagonale</span>
+                </article>
+                <article class="decision-kpi-card">
+                  <span class="decision-kpi-label">Ratio de Diversification (DR)</span>
+                  <strong class="decision-kpi-value" id="portfolio-kpi-div-ratio">—</strong>
+                  <span class="decision-kpi-context" id="portfolio-kpi-div-ratio-context">Choueifaty Multiplier</span>
+                </article>
+                <article class="decision-kpi-card">
+                  <span class="decision-kpi-label">Réduction de Volatilité</span>
+                  <strong class="decision-kpi-value text-emerald" id="portfolio-kpi-vol-reduction">—</strong>
+                  <span class="decision-kpi-context">Risque éliminé par décorrélation</span>
+                </article>
+                <article class="decision-kpi-card">
+                  <span class="decision-kpi-label">Paris Effectifs (ENB)</span>
+                  <strong class="decision-kpi-value" id="portfolio-kpi-enb">—</strong>
+                  <span class="decision-kpi-context">Degrés de liberté (PCA entropy)</span>
+                </article>
+              </div>
+
+              <!-- Paires Extrêmes : Amortisseur vs Redondance -->
+              <div class="portfolio-corr-pairs-row" style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px;">
+                <div class="corr-pair-card" id="portfolio-corr-min-pair-card" style="padding: 10px 14px; background: rgba(16, 185, 129, 0.05); border: 1px solid rgba(16, 185, 129, 0.2); border-radius: 8px;">
+                  <div style="display: flex; justify-content: space-between; align-items: center;">
+                    <span style="font-size: 11px; font-weight: 700; color: #10b981; text-transform: uppercase;">🛡️ Plus Forte Décorrélation (Amortisseur)</span>
+                    <span class="badge" id="portfolio-corr-min-val" style="background: rgba(16, 185, 129, 0.2); color: #10b981; font-weight: 700; font-family: monospace;">—</span>
+                  </div>
+                  <div id="portfolio-corr-min-names" style="margin-top: 4px; font-size: 12px; color: var(--text-primary); font-weight: 600;">—</div>
+                </div>
+                <div class="corr-pair-card" id="portfolio-corr-max-pair-card" style="padding: 10px 14px; background: rgba(245, 158, 11, 0.05); border: 1px solid rgba(245, 158, 11, 0.2); border-radius: 8px;">
+                  <div style="display: flex; justify-content: space-between; align-items: center;">
+                    <span style="font-size: 11px; font-weight: 700; color: #f59e0b; text-transform: uppercase;">⚠️ Plus Forte Liaison (Risque Redondance)</span>
+                    <span class="badge" id="portfolio-corr-max-val" style="background: rgba(245, 158, 11, 0.2); color: #f59e0b; font-weight: 700; font-family: monospace;">—</span>
+                  </div>
+                  <div id="portfolio-corr-max-names" style="margin-top: 4px; font-size: 12px; color: var(--text-primary); font-weight: 600;">—</div>
+                </div>
+              </div>
+
+              <!-- Grille Heatmap de Corrélation -->
+              <div class="correlation-matrix-container" id="portfolio-correlation-matrix-container" style="overflow-x: auto; min-height: 120px;">
+                <div style="text-align: center; color: var(--text-muted); padding: 24px; font-size: 13px;">Lancez une analyse pour afficher la matrice de corrélation.</div>
+              </div>
+
+              <!-- Note Méthodologique -->
+              <details class="methodology-details" style="margin-top: 14px;">
+                <summary style="font-size: 11px; color: var(--text-muted);">Comprendre ces indicateurs de diversification</summary>
+                <div style="font-size: 11px; color: var(--text-muted); line-height: 1.5; margin-top: 6px;">
+                  <p><strong>Ratio de Diversification (Choueifaty, 2008) :</strong> Rapport entre la moyenne pondérée des volatilités individuelles et la volatilité du portefeuille global $\text{DR} = \frac{\sum w_i \sigma_i}{\sigma_p}$. Un ratio de 1.30 signifie que les actifs pris individuellement génèrent 30% de volatilité en plus que le portefeuille assemblé, éliminée par compensation mutuelle.</p>
+                  <p><strong>Nombre Effectif de Paris (Meucci, 2009) :</strong> Mesure de l'entropie spectrale des composantes principales de corrélation $\text{ENB} = \exp(-\sum p_k \ln p_k)$. Indique le nombre réel de facteurs de risque indépendants actifs dans le portefeuille (ex: 2.5 pour 4 actifs signifie qu'au moins 2 actifs partagent un même moteur de risque sous-jacent).</p>
+                </div>
+              </details>
+            </div>
+
           </div>
 
           <!-- ================================================================= -->
@@ -2806,6 +2880,6 @@
     </div>
   </div>
 
-  <script src="/js/app.js?v=fixed-income-v1" type="module"></script>
+  <script src="/js/app.js?v=fixed-income-corr-v2" type="module"></script>
 </body>
 </html>
