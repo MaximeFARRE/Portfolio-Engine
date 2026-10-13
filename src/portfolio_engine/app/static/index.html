@@ -588,9 +588,9 @@
                   <span class="card-hint">Co-mouvements des rendements quotidiens, sources de décorrélation et réduction de volatilité (Choueifaty & Meucci)</span>
                 </div>
                 <div class="correlation-legend" style="display: flex; align-items: center; gap: 8px;">
-                  <span class="legend-scale-label" style="font-size: 11px; color: #f43f5e; font-weight: 600;">-1.0 (Inverse)</span>
-                  <div class="correlation-gradient-bar" style="width: 100px; height: 8px; border-radius: 4px; background: linear-gradient(to right, #f43f5e, #64748b, #10b981);"></div>
-                  <span class="legend-scale-label" style="font-size: 11px; color: #10b981; font-weight: 600;">+1.0 (Aligné)</span>
+                  <span class="legend-scale-label" style="font-size: 11px; color: #10b981; font-weight: 700;">-1.0 (Vert)</span>
+                  <div class="correlation-gradient-bar" style="width: 130px; height: 10px; border-radius: 5px; background: linear-gradient(to right, #10b981 0%, #06b6d4 25%, #64748b 50%, #3b82f6 70%, #f97316 85%, #ef4444 100%); border: 1px solid rgba(255,255,255,0.15);"></div>
+                  <span class="legend-scale-label" style="font-size: 11px; color: #ef4444; font-weight: 700;">+1.0 (Rouge)</span>
                 </div>
               </div>
 
@@ -2865,10 +2865,13 @@
                 <h4 class="compare-card-title">Matrice de Corrélation des Rendements Journaliers</h4>
                 <p class="compare-card-desc">Mesure de Pearson entre -1.0 (dé-corrélation) et +1.0 (co-mouvement parfait).</p>
               </div>
-              <div class="correlation-legend">
-                <span class="corr-legend-item"><span class="corr-legend-box corr-box-neg"></span> Dé-corrélation (&lt; 0.0)</span>
-                <span class="corr-legend-item"><span class="corr-legend-box corr-box-neutral"></span> Modérée (0.0 à 0.5)</span>
-                <span class="corr-legend-item"><span class="corr-legend-box corr-box-pos"></span> Forte (&gt; 0.7)</span>
+              <div class="correlation-legend" style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center;">
+                <span class="corr-legend-item"><span class="corr-legend-box" style="background: #10b981;"></span> Inversée (&lt; -0.4)</span>
+                <span class="corr-legend-item"><span class="corr-legend-box" style="background: #06b6d4;"></span> Décorrélée (-0.4 à -0.15)</span>
+                <span class="corr-legend-item"><span class="corr-legend-box" style="background: #64748b;"></span> Neutre (-0.15 à +0.15)</span>
+                <span class="corr-legend-item"><span class="corr-legend-box" style="background: #3b82f6;"></span> Modérée (+0.15 à +0.45)</span>
+                <span class="corr-legend-item"><span class="corr-legend-box" style="background: #f97316;"></span> Forte (+0.45 à +0.70)</span>
+                <span class="corr-legend-item"><span class="corr-legend-box" style="background: #ef4444;"></span> Très Forte (&gt; +0.70)</span>
               </div>
             </div>
             <div class="correlation-matrix-container" id="correlation-matrix-container">
@@ -2880,6 +2883,6 @@
     </div>
   </div>
 
-  <script src="/js/app.js?v=fixed-income-corr-v2" type="module"></script>
+  <script src="/js/app.js?v=fixed-income-corr-v3" type="module"></script>
 </body>
 </html>

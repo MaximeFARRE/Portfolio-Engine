@@ -2471,6 +2471,77 @@ class PortfolioStudioApp {
     });
   }
 
+  getCorrelationCellVisual(val, isDiagonal = false) {
+    if (val === undefined || val === null || isNaN(val)) {
+      return {
+        bg: 'rgba(255, 255, 255, 0.04)',
+        textColor: '#64748b',
+        border: '1px solid rgba(255, 255, 255, 0.08)',
+      };
+    }
+
+    if (isDiagonal) {
+      return {
+        bg: 'rgba(185, 28, 28, 0.90)',
+        textColor: '#ffffff',
+        border: '1px solid rgba(252, 165, 165, 0.6)',
+      };
+    }
+
+    // Classic Institutional Financial Palette (High Contrast):
+    // 1. Fortement négative (val <= -0.40) : Vert émeraude vif
+    if (val <= -0.40) {
+      const op = Math.min(0.96, 0.70 + Math.abs(val + 0.40) * 0.5);
+      return {
+        bg: `rgba(16, 185, 129, ${op.toFixed(2)})`,
+        textColor: '#ffffff',
+        border: '1px solid rgba(110, 231, 183, 0.65)',
+      };
+    }
+    // 2. Modérément négative (-0.40 < val <= -0.15) : Cyan / bleu-vert contrasté
+    if (val <= -0.15) {
+      const op = Math.min(0.88, 0.55 + Math.abs(val + 0.15) * 0.8);
+      return {
+        bg: `rgba(6, 182, 212, ${op.toFixed(2)})`,
+        textColor: '#ffffff',
+        border: '1px solid rgba(103, 232, 249, 0.55)',
+      };
+    }
+    // 3. Neutre (-0.15 < val < +0.15) : Gris ardoise dense
+    if (val < 0.15) {
+      return {
+        bg: 'rgba(71, 85, 105, 0.65)',
+        textColor: '#f8fafc',
+        border: '1px solid rgba(148, 163, 184, 0.4)',
+      };
+    }
+    // 4. Modérément positive (+0.15 <= val < +0.45) : Bleu cobalt franc
+    if (val < 0.45) {
+      const op = Math.min(0.88, 0.55 + (val - 0.15) * 0.8);
+      return {
+        bg: `rgba(37, 99, 235, ${op.toFixed(2)})`,
+        textColor: '#ffffff',
+        border: '1px solid rgba(147, 197, 253, 0.55)',
+      };
+    }
+    // 5. Positive moyenne à forte (+0.45 <= val < +0.70) : Orange vif
+    if (val < 0.70) {
+      const op = Math.min(0.92, 0.65 + (val - 0.45) * 0.9);
+      return {
+        bg: `rgba(249, 115, 22, ${op.toFixed(2)})`,
+        textColor: '#ffffff',
+        border: '1px solid rgba(253, 186, 116, 0.65)',
+      };
+    }
+    // 6. Fortement positive (val >= +0.70) : Rouge vif / carmin intense
+    const op = Math.min(0.96, 0.75 + (val - 0.70) * 0.8);
+    return {
+      bg: `rgba(239, 68, 68, ${op.toFixed(2)})`,
+      textColor: '#ffffff',
+      border: '1px solid rgba(252, 165, 165, 0.65)',
+    };
+  }
+
   renderPortfolioCorrelation(analytics) {
     if (!this.portfolioCorrMatrixContainer) return;
 
@@ -2569,36 +2640,15 @@ class PortfolioStudioApp {
       const cells = symbols.map((symB, cIdx) => {
         const val = Array.isArray(matrix) ? matrix[rIdx]?.[cIdx] : (matrix[symA]?.[symB]);
         if (val === undefined || val === null) {
-          return `<td class="corr-matrix-cell" style="background: rgba(255,255,255,0.02); color: #64748b;">—</td>`;
+          return `<td class="corr-matrix-cell" style="background: rgba(255,255,255,0.04); color: #64748b;">—</td>`;
         }
 
-        let bg = '';
-        let textColor = '#ffffff';
-        if (symA === symB) {
-          bg = 'rgba(59, 130, 246, 0.22)';
-          textColor = '#93c5fd';
-        } else if (val >= 0.7) {
-          const op = 0.25 + (val - 0.7) * 2.0;
-          bg = `rgba(245, 158, 11, ${Math.min(0.85, op).toFixed(2)})`;
-          textColor = '#fef3c7';
-        } else if (val >= 0.25) {
-          const op = 0.12 + (val - 0.25) * 0.45;
-          bg = `rgba(59, 130, 246, ${Math.min(0.55, op).toFixed(2)})`;
-          textColor = '#e2e8f0';
-        } else if (val >= -0.15) {
-          bg = 'rgba(71, 85, 105, 0.25)';
-          textColor = '#94a3b8';
-        } else {
-          // Negative correlation -> Great diversifier!
-          const op = 0.25 + Math.abs(val) * 0.65;
-          bg = `rgba(16, 185, 129, ${Math.min(0.85, op).toFixed(2)})`;
-          textColor = '#a7f3d0';
-        }
-
+        const isDiag = symA === symB;
+        const visual = this.getCorrelationCellVisual(val, isDiag);
         const formatted = val >= 0 ? `+${val.toFixed(2)}` : val.toFixed(2);
         const titleTooltip = `Corrélation journalière (${symA} vs ${symB}) = ${val.toFixed(3)}`;
         return `
-          <td class="corr-matrix-cell" style="background: ${bg}; color: ${textColor};" title="${titleTooltip}">
+          <td class="corr-matrix-cell" style="background: ${visual.bg}; color: ${visual.textColor}; border: ${visual.border};" title="${titleTooltip}">
             ${formatted}
           </td>
         `;
@@ -6704,34 +6754,14 @@ class PortfolioStudioApp {
         const cells = symbols.map((symB) => {
           const val = matrix[symA] && matrix[symA][symB] !== undefined ? matrix[symA][symB] : null;
           if (val === null) {
-            return `<td class="corr-matrix-cell" style="background: rgba(255,255,255,0.03); color: #64748b;">—</td>`;
+            return `<td class="corr-matrix-cell" style="background: rgba(255,255,255,0.04); color: #64748b;">—</td>`;
           }
 
-          let bg = '';
-          let textColor = '#ffffff';
-          if (symA === symB) {
-            bg = 'rgba(59, 130, 246, 0.28)';
-            textColor = '#93c5fd';
-          } else if (val >= 0.7) {
-            const opacity = 0.2 + (val - 0.7) * 2.0;
-            bg = `rgba(16, 185, 129, ${Math.min(0.85, opacity).toFixed(2)})`;
-            textColor = '#a7f3d0';
-          } else if (val >= 0.2) {
-            const opacity = 0.12 + (val - 0.2) * 0.5;
-            bg = `rgba(59, 130, 246, ${Math.min(0.6, opacity).toFixed(2)})`;
-            textColor = '#e2e8f0';
-          } else if (val >= -0.2) {
-            bg = 'rgba(71, 85, 105, 0.3)';
-            textColor = '#94a3b8';
-          } else {
-            const opacity = 0.2 + Math.abs(val) * 0.6;
-            bg = `rgba(244, 63, 94, ${Math.min(0.85, opacity).toFixed(2)})`;
-            textColor = '#fecdd3';
-          }
-
+          const isDiag = symA === symB;
+          const visual = this.getCorrelationCellVisual(val, isDiag);
           const formattedVal = val >= 0 ? `+${val.toFixed(2)}` : val.toFixed(2);
           return `
-            <td class="corr-matrix-cell" style="background: ${bg}; color: ${textColor};" title="Corrélation journalière (${symA} vs ${symB}) = ${val.toFixed(3)}">
+            <td class="corr-matrix-cell" style="background: ${visual.bg}; color: ${visual.textColor}; border: ${visual.border};" title="Corrélation journalière (${symA} vs ${symB}) = ${val.toFixed(3)}">
               ${formattedVal}
             </td>
           `;
