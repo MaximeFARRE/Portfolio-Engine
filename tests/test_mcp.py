@@ -516,6 +516,58 @@ async def test_mcp_regional_equity_monitor(mem_store: DataStore) -> None:
     assert res_err.structured_content["error_code"] == "INVALID_ARGUMENTS"
 
 
+@pytest.mark.anyio
+async def test_mcp_commodity_market_monitor(mem_store: DataStore) -> None:
+    server = create_mcp_server(
+        role=McpRole.READ,
+        store=mem_store,
+    )
+
+    # 1. Full monitor call
+    res = await server.call_tool("get_commodity_market_monitor", {})
+    assert isinstance(res, CallToolResult)
+    assert not res.is_error
+    data = res.structured_content
+    assert data["status"] == "COMPLETED"
+    assert "as_of_date" in data
+    assert "commodities" in data
+    assert set(data["commodities"].keys()) == {"brent_oil", "crude_oil", "gold", "copper"}
+
+    # Verify Brent Crude has live nominal price and deflated Base 100 price
+    brent = data["commodities"]["brent_oil"]
+    assert brent["commodity_name"] == "Pétrole Brut Brent"
+    assert brent["futures_symbol"] == "BZ=F"
+    assert brent["valuation"]["nominal_price"] > 0
+    assert brent["valuation"]["real_price_base100"] > 0
+    assert "real_ma_10y_usd" in brent["valuation"]
+
+    # Verify cross-asset relative ratios and insights
+    assert "relative_ratios" in data
+    assert len(data["relative_ratios"]) >= 3
+    assert "insights" in data
+    assert len(data["insights"]) >= 3
+    assert len(data["methodology_notes"]) >= 4
+
+    # 2. Query with specific commodity filter
+    res_brent = await server.call_tool(
+        "get_commodity_market_monitor", {"commodity": "brent_oil"}
+    )
+    assert isinstance(res_brent, CallToolResult)
+    assert not res_brent.is_error
+    data_brent = res_brent.structured_content
+    assert data_brent["filtered_commodity"] == "brent_oil"
+    assert data_brent["selected_commodity_profile"]["commodity_id"] == "brent_oil"
+
+    # 3. Query with invalid commodity
+    res_inv = await server.call_tool(
+        "get_commodity_market_monitor", {"commodity": "uranium_unsupported"}
+    )
+    assert isinstance(res_inv, CallToolResult)
+    assert res_inv.structured_content["status"] == "error"
+    assert res_inv.structured_content["error_code"] == "INVALID_ARGUMENTS"
+
+
+
 
 
 

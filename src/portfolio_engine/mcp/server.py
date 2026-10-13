@@ -2194,7 +2194,82 @@ def create_mcp_server(
                 message=f"Failed to fetch regional equity monitor: {exc}",
             ).to_dict()
 
+    @tool()
+    def get_commodity_market_monitor(
+        commodity: str | None = None,
+        as_of: str | None = None,
+        force_refresh: bool = False,
+    ) -> dict[str, Any]:
+        """Retrieve institutional Commodity Market Monitor across Brent Crude, WTI Crude, Gold, and Copper.
 
+        Provides 5 institutional analytical pillars per commodity:
+        - Real Deflated Valuation: Nominal spot/futures price, Base 100 CPI real price, 10Y real moving average ($ constants),
+          expanding historical real percentile (PIT), distance to 10Y real MA, and distance to secular peak (e.g. Brent $224 in 2008).
+        - Macroeconomic Drivers: US 10Y TIPS real yields (DFII10), Broad US Dollar Index (DTWEXBGS), CPI trailing YoY, and narrative impact.
+        - Physical Fundamentals & Term Structure: Backwardation vs Contango, annualized roll yield estimate, physical inventory/production metrics
+          and physical spreads (e.g. Brent-WTI spread, refinery runs, central bank net gold purchases).
+        - Speculative Positioning (CFTC COT) & Trend: Non-commercial net % open interest, net speculative contracts,
+          3Y COT percentile/z-score, and multi-horizon trend momentum (6M, 12M, distance vs SMA200).
+        - Cross-Asset Relative Ratios & Arbitrages: Gold/Oil (Brent), Copper/Gold (economic cycle barometer),
+          Brent/WTI spread ($/bbl), and actionable cycle signals.
+
+        Args:
+            commodity: Optional specific commodity filter: 'brent_oil', 'crude_oil', 'gold', 'copper', or None for all commodities.
+            as_of: Optional Point-in-Time observation cutoff (YYYY-MM-DD) preventing look-ahead bias.
+            force_refresh: Force bypass cache and recompute metrics.
+        """
+        t0 = time.perf_counter()
+        tool_name = "get_commodity_market_monitor"
+        args = {"commodity": commodity, "as_of": as_of, "force_refresh": force_refresh}
+        try:
+            check_permission(McpRole.READ, active_role)
+            from portfolio_engine.app.services import (
+                get_commodity_market_monitor_service,
+            )
+
+            res = get_commodity_market_monitor_service(
+                data_store=data_store, as_of=as_of, force_refresh=force_refresh
+            )
+            result = res.model_dump()
+            result["status"] = "COMPLETED"
+
+            clean_comm = commodity.strip().lower() if commodity and commodity.strip() else None
+            if clean_comm:
+                if clean_comm not in result["commodities"]:
+                    raise McpError(
+                        code=McpErrorCode.INVALID_ARGUMENTS,
+                        message=f"Unknown commodity '{clean_comm}'. Must be one of: {list(result['commodities'].keys())}",
+                        suggestion="Choose from: 'brent_oil', 'crude_oil', 'gold', 'copper'.",
+                    )
+                result["filtered_commodity"] = clean_comm
+                result["selected_commodity_profile"] = result["commodities"][clean_comm]
+
+            if audit:
+                audit.record(
+                    tool_name=tool_name,
+                    role=active_role.name,
+                    arguments=args,
+                    status="SUCCESS",
+                    duration_ms=(time.perf_counter() - t0) * 1000.0,
+                )
+            return result
+        except McpError as exc:
+            if audit:
+                audit.record(
+                    tool_name=tool_name,
+                    role=active_role.name,
+                    arguments=args,
+                    status="ERROR",
+                    duration_ms=(time.perf_counter() - t0) * 1000.0,
+                    error_code=exc.code,
+                    error_message=exc.message,
+                )
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(
+                code=McpErrorCode.INTERNAL_ERROR,
+                message=f"Failed to fetch commodity market monitor: {exc}",
+            ).to_dict()
 
     @tool()
     def get_macro_series(
