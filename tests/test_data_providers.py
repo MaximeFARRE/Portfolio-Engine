@@ -10,6 +10,7 @@ import pytest
 
 from portfolio_engine.data import (
     AlfredProvider,
+    CFTCProvider,
     FinnhubProvider,
     FredProvider,
     ShillerProvider,
@@ -292,6 +293,59 @@ def test_tradingview_calendar_provider_handles_network_error_gracefully() -> Non
         events = provider.fetch_economic_calendar(date(2026, 10, 10), date(2026, 10, 20))
 
     assert events == []
+
+
+def test_cftc_provider_parses_socrata_json_correctly() -> None:
+    import json
+
+    mock_data = [
+        {
+            "report_date_as_yyyy_mm_dd": "2026-10-06T00:00:00.000",
+            "market_and_exchange_names": "GOLD - COMMODITY EXCHANGE INC.",
+            "open_interest_all": "400000",
+            "noncomm_positions_long_all": "250000",
+            "noncomm_positions_short_all": "50000",
+        },
+        {
+            "report_date_as_yyyy_mm_dd": "2026-09-29T00:00:00.000",
+            "market_and_exchange_names": "GOLD - COMMODITY EXCHANGE INC.",
+            "open_interest_all": "380000",
+            "noncomm_positions_long_all": "240000",
+            "noncomm_positions_short_all": "60000",
+        },
+    ]
+    mock_resp = MagicMock()
+    mock_resp.read.return_value = json.dumps(mock_data).encode("utf-8")
+    mock_resp.__enter__.return_value = mock_resp
+
+    provider = CFTCProvider()
+    assert provider.name == "cftc"
+    assert provider.fetch_bars("GLD", date(2026, 1, 1), date(2026, 1, 2)) == []
+
+    with patch("urllib.request.urlopen", return_value=mock_resp):
+        reports = provider.fetch_cot_reports("GOLD", limit=10)
+
+    assert len(reports) == 2
+    # Sorted chronologically (Sept then Oct)
+    assert reports[0].report_date == date(2026, 9, 29)
+    assert reports[0].net_speculative == 180000.0
+    assert reports[0].net_speculative_pct_oi == 47.37
+    # Publication date is Friday following Tuesday
+    assert reports[0].publication_date.weekday() == 4  # Friday
+
+    assert reports[1].report_date == date(2026, 10, 6)
+    assert reports[1].net_speculative == 200000.0
+    assert reports[1].net_speculative_pct_oi == 50.0
+    assert reports[1].publication_date.weekday() == 4  # Friday
+
+
+def test_cftc_provider_handles_network_error_gracefully() -> None:
+    provider = CFTCProvider()
+    with patch("urllib.request.urlopen", side_effect=OSError("Network unreachable")):
+        reports = provider.fetch_cot_reports("CRUDE_OIL")
+
+    assert reports == []
+
 
 
 

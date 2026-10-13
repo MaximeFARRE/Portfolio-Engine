@@ -58,3 +58,19 @@ class MacroPoint:
     publication_date: datetime
     value: float
     provider: str = "fred"
+
+
+@dataclass(frozen=True)
+class COTReportPoint:
+    """CFTC Commitments of Traders (COT) weekly speculative positioning."""
+
+    market_name: str
+    commodity: str
+    report_date: date
+    publication_date: datetime
+    noncomm_long: float
+    noncomm_short: float
+    open_interest: float
+    net_speculative: float
+    net_speculative_pct_oi: float
+

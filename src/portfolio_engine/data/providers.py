@@ -9,7 +9,7 @@ import os
 import urllib.parse
 import urllib.request
 from abc import ABC, abstractmethod
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 from typing import Any
 
@@ -20,6 +20,7 @@ import yfinance as yf  # type: ignore[import-untyped]
 
 from portfolio_engine.data.types import (
     CorporateAction,
+    COTReportPoint,
     MacroPoint,
     MarketBar,
 )
@@ -607,6 +608,113 @@ class TradingViewCalendarProvider(BaseDataProvider):
         except Exception as err:
             logger.warning("TradingView economic calendar query failed: %s", err)
             return []
+
+
+class CFTCProvider(BaseDataProvider):
+    """CFTC provider for Commitments of Traders (COT) speculative positioning.
+
+    Retrieves weekly non-commercial (speculative) long and short positioning and open interest
+    directly from the official CFTC Socrata Public Reporting API (publicreporting.cftc.gov)
+    with strict Point-in-Time publication timestamping (Friday 15:30 EST following Tuesday observation).
+    """
+
+    MARKET_MAP: dict[str, str] = {
+        "GOLD": "GOLD - COMMODITY EXCHANGE INC.",
+        "CRUDE_OIL": "CRUDE OIL, LIGHT SWEET-WTI - ICE FUTURES EUROPE",
+        "COPPER": "COPPER- #1 - COMMODITY EXCHANGE INC.",
+        "SILVER": "SILVER - COMMODITY EXCHANGE INC.",
+    }
+
+    @property
+    def name(self) -> str:
+        return "cftc"
+
+    def fetch_bars(self, symbol: str, start: date, end: date) -> list[MarketBar]:
+        return []
+
+    def fetch_cot_reports(
+        self,
+        commodity: str,
+        start: date | None = None,
+        end: date | None = None,
+        limit: int = 156,
+        timeout: float = 10.0,
+    ) -> list[COTReportPoint]:
+        """Fetch weekly Commitments of Traders reports for a commodity."""
+        clean_key = commodity.strip().upper()
+        market_name = self.MARKET_MAP.get(clean_key, clean_key)
+
+        where_clause = f"market_and_exchange_names = '{market_name}'"
+        params: dict[str, str] = {
+            "$where": where_clause,
+            "$order": "report_date_as_yyyy_mm_dd DESC",
+            "$limit": str(limit),
+        }
+        url = f"https://publicreporting.cftc.gov/resource/6dca-aqww.json?{urllib.parse.urlencode(params)}"
+        req = urllib.request.Request(
+            url,
+            headers={
+                "User-Agent": "Mozilla/5.0 (compatible; PortfolioEngine/0.1)",
+                "Accept": "application/json",
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as response:
+                rows = json.loads(response.read().decode("utf-8"))
+        except Exception as err:
+            logger.warning("CFTC COT query failed for %s: %s", clean_key, err)
+            return []
+
+        if not isinstance(rows, list):
+            return []
+
+        points: list[COTReportPoint] = []
+        for r in rows:
+            dt_str = str(r.get("report_date_as_yyyy_mm_dd", ""))[:10]
+            if not dt_str:
+                continue
+            try:
+                obs_date = date.fromisoformat(dt_str)
+            except Exception:
+                continue
+
+            if start and obs_date < start:
+                continue
+            if end and obs_date > end:
+                continue
+
+            # Publication occurs on Friday following the Tuesday report date (Tuesday + 3 days) at 20:30 UTC
+            pub_date = obs_date + timedelta(days=3)
+            pub_ts = datetime(pub_date.year, pub_date.month, pub_date.day, 20, 30, tzinfo=UTC)
+
+            try:
+                n_long = float(r.get("noncomm_positions_long_all", 0.0))
+                n_short = float(r.get("noncomm_positions_short_all", 0.0))
+                oi = float(r.get("open_interest_all", 0.0))
+            except (ValueError, TypeError):
+                continue
+
+            net_spec = n_long - n_short
+            net_pct_oi = (net_spec / oi * 100.0) if oi > 0 else 0.0
+
+            points.append(
+                COTReportPoint(
+                    market_name=market_name,
+                    commodity=clean_key,
+                    report_date=obs_date,
+                    publication_date=pub_ts,
+                    noncomm_long=n_long,
+                    noncomm_short=n_short,
+                    open_interest=oi,
+                    net_speculative=net_spec,
+                    net_speculative_pct_oi=round(net_pct_oi, 2),
+                )
+            )
+
+        # Sort chronologically (oldest to newest)
+        points.sort(key=lambda p: p.report_date)
+        return points
+
 
 
 
