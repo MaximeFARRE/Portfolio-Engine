@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any, Sequence
 
 import numpy as np
@@ -534,6 +534,13 @@ def build_regional_equity_profile(
         if raw_pe is not None and pd.notna(raw_pe) and float(raw_pe) > 0:
             pe_val = round(float(raw_pe), 2)
             ey_val = round(100.0 / pe_val, 2)
+        raw_fwd_pe = inf.get("forwardPE")
+        if (
+            raw_fwd_pe is not None
+            and pd.notna(raw_fwd_pe)
+            and float(raw_fwd_pe) > 0
+        ):
+            fwd_pe = round(float(raw_fwd_pe), 2)
         raw_pb = inf.get("priceToBook")
         if raw_pb is not None and pd.notna(raw_pb) and float(raw_pb) > 0:
             pb_val = round(float(raw_pb), 2)
@@ -805,17 +812,11 @@ def compute_relative_spreads(
         return []
 
     spreads: list[RegionalRelativeSpread] = []
-    us_pe = us.valuation.trailing_pe or 25.16
-    us_ey = us.valuation.earnings_yield_pct or 3.97
-    us_accel = us.macro_cycle.cli_acceleration_6m or 0.0
-    us_12m = us.momentum.return_12m_pct or 0.0
-    us_erp = us.valuation.equity_risk_premium_pct if us.valuation.equity_risk_premium_pct is not None else -1.25
-
-    historical_rel_pe_dist: dict[str, list[float]] = {
-        "europe": [0.65, 0.70, 0.72, 0.75, 0.68, 0.68],
-        "japan": [0.72, 0.74, 0.76, 0.80, 0.75, 0.77],
-        "em": [0.52, 0.55, 0.58, 0.62, 0.54, 0.56],
-    }
+    us_pe = us.valuation.trailing_pe
+    us_ey = us.valuation.earnings_yield_pct
+    us_accel = us.macro_cycle.cli_acceleration_6m
+    us_12m = us.momentum.return_12m_pct
+    us_erp = us.valuation.equity_risk_premium_pct
 
     for rid, profile in regions.items():
         if rid == "us":
@@ -827,15 +828,38 @@ def compute_relative_spreads(
         r_12m = profile.momentum.return_12m_pct
         r_erp = profile.valuation.equity_risk_premium_pct
 
-        rel_ratio = round(r_pe / us_pe, 2) if r_pe else None
-        discount_pct = round((r_pe / us_pe - 1.0) * 100.0, 1) if r_pe else None
-        ey_spread = round(r_ey - us_ey, 2) if r_ey else None
-        accel_spread = round(r_accel - us_accel, 3) if r_accel is not None else None
-        rel_12m = round(r_12m - us_12m, 2) if r_12m is not None else None
-        erp_spread = round(r_erp - us_erp, 2) if r_erp is not None and us_erp is not None else None
+        rel_ratio = (
+            round(r_pe / us_pe, 2)
+            if r_pe is not None and us_pe is not None
+            else None
+        )
+        discount_pct = (
+            round((r_pe / us_pe - 1.0) * 100.0, 1)
+            if r_pe is not None and us_pe is not None
+            else None
+        )
+        ey_spread = (
+            round(r_ey - us_ey, 2)
+            if r_ey is not None and us_ey is not None
+            else None
+        )
+        accel_spread = (
+            round(r_accel - us_accel, 3)
+            if r_accel is not None and us_accel is not None
+            else None
+        )
+        rel_12m = (
+            round(r_12m - us_12m, 2)
+            if r_12m is not None and us_12m is not None
+            else None
+        )
+        erp_spread = (
+            round(r_erp - us_erp, 2)
+            if r_erp is not None and us_erp is not None
+            else None
+        )
 
-        hist_dist = historical_rel_pe_dist.get(rid, [0.70])
-        rel_pe_pct = calculate_percentile_vs_history(rel_ratio, hist_dist) if rel_ratio else None
+        rel_pe_pct = None
 
         # Signals
         val_signal = bool(discount_pct is not None and discount_pct < -25.0 and (rel_pe_pct is None or rel_pe_pct < 40.0))
@@ -950,8 +974,19 @@ def compute_regional_equity_monitor(
             logger.debug("Failed to read macro series %s: %s", sid, exc)
             return pd.DataFrame()
 
-    # Load market bars for regional proxies
+    # Load market bars for regional proxies. The monitor must be self-contained:
+    # relying on another page to have warmed this cache leaves all momentum
+    # fields empty on a fresh installation.
     symbols = list(DEFAULT_REGIONAL_TICKERS.values())
+    if hasattr(store, "ensure_market_data"):
+        try:
+            store.ensure_market_data(
+                symbols,
+                date.today() - timedelta(days=3 * 365 + 15),
+                date.today() + timedelta(days=1),
+            )
+        except Exception as exc:
+            logger.debug("Failed ensuring regional market data: %s", exc)
     try:
         prices_df = store.get_prices(symbols)
         if isinstance(prices_df, pd.Series):

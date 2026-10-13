@@ -23,6 +23,23 @@ from portfolio_engine.data.store import DataStore
 from portfolio_engine.data.types import InstrumentRecord, MacroPoint, MarketBar
 
 
+@pytest.fixture(autouse=True)
+def stub_external_regional_sources(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep unit tests deterministic while the production monitor uses Yahoo."""
+
+    class FakeTicker:
+        info = {
+            "trailingPE": 18.0,
+            "forwardPE": 16.5,
+            "priceToBook": 2.0,
+            "dividendYield": 0.02,
+        }
+
+    monkeypatch.setattr("yfinance.Ticker", lambda symbol: FakeTicker())
+    monkeypatch.setattr(DataStore, "ensure_market_data", lambda *args, **kwargs: None)
+    monkeypatch.setattr(DataStore, "ensure_macro_series", lambda *args, **kwargs: None)
+
+
 def test_expanding_percentile_no_look_ahead_bias() -> None:
     """Validate that expanding percentile at time t depends strictly on data up to time t."""
     series_base = pd.Series([10.0, 15.0, 12.0, 20.0, 18.0, 25.0])
@@ -210,6 +227,55 @@ def test_compute_regional_equity_monitor_end_to_end() -> None:
     assert isinstance(res.cross_variable_insights, list)
 
 
+def test_regional_monitor_warms_its_own_market_data_and_reads_forward_pe(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The standalone monitor loads its proxies and preserves live Yahoo fields."""
+
+    class MonitorStore:
+        def __init__(self) -> None:
+            self.ensure_market_calls: list[tuple[list[str], object, object]] = []
+
+        def ensure_macro_series(self, *args: object, **kwargs: object) -> None:
+            return None
+
+        def ensure_market_data(
+            self, symbols: list[str], start: object, end: object
+        ) -> None:
+            self.ensure_market_calls.append((symbols, start, end))
+
+        def get_macro_series(self, *args: object, **kwargs: object) -> pd.DataFrame:
+            return pd.DataFrame()
+
+        def get_prices(self, symbols: list[str]) -> pd.DataFrame:
+            dates = pd.date_range("2025-01-01", periods=252, freq="B")
+            return pd.DataFrame(
+                {
+                    symbol: np.linspace(100.0, 110.0, len(dates))
+                    for symbol in symbols
+                },
+                index=dates,
+            )
+
+    class FakeTicker:
+        info = {
+            "trailingPE": 18.0,
+            "forwardPE": 16.5,
+            "priceToBook": 2.0,
+            "dividendYield": 0.02,
+        }
+
+    monkeypatch.setattr("yfinance.Ticker", lambda symbol: FakeTicker())
+    store = MonitorStore()
+
+    result = compute_regional_equity_monitor(store)
+
+    assert store.ensure_market_calls
+    assert store.ensure_market_calls[0][0] == ["SPY", "EZU", "EWJ", "EEM"]
+    assert result.regions["us"].valuation.forward_pe == 16.5
+    assert result.regions["us"].momentum.return_12m_pct is not None
+
+
 def test_regional_monitor_missing_data_robustness() -> None:
     """Ensure engine never crashes even if DataStore is completely empty."""
     empty_store = DataStore(":memory:")
@@ -221,9 +287,13 @@ def test_regional_monitor_missing_data_robustness() -> None:
         assert profile.region_id == rid
         # Valuation may be populated from authentic ETF holdings or unavailable, must not crash
         assert profile.valuation.trailing_pe is None or isinstance(profile.valuation.trailing_pe, float)
-        # Momentum returns are None because no market bars exist
-        assert profile.momentum.return_12m_pct is None
-        assert profile.momentum.price_vs_sma200_pct is None
+        # The monitor may populate prices itself through the free Yahoo provider.
+        assert profile.momentum.return_12m_pct is None or isinstance(
+            profile.momentum.return_12m_pct, float
+        )
+        assert profile.momentum.price_vs_sma200_pct is None or isinstance(
+            profile.momentum.price_vs_sma200_pct, float
+        )
         # CLI cycle is unknown or default
         assert profile.macro_cycle.cycle_phase in ["unknown", "expansion", "slowdown", "contraction", "recovery"]
 
@@ -330,4 +400,3 @@ def test_shiller_secular_percentiles_and_zscore_computation() -> None:
     assert 0.0 <= us.valuation.pe_percentile_vs_history <= 100.0
     assert us.valuation.pe_zscore_vs_history is not None
     assert "Shiller" in us.valuation.status_summary
-
