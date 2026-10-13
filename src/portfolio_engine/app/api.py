@@ -43,6 +43,7 @@ from portfolio_engine.app.schemas import (
     YieldCurveHistoryResponse,
     EconomicCalendarResponse,
     RegionalEquityMonitorResponse,
+    CommodityMarketMonitorResponse,
 )
 from portfolio_engine.app.services import (
     ASSET_DATABASE,
@@ -61,6 +62,7 @@ from portfolio_engine.app.services import (
     get_vix_history_service,
     get_yield_curve_history_service,
     get_regional_equity_monitor_service,
+    get_commodity_market_monitor_service,
     list_experiments_service,
     list_hub_assets_service,
     lookup_hub_asset_service,
@@ -413,6 +415,20 @@ def api_get_regional_equity_monitor(
     except Exception as exc:
         raise HTTPException(
             status_code=500, detail=f"Regional equity monitor failed: {exc}"
+        ) from exc
+
+
+@app.get("/api/commodity-monitor", response_model=CommodityMarketMonitorResponse)
+def api_get_commodity_market_monitor(
+    as_of: str | None = None,
+    force_refresh: bool = False,
+) -> CommodityMarketMonitorResponse:
+    """Retrieve institutional Commodity Market Monitor across Gold, Crude Oil, and Copper."""
+    try:
+        return get_commodity_market_monitor_service(as_of=as_of, force_refresh=force_refresh)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Commodity market monitor failed: {exc}"
         ) from exc
 
 

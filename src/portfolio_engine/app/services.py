@@ -129,6 +129,14 @@ from portfolio_engine.app.schemas import (
     RegionalCreditItem,
     RegionalMomentumItem,
     RegionalCurrencyItem,
+    CommodityMarketMonitorResponse,
+    CommodityProfileItem,
+    CommodityValuationItem,
+    CommodityMacroDriversItem,
+    CommodityPhysicalFundamentalsItem,
+    CommodityPositioningItem,
+    CommodityRelativeRatioItemSchema,
+    CommodityInsightItemSchema,
 )
 from portfolio_engine.backtest import annualized_turnover, total_transaction_cost
 from portfolio_engine.data import FredProvider, InstrumentRecord, MacroPoint
@@ -4576,3 +4584,75 @@ def get_regional_equity_monitor_service(
 
     _REGIONAL_EQUITY_CACHE[cache_key] = (now_ts, response)
     return response
+
+
+# ============================================================================
+# COMMODITY MARKET MONITOR SERVICE
+# ============================================================================
+
+_COMMODITY_MONITOR_CACHE: dict[str, tuple[float, CommodityMarketMonitorResponse]] = {}
+_COMMODITY_MONITOR_CACHE_TTL = 300.0  # 5 minutes TTL
+
+
+def get_commodity_market_monitor_service(
+    data_store: Any = None,
+    as_of: str | None = None,
+    force_refresh: bool = False,
+) -> CommodityMarketMonitorResponse:
+    """Compute and format institutional Commodity Market Monitor across Gold, Oil, Copper."""
+    from portfolio_engine.analytics.commodity_monitor import (
+        compute_commodity_market_monitor,
+    )
+    from portfolio_engine.data.store import get_default_datastore
+
+    cache_key = f"{as_of or 'latest'}"
+    now_ts = time.time()
+    if (
+        not force_refresh
+        and cache_key in _COMMODITY_MONITOR_CACHE
+        and (now_ts - _COMMODITY_MONITOR_CACHE[cache_key][0]) < _COMMODITY_MONITOR_CACHE_TTL
+    ):
+        return _COMMODITY_MONITOR_CACHE[cache_key][1]
+
+    store = data_store or get_default_datastore()
+    result = compute_commodity_market_monitor(store, as_of=as_of)
+
+    # Convert dataclasses to Pydantic models
+    commodities_dict: dict[str, CommodityProfileItem] = {}
+    for cid, prof in result.commodities.items():
+        commodities_dict[cid] = CommodityProfileItem(
+            commodity_id=prof.commodity_id,
+            commodity_name=prof.commodity_name,
+            futures_symbol=prof.futures_symbol,
+            etf_proxy_symbol=prof.etf_proxy_symbol,
+            currency=prof.currency,
+            valuation=CommodityValuationItem(**prof.valuation.__dict__),
+            macro_drivers=CommodityMacroDriversItem(**prof.macro_drivers.__dict__),
+            physical_fundamentals=CommodityPhysicalFundamentalsItem(
+                **prof.physical_fundamentals.__dict__
+            ),
+            positioning=CommodityPositioningItem(**prof.positioning.__dict__),
+            composite_score=prof.composite_score,
+            regime_label=prof.regime_label,
+        )
+
+    ratios_list = [
+        CommodityRelativeRatioItemSchema(**r.__dict__)
+        for r in result.relative_ratios
+    ]
+    insights_list = [
+        CommodityInsightItemSchema(**ins.__dict__)
+        for ins in result.insights
+    ]
+
+    response = CommodityMarketMonitorResponse(
+        as_of_date=result.as_of_date,
+        commodities=commodities_dict,
+        relative_ratios=ratios_list,
+        insights=insights_list,
+        methodology_notes=result.methodology_notes,
+    )
+
+    _COMMODITY_MONITOR_CACHE[cache_key] = (now_ts, response)
+    return response
+

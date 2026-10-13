@@ -855,3 +855,39 @@ def test_regional_equity_monitor_endpoint() -> None:
     assert "cross_variable_insights" in data
     assert "methodology_notes" in data
     assert len(data["methodology_notes"]) >= 4
+
+
+def test_commodity_market_monitor_endpoint() -> None:
+    client = TestClient(app)
+    response = client.get("/api/commodity-monitor")
+    assert response.status_code == 200
+    data = response.json()
+    assert "as_of_date" in data
+    assert "commodities" in data
+    assert set(data["commodities"].keys()) == {"gold", "crude_oil", "copper"}
+
+    gold = data["commodities"]["gold"]
+    assert gold["commodity_id"] == "gold"
+    assert "valuation" in gold
+    assert "macro_drivers" in gold
+    assert "physical_fundamentals" in gold
+    assert "positioning" in gold
+    assert "composite_score" in gold
+    assert "regime_label" in gold
+    assert gold["valuation"]["nominal_price"] >= 0.0
+
+    oil = data["commodities"]["crude_oil"]
+    assert oil["commodity_id"] == "crude_oil"
+    assert oil["physical_fundamentals"]["curve_regime"] in ["backwardation", "contango", "flat"]
+
+    assert "relative_ratios" in data
+    assert len(data["relative_ratios"]) > 0
+    for r in data["relative_ratios"]:
+        assert "ratio_id" in r
+        assert "current_value" in r
+        assert "percentile_history" in r
+
+    assert "insights" in data
+    assert "methodology_notes" in data
+    assert len(data["methodology_notes"]) >= 4
+

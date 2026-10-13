@@ -1260,3 +1260,115 @@ class RegionalEquityMonitorResponse(BaseModel):
     relative_spreads_vs_us: list[RegionalRelativeSpreadItem]
     cross_variable_insights: list[CrossVariableInsightItem]
     methodology_notes: list[str]
+
+
+# ============================================================================
+# COMMODITY MARKET MONITOR SCHEMAS
+# ============================================================================
+
+class CommodityValuationItem(BaseModel):
+    """Pillar 1: Real Valuation & CPI-deflated metrics."""
+
+    nominal_price: float
+    real_price_today_usd: float
+    real_price_history_percentile: float
+    real_price_history_zscore: float
+    dist_to_10y_real_ma_pct: float | None = None
+    dist_to_200d_sma_pct: float | None = None
+    sma_200d: float | None = None
+    historical_reference: str
+    valuation_regime: str
+
+
+class CommodityMacroDriversItem(BaseModel):
+    """Pillar 2: Macroeconomic drivers and opportunity costs."""
+
+    real_yield_10y: float | None = None
+    real_yield_12m_change_bps: float | None = None
+    dollar_index: float | None = None
+    dollar_12m_change_pct: float | None = None
+    cpi_inflation_yoy_pct: float | None = None
+    macro_regime_impact: str
+    narrative: str
+
+
+class CommodityPhysicalFundamentalsItem(BaseModel):
+    """Pillar 3: Term structure, roll yield, and physical tightness."""
+
+    curve_regime: str
+    roll_yield_annualized_pct: float | None = None
+    physical_tightness_score: float
+    spot_price: float | None = None
+    front_futures_price: float | None = None
+    key_metric_label: str
+    key_metric_value: str
+    fundamental_assessment: str
+
+
+class CommodityPositioningItem(BaseModel):
+    """Pillar 4: CFTC COT speculative positioning and price momentum."""
+
+    report_date: str | None = None
+    publication_date: str | None = None
+    net_speculative_contracts: float
+    open_interest: float
+    net_speculative_pct_oi: float
+    cot_3y_percentile: float
+    cot_3y_zscore: float
+    positioning_sentiment: str
+    momentum_1m_pct: float | None = None
+    momentum_3m_pct: float | None = None
+    momentum_6m_pct: float | None = None
+    momentum_12m_pct: float | None = None
+    trend_regime: str
+
+
+class CommodityProfileItem(BaseModel):
+    """Institutional 5-pillar profile for one commodity."""
+
+    commodity_id: str
+    commodity_name: str
+    futures_symbol: str
+    etf_proxy_symbol: str
+    currency: str
+    valuation: CommodityValuationItem
+    macro_drivers: CommodityMacroDriversItem
+    physical_fundamentals: CommodityPhysicalFundamentalsItem
+    positioning: CommodityPositioningItem
+    composite_score: float
+    regime_label: str
+
+
+class CommodityRelativeRatioItemSchema(BaseModel):
+    """Cross-asset relative value ratio."""
+
+    ratio_id: str
+    ratio_name: str
+    numerator_asset: str
+    denominator_asset: str
+    current_value: float
+    historical_mean: float
+    percentile_history: float
+    zscore_history: float
+    cycle_interpretation: str
+    actionable_signal: str
+
+
+class CommodityInsightItemSchema(BaseModel):
+    """Synthesized cross-variable insight and market interaction alert."""
+
+    commodity_id: str
+    dimension: str
+    title: str
+    assessment: str
+    narrative: str
+
+
+class CommodityMarketMonitorResponse(BaseModel):
+    """Multi-Pillar Commodity Market Monitor response."""
+
+    as_of_date: str
+    commodities: dict[str, CommodityProfileItem]
+    relative_ratios: list[CommodityRelativeRatioItemSchema]
+    insights: list[CommodityInsightItemSchema]
+    methodology_notes: list[str]
