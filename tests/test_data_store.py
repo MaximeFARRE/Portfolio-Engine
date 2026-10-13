@@ -306,6 +306,53 @@ def test_data_store_ensure_market_data_and_get_aligned_prices() -> None:
     assert tr_df["SPY"].iloc[-1] > market_df["SPY"].iloc[-1]
 
 
+def test_ensure_market_data_backfills_missing_actions_for_cached_prices() -> None:
+    from portfolio_engine.data.providers import BaseDataProvider
+
+    class DummyProvider(BaseDataProvider):
+        @property
+        def name(self) -> str:
+            return "dummy"
+
+        def fetch_bars(self, symbol: str, start: date, end: date) -> list[MarketBar]:
+            raise AssertionError("Cached prices must not be fetched again")
+
+        def fetch_corporate_actions(
+            self, symbol: str, start: date, end: date
+        ) -> list[CorporateAction]:
+            return [
+                CorporateAction(
+                    symbol,
+                    datetime(2024, 1, 3, 16, 0, tzinfo=UTC),
+                    "dividend",
+                    1.0,
+                    "dummy",
+                )
+            ]
+
+    store = DataStore()
+    store.insert_market_bars(
+        [
+            MarketBar(
+                "SPY", datetime(2024, 1, 2, 16, 0, tzinfo=UTC),
+                100.0, 101.0, 99.0, 100.0, 1000.0, "dummy",
+            ),
+            MarketBar(
+                "SPY", datetime(2024, 1, 3, 16, 0, tzinfo=UTC),
+                101.0, 102.0, 100.0, 101.0, 1000.0, "dummy",
+            ),
+        ]
+    )
+
+    store.ensure_market_data(
+        "SPY", "2024-01-02", "2024-01-05", provider=DummyProvider()
+    )
+
+    actions = store.get_corporate_actions("SPY")
+    assert len(actions) == 1
+    assert actions.iloc[0]["action_type"] == "dividend"
+
+
 def test_get_default_datastore_singleton(tmp_path: Path) -> None:
     from portfolio_engine.data.store import get_default_datastore
 

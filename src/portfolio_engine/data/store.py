@@ -503,17 +503,29 @@ class DataStore:
                 [clean_sym, start_ts, end_ts],
             ).fetchone()
             count = row[0] if row else 0
-            if count < 2:
+            actions_row = self._conn.execute(
+                """
+                SELECT COUNT(*)
+                FROM corporate_actions
+                WHERE symbol = ? AND timestamp >= ? AND timestamp < ?
+                """,
+                [clean_sym, start_ts, end_ts],
+            ).fetchone()
+            actions_count = actions_row[0] if actions_row else 0
+
+            if count < 2 or actions_count == 0:
                 if active_provider is None:
                     active_provider = provider or YahooProvider()
-                bars = active_provider.fetch_bars(clean_sym, start_date, end_date)
-                if bars:
-                    self.insert_market_bars(bars)
-                actions = active_provider.fetch_corporate_actions(
-                    clean_sym, start_date, end_date
-                )
-                if actions:
-                    self.insert_corporate_actions(actions)
+                if count < 2:
+                    bars = active_provider.fetch_bars(clean_sym, start_date, end_date)
+                    if bars:
+                        self.insert_market_bars(bars)
+                if actions_count == 0:
+                    actions = active_provider.fetch_corporate_actions(
+                        clean_sym, start_date, end_date
+                    )
+                    if actions:
+                        self.insert_corporate_actions(actions)
 
     def get_aligned_prices(
         self,
