@@ -100,6 +100,8 @@ from portfolio_engine.app.schemas import (
     OptimizationResponse,
     PresetPortfolio,
     PortfolioCorrelationAnalytics,
+    PortfolioCorrelationRequest,
+    PortfolioCorrelationResponse,
     RefreshHubAssetRequest,
     RebalanceEvent,
     RebalanceStats,
@@ -3911,6 +3913,124 @@ def compare_hub_assets_service(
             symbols=symbols,
             matrix=corr_matrix_values,
         ),
+    )
+
+
+def get_correlation_service(
+    request: PortfolioCorrelationRequest, data_store: Any | None = None
+) -> PortfolioCorrelationResponse:
+    """Compute pairwise correlation matrix and institutional diversification diagnostics for assets.
+
+    Evaluates daily return Pearson correlation matrix, Choueifaty Diversification Ratio (DR),
+    volatility reduction percentage, Meucci's effective number of bets (ENB / PCA entropy),
+    and extreme pairs (strongest diversifier and redundancy).
+    """
+    from portfolio_engine.data.store import get_default_datastore
+
+    store = data_store or get_default_datastore()
+    symbols = [s.strip().upper() for s in request.symbols if s.strip()]
+    symbols = list(dict.fromkeys(symbols))
+    if len(symbols) < 2:
+        raise ValueError("Au moins 2 actifs distincts sont nécessaires pour calculer les corrélations.")
+
+    all_symbols = list(symbols)
+    if request.benchmark:
+        bench_sym = request.benchmark.strip().upper()
+        if bench_sym not in all_symbols:
+            all_symbols.append(bench_sym)
+
+    today = pd.Timestamp.now().normalize()
+    end_dt = (
+        pd.Timestamp(request.end_date).normalize()
+        if request.end_date
+        else today
+    )
+
+    period_str = request.period.upper()
+    if request.start_date:
+        start_dt = pd.Timestamp(request.start_date).normalize()
+    elif period_str == "YTD":
+        start_dt = pd.Timestamp(f"{end_dt.year}-01-01")
+    elif period_str == "1Y":
+        start_dt = end_dt - pd.DateOffset(years=1)
+    elif period_str == "2Y":
+        start_dt = end_dt - pd.DateOffset(years=2)
+    elif period_str == "3Y":
+        start_dt = end_dt - pd.DateOffset(years=3)
+    elif period_str == "5Y":
+        start_dt = end_dt - pd.DateOffset(years=5)
+    elif period_str == "10Y":
+        start_dt = end_dt - pd.DateOffset(years=10)
+    elif period_str == "20Y":
+        start_dt = end_dt - pd.DateOffset(years=20)
+    elif period_str == "MAX":
+        start_dt = pd.Timestamp("1990-01-01")
+    else:
+        start_dt = end_dt - pd.DateOffset(years=1)
+
+    start_str = start_dt.strftime("%Y-%m-%d")
+    end_str = end_dt.strftime("%Y-%m-%d")
+
+    market_prices, tr_prices = store.get_aligned_prices(
+        all_symbols, start=start_str, end=end_str
+    )
+
+    if tr_prices.empty or len(tr_prices) < 2:
+        raise ValueError(f"Historique de prix insuffisant pour la période {start_str} à {end_str}.")
+
+    # Calculate simple returns on total return prices (dividends/splits included per Quant rules)
+    returns_df = tr_prices.pct_change().dropna()
+    if returns_df.empty or len(returns_df) < 2:
+        raise ValueError("Données de rendements insuffisantes pour calculer les corrélations.")
+
+    # Labels
+    labels = {s: _get_asset_name(s) for s in all_symbols}
+    if request.benchmark and request.benchmark.upper() in labels:
+        labels[request.benchmark.upper()] = f"{labels[request.benchmark.upper()]} (Benchmark)"
+
+    # Portfolio weights for diversification analytics
+    if request.weights:
+        raw_weights = {s.upper(): float(request.weights[s]) for s in request.weights if s.upper() in symbols}
+        tot_w = sum(raw_weights.values()) or 1.0
+        norm_weights = {s: raw_weights.get(s, 0.0) / tot_w for s in symbols}
+    else:
+        eq_w = 1.0 / len(symbols)
+        norm_weights = {s: eq_w for s in symbols}
+
+    analytics_dict = compute_portfolio_correlation_analytics(
+        returns_df=returns_df,
+        weights=norm_weights,
+        periods_per_year=PERIODS_PER_YEAR,
+        labels=labels,
+    )
+
+    min_pair_obj = (
+        CorrelationPair(**analytics_dict["min_correlation_pair"])
+        if analytics_dict.get("min_correlation_pair")
+        else None
+    )
+    max_pair_obj = (
+        CorrelationPair(**analytics_dict["max_correlation_pair"])
+        if analytics_dict.get("max_correlation_pair")
+        else None
+    )
+
+    return PortfolioCorrelationResponse(
+        status="SUCCESS",
+        start_date=tr_prices.index[0].strftime("%Y-%m-%d"),
+        end_date=tr_prices.index[-1].strftime("%Y-%m-%d"),
+        observations=len(returns_df),
+        symbols=analytics_dict["symbols"],
+        matrix=analytics_dict["matrix"],
+        labels=analytics_dict["labels"],
+        asset_volatilities=analytics_dict["asset_volatilities"],
+        portfolio_weights=norm_weights,
+        average_correlation=analytics_dict["average_correlation"],
+        diversification_ratio=analytics_dict["diversification_ratio"],
+        volatility_reduction_pct=analytics_dict["volatility_reduction_pct"],
+        effective_number_of_bets=analytics_dict["effective_number_of_bets"],
+        min_correlation_pair=min_pair_obj,
+        max_correlation_pair=max_pair_obj,
     )
 
 

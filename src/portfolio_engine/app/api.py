@@ -45,6 +45,8 @@ from portfolio_engine.app.schemas import (
     RegionalEquityMonitorResponse,
     CommodityMarketMonitorResponse,
     FixedIncomeMonitorResponse,
+    PortfolioCorrelationRequest,
+    PortfolioCorrelationResponse,
 )
 from portfolio_engine.app.services import (
     ASSET_DATABASE,
@@ -56,6 +58,7 @@ from portfolio_engine.app.services import (
     compute_validation_simulation,
     delete_hub_asset_service,
     generate_app_tearsheet,
+    get_correlation_service,
     get_economic_calendar_service,
     get_experiment_service,
     get_fear_and_greed_service,
@@ -393,6 +396,21 @@ def api_compare_hub_assets(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Comparison failed: {exc}") from exc
+
+
+@app.post("/api/correlation", response_model=PortfolioCorrelationResponse)
+def api_get_portfolio_correlation(
+    request: PortfolioCorrelationRequest,
+) -> PortfolioCorrelationResponse:
+    """Compute pairwise correlation matrix and institutional diversification diagnostics for assets."""
+    try:
+        return get_correlation_service(request)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Correlation analysis failed: {exc}"
+        ) from exc
 
 
 @app.get("/api/economic-calendar", response_model=EconomicCalendarResponse)

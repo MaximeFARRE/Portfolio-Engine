@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 import pandas as pd
 import pytest
@@ -89,6 +89,8 @@ async def test_mcp_tool_listing_and_discovery(mem_store: DataStore) -> None:
     assert "get_data_quality" in tool_names
     assert "get_audit_trail" in tool_names
     assert "compare_instruments" in tool_names
+    assert "get_portfolio_correlation" in tool_names
+    assert "get_correlation_matrix" in tool_names
 
 
 @pytest.mark.anyio
@@ -606,6 +608,82 @@ async def test_mcp_fixed_income_monitor(mem_store: DataStore) -> None:
     assert isinstance(res_err, CallToolResult)
     assert res_err.structured_content["status"] == "error"
     assert res_err.structured_content["error_code"] == "INVALID_ARGUMENTS"
+
+
+@pytest.mark.anyio
+async def test_mcp_portfolio_correlation(mem_store: DataStore) -> None:
+    # 1. Validation errors on empty or single symbol
+    server = create_mcp_server(role=McpRole.READ, store=mem_store)
+    res_err1 = await server.call_tool("get_portfolio_correlation", {"symbols": ["SPY"]})
+    assert isinstance(res_err1, CallToolResult)
+    assert res_err1.structured_content["status"] == "error"
+    assert res_err1.structured_content["error_code"] == "INVALID_ARGUMENTS"
+
+    res_err2 = await server.call_tool("get_portfolio_correlation", {"symbols": []})
+    assert isinstance(res_err2, CallToolResult)
+    assert res_err2.structured_content["status"] == "error"
+    assert res_err2.structured_content["error_code"] == "INVALID_ARGUMENTS"
+
+    # 2. Populate store with SPY and TLT data (60 bars each + corporate action)
+    mem_store.insert_instruments([
+        InstrumentRecord(
+            symbol="TLT",
+            name="iShares 20+ Year Treasury Bond ETF",
+            asset_class="etf",
+            currency="USD",
+            exchange="NASDAQ",
+        )
+    ])
+    now = datetime.now(UTC)
+    bars: list[MarketBar] = []
+    for i in range(60):
+        ts = now - timedelta(days=60 - i)
+        spy_px = 400.0 + (i * 0.5)
+        tlt_px = 100.0 - (i * 0.2)
+        bars.append(MarketBar(symbol="SPY", timestamp=ts, open=spy_px, high=spy_px + 1.0, low=spy_px - 1.0, close=spy_px, volume=1000.0, provider="test"))
+        bars.append(MarketBar(symbol="TLT", timestamp=ts, open=tlt_px, high=tlt_px + 1.0, low=tlt_px - 1.0, close=tlt_px, volume=1000.0, provider="test"))
+    mem_store.insert_market_bars(bars)
+    mem_store.insert_corporate_actions([
+        CorporateAction(symbol="SPY", timestamp=now - timedelta(days=30), action_type="dividend", value=1.0, provider="test"),
+        CorporateAction(symbol="TLT", timestamp=now - timedelta(days=30), action_type="dividend", value=0.5, provider="test"),
+    ])
+
+    # 3. Valid correlation call
+    res = await server.call_tool("get_portfolio_correlation", {"symbols": ["SPY", "TLT"], "period": "1Y"})
+    assert isinstance(res, CallToolResult)
+    assert not res.is_error
+    data = res.structured_content
+    assert data["status"] == "SUCCESS"
+    assert data["symbols"] == ["SPY", "TLT"]
+    assert len(data["matrix"]) == 2
+    assert data["matrix"][0][0] == pytest.approx(1.0)
+    assert data["matrix"][1][1] == pytest.approx(1.0)
+    assert data["portfolio_weights"] == {"SPY": 0.5, "TLT": 0.5}
+    assert data["diversification_ratio"] > 0.0
+    assert "volatility_reduction_pct" in data
+    assert data["effective_number_of_bets"] > 0.0
+    assert data["observations"] >= 20
+
+    # 4. Custom weights
+    res_weighted = await server.call_tool(
+        "get_portfolio_correlation",
+        {"symbols": ["SPY", "TLT"], "weights": {"SPY": 0.8, "TLT": 0.2}},
+    )
+    assert isinstance(res_weighted, CallToolResult)
+    assert not res_weighted.is_error
+    data_w = res_weighted.structured_content
+    assert data_w["portfolio_weights"]["SPY"] == pytest.approx(0.8)
+    assert data_w["portfolio_weights"]["TLT"] == pytest.approx(0.2)
+
+    # 5. Call via alias get_correlation_matrix
+    res_alias = await server.call_tool(
+        "get_correlation_matrix",
+        {"symbols": ["SPY", "TLT"]},
+    )
+    assert isinstance(res_alias, CallToolResult)
+    assert not res_alias.is_error
+    assert res_alias.structured_content["status"] == "SUCCESS"
+    assert res_alias.structured_content["symbols"] == ["SPY", "TLT"]
 
 
 

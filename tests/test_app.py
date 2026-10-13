@@ -945,3 +945,54 @@ def test_fixed_income_monitor_endpoint() -> None:
     assert len(data["methodology_notes"]) >= 4
 
 
+def test_portfolio_correlation_endpoint(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Test POST /api/correlation endpoint for validation and institutional metrics."""
+    from datetime import UTC, datetime, timedelta
+    from portfolio_engine.data import CorporateAction, DataStore, InstrumentRecord, MarketBar
+
+    store = DataStore(":memory:")
+    store.insert_instruments([
+        InstrumentRecord(symbol="SPY", name="SPY", asset_class="etf", currency="USD", exchange="NYSE Arca"),
+        InstrumentRecord(symbol="TLT", name="TLT", asset_class="etf", currency="USD", exchange="NASDAQ"),
+    ])
+    now = datetime.now(UTC)
+    bars = []
+    for i in range(60):
+        ts = now - timedelta(days=60 - i)
+        bars.append(MarketBar(symbol="SPY", timestamp=ts, open=400.0 + i, high=402.0 + i, low=398.0 + i, close=400.0 + i, volume=1000.0, provider="test"))
+        bars.append(MarketBar(symbol="TLT", timestamp=ts, open=100.0 - i * 0.2, high=101.0 - i * 0.2, low=99.0 - i * 0.2, close=100.0 - i * 0.2, volume=1000.0, provider="test"))
+    store.insert_market_bars(bars)
+    store.insert_corporate_actions([
+        CorporateAction(symbol="SPY", timestamp=now - timedelta(days=30), action_type="dividend", value=1.0, provider="test"),
+        CorporateAction(symbol="TLT", timestamp=now - timedelta(days=30), action_type="dividend", value=0.5, provider="test"),
+    ])
+
+    monkeypatch.setattr("portfolio_engine.data.store.get_default_datastore", lambda *a, **kw: store)
+
+    client = TestClient(app)
+
+    # 1. Error on fewer than 2 symbols
+    resp_err = client.post("/api/correlation", json={"symbols": ["SPY"]})
+    assert resp_err.status_code == 422
+
+    # 2. Valid request
+    resp_ok = client.post(
+        "/api/correlation",
+        json={
+            "symbols": ["SPY", "TLT"],
+            "weights": {"SPY": 0.6, "TLT": 0.4},
+            "period": "1Y",
+        },
+    )
+    assert resp_ok.status_code == 200
+    data = resp_ok.json()
+    assert data["status"] == "SUCCESS"
+    assert data["symbols"] == ["SPY", "TLT"]
+    assert len(data["matrix"]) == 2
+    assert data["portfolio_weights"]["SPY"] == pytest.approx(0.6)
+    assert data["portfolio_weights"]["TLT"] == pytest.approx(0.4)
+    assert data["diversification_ratio"] > 0.0
+    assert "volatility_reduction_pct" in data
+    assert data["effective_number_of_bets"] > 0.0
+
+

@@ -711,6 +711,37 @@ class PortfolioCorrelationAnalytics(BaseModel):
     max_correlation_pair: CorrelationPair | None = None
 
 
+class PortfolioCorrelationRequest(BaseModel):
+    """Request payload to compute correlation matrix and diversification diagnostics."""
+
+    symbols: list[str] = Field(..., min_length=2)
+    weights: dict[str, float] | None = None
+    period: Literal["YTD", "1Y", "2Y", "3Y", "5Y", "10Y", "20Y", "MAX"] = "1Y"
+    start_date: str | None = None
+    end_date: str | None = None
+    benchmark: str | None = None
+
+
+class PortfolioCorrelationResponse(BaseModel):
+    """Response payload containing correlation matrix and institutional diversification analytics."""
+
+    status: str = "SUCCESS"
+    start_date: str
+    end_date: str
+    observations: int
+    symbols: list[str]
+    matrix: list[list[float]]
+    labels: dict[str, str] = Field(default_factory=dict)
+    asset_volatilities: dict[str, float] = Field(default_factory=dict)
+    portfolio_weights: dict[str, float] = Field(default_factory=dict)
+    average_correlation: float
+    diversification_ratio: float
+    volatility_reduction_pct: float
+    effective_number_of_bets: float | None = None
+    min_correlation_pair: CorrelationPair | None = None
+    max_correlation_pair: CorrelationPair | None = None
+
+
 class BacktestResponse(BaseModel):
     """Comprehensive in-sample analysis response for Portfolio Studio."""
 

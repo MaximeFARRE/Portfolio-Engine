@@ -927,6 +927,137 @@ def create_mcp_server(
             ).to_dict()
 
     @tool()
+    def get_portfolio_correlation(
+        symbols: list[str],
+        weights: dict[str, float] | None = None,
+        period: str = "1Y",
+        start_date: str | None = None,
+        end_date: str | None = None,
+        benchmark: str | None = None,
+    ) -> dict[str, Any]:
+        """Compute pairwise correlation matrix and institutional diversification diagnostics for assets.
+
+        Evaluates daily return Pearson correlation matrix, Choueifaty Diversification Ratio (DR),
+        volatility reduction percentage, Meucci's effective number of bets (ENB / PCA entropy),
+        and extreme pairs (strongest diversifier and redundancy).
+
+        Parameters:
+            symbols: List of at least two asset tickers (e.g. ['SPY', 'TLT', 'GLD']).
+            weights: Optional portfolio weights dict (e.g. {'SPY': 0.4, 'TLT': 0.4, 'GLD': 0.2}).
+                     Defaults to equal weighting across symbols if omitted.
+            period: Horizon shortcut ('YTD', '1Y', '2Y', '3Y', '5Y', '10Y', '20Y', 'MAX').
+            start_date: Optional explicit ISO start date ('YYYY-MM-DD'). Overrides period.
+            end_date: Optional explicit ISO end date ('YYYY-MM-DD'). Defaults to latest available.
+            benchmark: Optional benchmark ticker (e.g. 'SPY') to include in the correlation matrix.
+
+        Returns:
+            Dictionary containing:
+            - symbols: Ordered list of tickers in matrix
+            - matrix: 2D Pearson correlation matrix
+            - labels: Ticker to asset name mapping
+            - asset_volatilities: Annualized volatility per constituent
+            - portfolio_weights: Normalized weights used for portfolio diversification metrics
+            - average_correlation: Mean off-diagonal pairwise correlation
+            - diversification_ratio: Choueifaty Diversification Ratio (DR = sum(w_i * sigma_i) / sigma_p)
+            - volatility_reduction_pct: % of constituent risk eliminated by diversification
+            - effective_number_of_bets: Meucci's effective number of uncorrelated bets (PCA entropy)
+            - min_correlation_pair: Pair with lowest correlation (strongest portfolio diversifier)
+            - max_correlation_pair: Pair with highest correlation (potential redundancy)
+            - observations: Number of trading days evaluated
+            - start_date, end_date: Effective date range
+        """
+        t0 = time.perf_counter()
+        tool_name = "get_portfolio_correlation"
+        args = {
+            "symbols": symbols,
+            "weights": weights,
+            "period": period,
+            "start_date": start_date,
+            "end_date": end_date,
+            "benchmark": benchmark,
+        }
+        try:
+            check_permission(McpRole.READ, active_role)
+
+            if not symbols or len(symbols) < 2:
+                raise McpError(
+                    code=McpErrorCode.INVALID_ARGUMENTS,
+                    message="At least 2 distinct symbols are required to compute correlations.",
+                    suggestion="Pass at least two symbols, e.g. symbols=['SPY', 'TLT'].",
+                )
+
+            from portfolio_engine.app.schemas import PortfolioCorrelationRequest
+            from portfolio_engine.app.services import get_correlation_service
+
+            req = PortfolioCorrelationRequest(
+                symbols=symbols,
+                weights=weights,
+                period=period.upper(),  # type: ignore[arg-type]
+                start_date=start_date,
+                end_date=end_date,
+                benchmark=benchmark,
+            )
+            res = get_correlation_service(req, data_store=data_store)
+            result = res.model_dump()
+            result["status"] = "SUCCESS"
+
+            if audit:
+                audit.record(
+                    tool_name=tool_name,
+                    role=active_role.name,
+                    arguments=args,
+                    status="SUCCESS",
+                    duration_ms=(time.perf_counter() - t0) * 1000.0,
+                )
+            return result
+        except McpError as exc:
+            if audit:
+                audit.record(
+                    tool_name=tool_name,
+                    role=active_role.name,
+                    arguments=args,
+                    status="ERROR",
+                    duration_ms=(time.perf_counter() - t0) * 1000.0,
+                    error_code=exc.code,
+                    error_message=exc.message,
+                )
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            if audit:
+                audit.record(
+                    tool_name=tool_name,
+                    role=active_role.name,
+                    arguments=args,
+                    status="ERROR",
+                    duration_ms=(time.perf_counter() - t0) * 1000.0,
+                    error_code=McpErrorCode.INTERNAL_ERROR.value,
+                    error_message=str(exc),
+                )
+            return McpError(
+                code=McpErrorCode.INTERNAL_ERROR,
+                message=f"Failed to compute portfolio correlation: {exc}",
+            ).to_dict()
+
+    @tool()
+    def get_correlation_matrix(
+        symbols: list[str],
+        weights: dict[str, float] | None = None,
+        period: str = "1Y",
+        start_date: str | None = None,
+        end_date: str | None = None,
+        benchmark: str | None = None,
+    ) -> dict[str, Any]:
+        """Alias for get_portfolio_correlation to compute pairwise correlation matrix and diversification."""
+        return get_portfolio_correlation(
+            symbols=symbols,
+            weights=weights,
+            period=period,
+            start_date=start_date,
+            end_date=end_date,
+            benchmark=benchmark,
+        )
+
+    @tool()
     def refresh_instrument(symbol: str, history_years: int = 10) -> dict[str, Any]:
         """Refresh market bars and corporate actions up to the current date."""
         t0 = time.perf_counter()
