@@ -688,6 +688,29 @@ class RebalanceStats(BaseModel):
     events: list[RebalanceEvent] = Field(default_factory=list)
 
 
+class CorrelationPair(BaseModel):
+    """Pair of financial assets and their pairwise correlation."""
+
+    asset_a: str
+    asset_b: str
+    correlation: float
+
+
+class PortfolioCorrelationAnalytics(BaseModel):
+    """Pairwise correlation matrix and diversification diagnostics for backtest assets."""
+
+    symbols: list[str]
+    matrix: list[list[float]]
+    labels: dict[str, str] = Field(default_factory=dict)
+    asset_volatilities: dict[str, float] = Field(default_factory=dict)
+    average_correlation: float
+    diversification_ratio: float
+    volatility_reduction_pct: float
+    effective_number_of_bets: float | None = None
+    min_correlation_pair: CorrelationPair | None = None
+    max_correlation_pair: CorrelationPair | None = None
+
+
 class BacktestResponse(BaseModel):
     """Comprehensive in-sample analysis response for Portfolio Studio."""
 
@@ -719,6 +742,7 @@ class BacktestResponse(BaseModel):
     monthly_returns: dict[str, dict[str, float]]
     drawdown_episodes: list[DrawdownEpisode] = Field(default_factory=list)
     macro_attribution: MacroRegimeAttributionSummary | None = None
+    correlation_analytics: PortfolioCorrelationAnalytics | None = None
 
 
 class TearsheetRequest(BaseModel):

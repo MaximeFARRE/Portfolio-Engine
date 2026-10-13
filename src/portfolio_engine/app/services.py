@@ -28,6 +28,7 @@ from portfolio_engine import (
     capm_regression,
     check_portfolio_health,
     component_risk_contribution,
+    compute_portfolio_correlation_analytics,
     drawdown_series,
     equal_risk_contribution,
     equal_weight,
@@ -76,6 +77,7 @@ from portfolio_engine.app.schemas import (
     BenchmarkComparisonResult,
     BootstrapMetricStats,
     CandidateDto,
+    CorrelationPair,
     CostSensitivityPoint,
     DeleteHubAssetResponse,
     DrawdownEpisode,
@@ -97,6 +99,7 @@ from portfolio_engine.app.schemas import (
     OptimizationRequest,
     OptimizationResponse,
     PresetPortfolio,
+    PortfolioCorrelationAnalytics,
     RefreshHubAssetRequest,
     RebalanceEvent,
     RebalanceStats,
@@ -1771,6 +1774,26 @@ def run_studio_analysis(request: BacktestRequest) -> BacktestResponse:
             "Could not compute Point-in-Time macro regime attribution: %s", err
         )
 
+    # Correlation & diversification diagnostics
+    correlation_analytics = None
+    try:
+        corr_returns = risky_returns.copy()
+        corr_labels = {t: _get_asset_name(t) for t in risky_returns.columns}
+        if bench_nav is not None and request.benchmark and request.benchmark not in corr_returns.columns:
+            bench_ret_series = simple_returns(bench_nav).dropna()
+            corr_returns[request.benchmark] = bench_ret_series
+            corr_labels[request.benchmark] = f"{_get_asset_name(request.benchmark)} (Benchmark)"
+        corr_data = compute_portfolio_correlation_analytics(
+            returns_df=corr_returns,
+            weights=weights_dict,
+            portfolio_volatility_annual=port_kpis.annual_volatility,
+            periods_per_year=PERIODS_PER_YEAR,
+            labels=corr_labels,
+        )
+        correlation_analytics = PortfolioCorrelationAnalytics(**corr_data)
+    except Exception as err:
+        logger.warning("Could not compute portfolio correlation analytics: %s", err)
+
     run_id = uuid4().hex
     response = BacktestResponse(
         run_id=run_id,
@@ -1829,6 +1852,7 @@ def run_studio_analysis(request: BacktestRequest) -> BacktestResponse:
         monthly_returns=monthly_data,
         drawdown_episodes=compute_drawdown_episodes(portfolio_nav),
         macro_attribution=macro_attribution,
+        correlation_analytics=correlation_analytics,
     )
     STUDIO_ANALYSIS_RUNS[run_id] = StudioAnalysisRun(portfolio_nav, bench_nav)
     return response

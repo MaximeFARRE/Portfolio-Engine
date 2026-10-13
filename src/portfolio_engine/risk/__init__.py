@@ -7,6 +7,9 @@ from portfolio_engine.risk.covariance import (
 )
 from portfolio_engine.risk.metrics import (
     component_risk_contribution,
+    compute_portfolio_correlation_analytics,
+    diversification_ratio,
+    effective_number_of_bets,
     historical_cvar,
     historical_var,
     marginal_risk_contribution,
@@ -16,6 +19,9 @@ from portfolio_engine.risk.metrics import (
 
 __all__ = [
     "component_risk_contribution",
+    "compute_portfolio_correlation_analytics",
+    "diversification_ratio",
+    "effective_number_of_bets",
     "ewma_covariance",
     "historical_cvar",
     "historical_var",

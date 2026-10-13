@@ -81,3 +81,58 @@ def test_risk_decomposition_rejects_indefinite_covariance() -> None:
 
     with pytest.raises(ValueError, match="positive semidefinite"):
         portfolio_volatility(weights, indefinite)
+
+
+def test_diversification_ratio_and_effective_number_of_bets() -> None:
+    from portfolio_engine.risk import (
+        compute_portfolio_correlation_analytics,
+        diversification_ratio,
+        effective_number_of_bets,
+    )
+
+    # 1. Uncorrelated assets with equal volatility
+    w = pd.Series([0.5, 0.5], index=["A", "B"])
+    # diag = [0.04, 0.04], cov_off = 0 => port_var = 0.5^2*0.04 + 0.5^2*0.04 = 0.02 => port_vol = sqrt(0.02)
+    # weighted_vol = 0.5*0.2 + 0.5*0.2 = 0.2
+    # DR = 0.2 / sqrt(0.02) = sqrt(2) ~ 1.4142
+    uncorr_cov = pd.DataFrame(
+        [[0.04, 0.0], [0.0, 0.04]], index=["A", "B"], columns=["A", "B"]
+    )
+    dr = diversification_ratio(w, uncorr_cov)
+    assert dr == pytest.approx(math.sqrt(2.0), abs=1e-4)
+
+    # Effective number of bets for 2 uncorrelated assets should be exactly 2.0
+    enb_uncorr = effective_number_of_bets(uncorr_cov)
+    assert enb_uncorr == pytest.approx(2.0, abs=1e-3)
+
+    # 2. Perfectly correlated assets (corr = 1) => DR = 1.0, ENB = 1.0
+    perf_cov = pd.DataFrame(
+        [[0.04, 0.04], [0.04, 0.04]], index=["A", "B"], columns=["A", "B"]
+    )
+    dr_perf = diversification_ratio(w, perf_cov)
+    assert dr_perf == pytest.approx(1.0, abs=1e-4)
+    enb_perf = effective_number_of_bets(perf_cov)
+    assert enb_perf == pytest.approx(1.0, abs=1e-3)
+
+    # 3. compute_portfolio_correlation_analytics with return dataframe
+    dates = pd.date_range("2024-01-01", periods=100, freq="B")
+    ret_df = pd.DataFrame(
+        {
+            "A": [0.01, -0.01] * 50,
+            "B": [-0.01, 0.01] * 50,  # perfectly anti-correlated with A
+        },
+        index=dates,
+    )
+    analytics = compute_portfolio_correlation_analytics(
+        returns_df=ret_df,
+        weights={"A": 0.5, "B": 0.5},
+        periods_per_year=252.0,
+    )
+    assert analytics["symbols"] == ["A", "B"]
+    assert analytics["matrix"][0][0] == 1.0
+    assert analytics["matrix"][0][1] == pytest.approx(-1.0, abs=1e-3)
+    assert analytics["average_correlation"] == pytest.approx(-1.0, abs=1e-3)
+    assert analytics["min_correlation_pair"] is not None
+    assert analytics["min_correlation_pair"]["correlation"] == pytest.approx(-1.0, abs=1e-3)
+    assert analytics["volatility_reduction_pct"] > 50.0  # huge diversification benefit
+

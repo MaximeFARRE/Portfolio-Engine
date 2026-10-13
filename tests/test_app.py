@@ -235,9 +235,14 @@ def test_analysis_service_and_endpoint(mock_aligned_prices: pd.DataFrame) -> Non
     assert res["trading_summary"]["fill_count"] > 0
     assert res["trading_summary"]["total_transaction_cost"] > 0.0
     assert res["trading_summary"]["annualized_turnover"] > 0.0
-    assert "rebalance_stats" in res
     assert res["rebalance_stats"] is not None
     assert res["rebalance_stats"]["total_rebalances"] >= 0
+    assert "correlation_analytics" in res
+    assert res["correlation_analytics"] is not None
+    assert "matrix" in res["correlation_analytics"]
+    assert len(res["correlation_analytics"]["symbols"]) >= 3
+    assert res["correlation_analytics"]["diversification_ratio"] >= 1.0
+    assert -1.0 <= res["correlation_analytics"]["average_correlation"] <= 1.0
     assert len(res["rebalance_stats"]["events"]) > 0
     assert res["data_source"] == "Yahoo Finance (unversioned)"
     assert (
