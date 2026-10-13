@@ -2272,6 +2272,88 @@ def create_mcp_server(
             ).to_dict()
 
     @tool()
+    def get_fixed_income_monitor(
+        pillar: str | None = None,
+        as_of: str | None = None,
+        force_refresh: bool = False,
+    ) -> dict[str, Any]:
+        """Retrieve institutional Fixed Income, Credit and Inflation Market Monitor.
+
+        Provides 5 comprehensive institutional dimensions:
+        1. Sovereign Rates & ACM Term Premium: US yield curve (2Y, 5Y, 10Y, 30Y), TIPS real yields (5Y, 10Y),
+           NY Fed Adrian, Crump & Moench (ACM) term premium decomposition (10Y Yield = Expected Short Rates + Term Premium),
+           and European sovereign yields (ECB deposit rate, Bund 10Y, OAT/Bund spread, BTP/Bund spread).
+        2. Curve Dynamics & Slope Regimes: 10Y-2Y, 10Y-3M, 30Y-5Y spreads, and empirical 4-state classification
+           (Bull Steepening, Bear Steepening, Bull Flattening, Bear Flattening) over 1M/3M/12M horizons.
+        3. Credit Risk Remuneration & OAS: Option-adjusted spreads by rating across US IG, BBB, BB, HY (Master II)
+           and Euro IG / Euro HY, with 10Y/20Y Point-in-Time percentiles, quality spread (HY - IG), and complacency alerts.
+        4. Inflation Nominal vs Real: 5Y and 10Y Breakevens, 5Y5Y Forward Inflation Expectations, Fisher decomposition,
+           and bond allocation verdict (Nominal vs TIPS).
+        5. Credit Conditions & Systemic Stress: Chicago Fed NFCI / ANFCI, Fed Senior Loan Officer Survey (SLOOS net % tightening),
+           and commercial bank credit growth YoY.
+        6. Relative Value & Cross-Asset Arbitrages: Equity Risk Premium (ERP US vs 10Y nominal and real),
+           HY Yield / Treasury multiple, and Breakeven vs inflation target.
+
+        Args:
+            pillar: Optional specific pillar filter: 'rates', 'curve', 'credit', 'inflation', 'credit_conditions', 'relative_value', or None for all.
+            as_of: Optional Point-in-Time observation cutoff (YYYY-MM-DD) preventing look-ahead bias.
+            force_refresh: Force bypass cache and recompute metrics.
+        """
+        t0 = time.perf_counter()
+        tool_name = "get_fixed_income_monitor"
+        args = {"pillar": pillar, "as_of": as_of, "force_refresh": force_refresh}
+        try:
+            check_permission(McpRole.READ, active_role)
+            from portfolio_engine.app.services import (
+                get_fixed_income_monitor_service,
+            )
+
+            res = get_fixed_income_monitor_service(
+                data_store=data_store, as_of=as_of, force_refresh=force_refresh
+            )
+            result = res.model_dump()
+            result["status"] = "COMPLETED"
+
+            clean_pil = pillar.strip().lower() if pillar and pillar.strip() else None
+            valid_pillars = ["rates", "curve", "credit", "inflation", "credit_conditions", "relative_value"]
+            if clean_pil:
+                if clean_pil not in valid_pillars:
+                    raise McpError(
+                        code=McpErrorCode.INVALID_ARGUMENTS,
+                        message=f"Unknown pillar '{clean_pil}'. Must be one of: {valid_pillars}",
+                        suggestion=f"Choose from: {valid_pillars}.",
+                    )
+                result["filtered_pillar"] = clean_pil
+                result["selected_pillar_data"] = result.get(clean_pil)
+
+            if audit:
+                audit.record(
+                    tool_name=tool_name,
+                    role=active_role.name,
+                    arguments=args,
+                    status="SUCCESS",
+                    duration_ms=(time.perf_counter() - t0) * 1000.0,
+                )
+            return result
+        except McpError as exc:
+            if audit:
+                audit.record(
+                    tool_name=tool_name,
+                    role=active_role.name,
+                    arguments=args,
+                    status="ERROR",
+                    duration_ms=(time.perf_counter() - t0) * 1000.0,
+                    error_code=exc.code,
+                    error_message=exc.message,
+                )
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(
+                code=McpErrorCode.INTERNAL_ERROR,
+                message=f"Failed to fetch fixed income monitor: {exc}",
+            ).to_dict()
+
+    @tool()
     def get_macro_series(
         series_ids: list[str],
         start_date: str = "2015-01-01",

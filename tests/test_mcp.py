@@ -567,6 +567,48 @@ async def test_mcp_commodity_market_monitor(mem_store: DataStore) -> None:
     assert res_inv.structured_content["error_code"] == "INVALID_ARGUMENTS"
 
 
+@pytest.mark.anyio
+async def test_mcp_fixed_income_monitor(mem_store: DataStore) -> None:
+    server = create_mcp_server(
+        role=McpRole.READ,
+        store=mem_store,
+    )
+
+    # 1. Full monitor call
+    res = await server.call_tool("get_fixed_income_monitor", {})
+    assert isinstance(res, CallToolResult)
+    assert not res.is_error
+    data = res.structured_content
+    assert data["status"] == "COMPLETED"
+    assert "as_of_date" in data
+    assert "rates" in data
+    assert "curve" in data
+    assert "credit" in data
+    assert "inflation" in data
+    assert "credit_conditions" in data
+    assert "relative_value" in data
+    assert "insights" in data
+
+    # 2. Filter by specific pillar
+    res_rates = await server.call_tool(
+        "get_fixed_income_monitor", {"pillar": "rates"}
+    )
+    assert isinstance(res_rates, CallToolResult)
+    assert not res_rates.is_error
+    data_rates = res_rates.structured_content
+    assert data_rates["filtered_pillar"] == "rates"
+    assert "us_yields" in data_rates["selected_pillar_data"]
+
+    # 3. Invalid pillar
+    res_err = await server.call_tool(
+        "get_fixed_income_monitor", {"pillar": "crypto_unsupported"}
+    )
+    assert isinstance(res_err, CallToolResult)
+    assert res_err.structured_content["status"] == "error"
+    assert res_err.structured_content["error_code"] == "INVALID_ARGUMENTS"
+
+
+
 
 
 

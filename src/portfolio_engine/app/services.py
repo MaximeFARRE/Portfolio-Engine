@@ -137,6 +137,16 @@ from portfolio_engine.app.schemas import (
     CommodityPositioningItem,
     CommodityRelativeRatioItemSchema,
     CommodityInsightItemSchema,
+    FixedIncomeMonitorResponse,
+    FixedIncomeRatesPillarSchema,
+    FixedIncomeYieldCurvePointSchema,
+    FixedIncomeCurveDynamicsPillarSchema,
+    FixedIncomeCreditSpreadsPillarSchema,
+    FixedIncomeCreditRatingPointSchema,
+    FixedIncomeInflationPillarSchema,
+    FixedIncomeCreditConditionsPillarSchema,
+    FixedIncomeRelativeValueItemSchema,
+    FixedIncomeInsightItemSchema,
 )
 from portfolio_engine.backtest import annualized_turnover, total_transaction_cost
 from portfolio_engine.data import FredProvider, InstrumentRecord, MacroPoint
@@ -4655,4 +4665,104 @@ def get_commodity_market_monitor_service(
 
     _COMMODITY_MONITOR_CACHE[cache_key] = (now_ts, response)
     return response
+
+
+# ============================================================================
+# FIXED INCOME, CREDIT & INFLATION MONITOR SERVICE
+# ============================================================================
+
+_FIXED_INCOME_MONITOR_CACHE: dict[str, tuple[float, FixedIncomeMonitorResponse]] = {}
+_FIXED_INCOME_MONITOR_CACHE_TTL = 300.0  # 5 minutes TTL
+
+
+def get_fixed_income_monitor_service(
+    data_store: Any = None,
+    as_of: str | None = None,
+    force_refresh: bool = False,
+) -> FixedIncomeMonitorResponse:
+    """Compute and format institutional Fixed Income, Credit & Inflation Market Monitor."""
+    from portfolio_engine.analytics.fixed_income_monitor import (
+        compute_fixed_income_monitor,
+    )
+    from portfolio_engine.data.store import get_default_datastore
+
+    cache_key = f"{as_of or 'latest'}"
+    now_ts = time.time()
+    if (
+        not force_refresh
+        and cache_key in _FIXED_INCOME_MONITOR_CACHE
+        and (now_ts - _FIXED_INCOME_MONITOR_CACHE[cache_key][0]) < _FIXED_INCOME_MONITOR_CACHE_TTL
+    ):
+        return _FIXED_INCOME_MONITOR_CACHE[cache_key][1]
+
+    store = data_store or get_default_datastore()
+    result = compute_fixed_income_monitor(store, as_of=as_of)
+
+    # Convert dataclasses to Pydantic models
+    rates_schema = FixedIncomeRatesPillarSchema(
+        us_fed_funds=result.rates.us_fed_funds,
+        us_yields={
+            k: FixedIncomeYieldCurvePointSchema(**v.__dict__)
+            for k, v in result.rates.us_yields.items()
+        },
+        us_10y_real_yield=result.rates.us_10y_real_yield,
+        us_10y_nominal_yield=result.rates.us_10y_nominal_yield,
+        acm_term_premium_10y=result.rates.acm_term_premium_10y,
+        acm_expected_short_rates_10y=result.rates.acm_expected_short_rates_10y,
+        acm_narrative=result.rates.acm_narrative,
+        europe_ecb_deposit_rate=result.rates.europe_ecb_deposit_rate,
+        europe_ecb_refi_rate=result.rates.europe_ecb_refi_rate,
+        europe_bund_10y=result.rates.europe_bund_10y,
+        europe_oat_10y=result.rates.europe_oat_10y,
+        europe_btp_10y=result.rates.europe_btp_10y,
+        europe_oat_bund_spread_bps=result.rates.europe_oat_bund_spread_bps,
+        europe_btp_bund_spread_bps=result.rates.europe_btp_bund_spread_bps,
+        key_takeaway=result.rates.key_takeaway,
+    )
+
+    curve_schema = FixedIncomeCurveDynamicsPillarSchema(**result.curve.__dict__)
+
+    credit_schema = FixedIncomeCreditSpreadsPillarSchema(
+        ratings={
+            k: FixedIncomeCreditRatingPointSchema(**v.__dict__)
+            for k, v in result.credit.ratings.items()
+        },
+        composite_credit_regime=result.credit.composite_credit_regime,
+        hy_spread_bps=result.credit.hy_spread_bps,
+        ig_spread_bps=result.credit.ig_spread_bps,
+        quality_spread_hy_ig_bps=result.credit.quality_spread_hy_ig_bps,
+        narrative=result.credit.narrative,
+    )
+
+    inflation_schema = FixedIncomeInflationPillarSchema(**result.inflation.__dict__)
+
+    credit_cond_schema = FixedIncomeCreditConditionsPillarSchema(
+        **result.credit_conditions.__dict__
+    )
+
+    rv_list = [
+        FixedIncomeRelativeValueItemSchema(**rv.__dict__)
+        for rv in result.relative_value
+    ]
+
+    insights_list = [
+        FixedIncomeInsightItemSchema(**ins.__dict__)
+        for ins in result.insights
+    ]
+
+    response = FixedIncomeMonitorResponse(
+        as_of_date=result.as_of_date,
+        rates=rates_schema,
+        curve=curve_schema,
+        credit=credit_schema,
+        inflation=inflation_schema,
+        credit_conditions=credit_cond_schema,
+        relative_value=rv_list,
+        insights=insights_list,
+        methodology_notes=result.methodology_notes,
+    )
+
+    _FIXED_INCOME_MONITOR_CACHE[cache_key] = (now_ts, response)
+    return response
+
 

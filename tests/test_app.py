@@ -897,3 +897,46 @@ def test_commodity_market_monitor_endpoint() -> None:
     assert "methodology_notes" in data
     assert len(data["methodology_notes"]) >= 4
 
+
+def test_fixed_income_monitor_endpoint() -> None:
+    client = TestClient(app)
+    response = client.get("/api/fixed-income-monitor")
+    assert response.status_code == 200
+    data = response.json()
+    assert "as_of_date" in data
+    assert "rates" in data
+    assert "curve" in data
+    assert "credit" in data
+    assert "inflation" in data
+    assert "credit_conditions" in data
+    assert "relative_value" in data
+    assert "insights" in data
+    assert "methodology_notes" in data
+
+    # Check Rates pillar
+    rates = data["rates"]
+    assert rates["us_10y_nominal_yield"] > 0
+    assert rates["us_10y_real_yield"] > 0
+    assert "10Y" in rates["us_yields"]
+
+    # Check Curve pillar
+    curve = data["curve"]
+    assert "curve_regime" in curve
+    assert "regime_label" in curve
+
+    # Check Credit pillar
+    credit = data["credit"]
+    assert credit["hy_spread_bps"] > 0
+    assert "us_ig" in credit["ratings"]
+    assert "us_hy" in credit["ratings"]
+
+    # Check Inflation pillar
+    inf = data["inflation"]
+    assert inf["breakeven_10y_pct"] > 0
+    assert inf["forward_5y5y_pct"] > 0
+
+    assert len(data["relative_value"]) >= 3
+    assert len(data["insights"]) >= 2
+    assert len(data["methodology_notes"]) >= 4
+
+

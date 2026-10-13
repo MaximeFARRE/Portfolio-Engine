@@ -1375,3 +1375,129 @@ class CommodityMarketMonitorResponse(BaseModel):
     relative_ratios: list[CommodityRelativeRatioItemSchema]
     insights: list[CommodityInsightItemSchema]
     methodology_notes: list[str]
+
+
+# ============================================================================
+# FIXED INCOME & CREDIT MARKET MONITOR SCHEMAS
+# ============================================================================
+
+class FixedIncomeYieldCurvePointSchema(BaseModel):
+    maturity: str
+    yield_pct: float
+    chg_1m_bps: float | None = None
+    chg_3m_bps: float | None = None
+    chg_12m_bps: float | None = None
+    percentile_history: float | None = None
+    zscore_history: float | None = None
+
+
+class FixedIncomeRatesPillarSchema(BaseModel):
+    us_fed_funds: float
+    us_yields: dict[str, FixedIncomeYieldCurvePointSchema]
+    us_10y_real_yield: float
+    us_10y_nominal_yield: float
+    acm_term_premium_10y: float | None = None
+    acm_expected_short_rates_10y: float | None = None
+    acm_narrative: str
+    europe_ecb_deposit_rate: float
+    europe_ecb_refi_rate: float | None = None
+    europe_bund_10y: float | None = None
+    europe_oat_10y: float | None = None
+    europe_btp_10y: float | None = None
+    europe_oat_bund_spread_bps: float | None = None
+    europe_btp_bund_spread_bps: float | None = None
+    key_takeaway: str
+
+
+class FixedIncomeCurveDynamicsPillarSchema(BaseModel):
+    spread_10y_2y_bps: float
+    spread_10y_3m_bps: float
+    spread_30y_5y_bps: float | None = None
+    chg_10y2y_1m_bps: float | None = None
+    chg_10y2y_3m_bps: float | None = None
+    chg_10y2y_12m_bps: float | None = None
+    curve_regime: str
+    regime_label: str
+    regime_description: str
+    historical_percentile_10y2y: float
+    historical_zscore_10y2y: float
+    inversion_status: str
+
+
+class FixedIncomeCreditRatingPointSchema(BaseModel):
+    rating_id: str
+    name: str
+    current_oas_bps: float
+    chg_1m_bps: float | None = None
+    chg_3m_bps: float | None = None
+    chg_6m_bps: float | None = None
+    chg_12m_bps: float | None = None
+    percentile_history: float = 50.0
+    zscore_history: float = 0.0
+    risk_assessment: str = "Neutre"
+
+
+class FixedIncomeCreditSpreadsPillarSchema(BaseModel):
+    ratings: dict[str, FixedIncomeCreditRatingPointSchema]
+    composite_credit_regime: str
+    hy_spread_bps: float
+    ig_spread_bps: float
+    quality_spread_hy_ig_bps: float
+    narrative: str
+
+
+class FixedIncomeInflationPillarSchema(BaseModel):
+    breakeven_5y_pct: float
+    breakeven_10y_pct: float
+    forward_5y5y_pct: float
+    real_yield_5y_pct: float
+    real_yield_10y_pct: float
+    nominal_10y_pct: float
+    fisher_implied_inflation_pct: float
+    chg_breakeven_10y_3m_bps: float | None = None
+    breakeven_10y_percentile: float
+    inflation_anchoring_assessment: str
+    bond_arbitrage_verdict: str
+
+
+class FixedIncomeCreditConditionsPillarSchema(BaseModel):
+    nfci_index: float | None = None
+    anfci_index: float | None = None
+    sloos_net_tightening_pct: float | None = None
+    bank_credit_growth_yoy_pct: float | None = None
+    financial_stress_regime: str
+    bank_lending_assessment: str
+
+
+class FixedIncomeRelativeValueItemSchema(BaseModel):
+    metric_id: str
+    metric_name: str
+    current_value: float
+    historical_mean: float
+    historical_percentile: float
+    zscore: float
+    signal: str
+    interpretation: str
+
+
+class FixedIncomeInsightItemSchema(BaseModel):
+    insight_id: str
+    dimension: str
+    assessment: str
+    narrative: str
+    severity: str
+
+
+class FixedIncomeMonitorResponse(BaseModel):
+    """Institutional Multi-Pillar Fixed Income, Credit and Inflation Monitor Response."""
+
+    as_of_date: str
+    rates: FixedIncomeRatesPillarSchema
+    curve: FixedIncomeCurveDynamicsPillarSchema
+    credit: FixedIncomeCreditSpreadsPillarSchema
+    inflation: FixedIncomeInflationPillarSchema
+    credit_conditions: FixedIncomeCreditConditionsPillarSchema
+    relative_value: list[FixedIncomeRelativeValueItemSchema]
+    insights: list[FixedIncomeInsightItemSchema]
+    methodology_notes: list[str]
+
