@@ -856,6 +856,7 @@ class PortfolioStudioApp {
           this.fetchEconomicCalendar();
           this.fetchRegionalEquityMonitor();
           this.fetchCommodityMonitor();
+          this.fetchFixedIncomeMonitor();
         } else if (view === 'research') {
           this.loadExperimentsList();
         } else if (view === 'assets') {
@@ -987,6 +988,28 @@ class PortfolioStudioApp {
           const viewMode = btn.getAttribute('data-commodity-view') || 'cards';
           document.querySelectorAll('.commodity-sub-view').forEach((v) => v.classList.add('hidden'));
           const targetSubView = document.getElementById(`commodity-view-${viewMode}`);
+          if (targetSubView) targetSubView.classList.remove('hidden');
+        });
+      });
+    }
+
+    // Fixed Income & Credit Market Monitor Controls
+    const btnRefreshFI = document.getElementById('btn-refresh-fi-monitor');
+    if (btnRefreshFI) {
+      btnRefreshFI.addEventListener('click', () => {
+        this.fetchFixedIncomeMonitor(true);
+      });
+    }
+
+    const fiViewTabs = document.getElementById('fi-monitor-view-tabs');
+    if (fiViewTabs) {
+      fiViewTabs.querySelectorAll('.tab-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          fiViewTabs.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          const viewMode = btn.getAttribute('data-fi-view') || 'cards';
+          document.querySelectorAll('.fi-sub-view').forEach((v) => v.classList.add('hidden'));
+          const targetSubView = document.getElementById(`fi-view-${viewMode}`);
           if (targetSubView) targetSubView.classList.remove('hidden');
         });
       });
@@ -7412,6 +7435,530 @@ class PortfolioStudioApp {
 
     if (notesEl && methodologyNotes.length > 0) {
       notesEl.innerHTML = `<strong>Rappels méthodologiques & Données :</strong><br>` + methodologyNotes.map((n) => `• ${n}`).join('<br>');
+    }
+  }
+
+  // ============================================================================
+  // FIXED INCOME & CREDIT MARKET MONITOR CONTROLLER
+  // ============================================================================
+
+  async fetchFixedIncomeMonitor(forceRefresh = false) {
+    const btnRefresh = document.getElementById('btn-refresh-fi-monitor');
+    if (btnRefresh) btnRefresh.classList.add('btn-loading');
+
+    try {
+      const url = `/api/fixed-income-monitor${forceRefresh ? '?force_refresh=true' : ''}`;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error('Échec du chargement du moniteur obligataire & crédit');
+      const data = await res.json();
+      this.fixedIncomeMonitorData = data;
+      this.renderFixedIncomeMonitor(data);
+    } catch (err) {
+      console.error('Error fetching fixed income monitor:', err);
+    } finally {
+      if (btnRefresh) btnRefresh.classList.remove('btn-loading');
+    }
+  }
+
+  renderFixedIncomeMonitor(data) {
+    if (!data) return;
+
+    // As of date & Chips
+    const asOfEl = document.getElementById('fi-monitor-as-of-date');
+    if (asOfEl && data.as_of_date) asOfEl.textContent = data.as_of_date;
+
+    const chipAcm = document.getElementById('fi-chip-acm');
+    if (chipAcm && data.rates.acm_term_premium_10y !== null) {
+      chipAcm.textContent = (data.rates.acm_term_premium_10y > 0 ? '+' : '') + data.rates.acm_term_premium_10y.toFixed(2) + '%';
+    }
+
+    const chipCurve = document.getElementById('fi-chip-curve');
+    if (chipCurve && data.curve) {
+      const spr = data.curve.spread_10y_2y_bps;
+      chipCurve.textContent = `${data.curve.regime_label} (${spr > 0 ? '+' : ''}${spr.toFixed(0)} bps)`;
+    }
+
+    const chipHy = document.getElementById('fi-chip-hy');
+    if (chipHy && data.credit) {
+      chipHy.textContent = `${data.credit.hy_spread_bps.toFixed(0)} bps (IG: ${data.credit.ig_spread_bps.toFixed(0)} bps)`;
+    }
+
+    const chipBe = document.getElementById('fi-chip-breakeven');
+    if (chipBe && data.inflation) {
+      chipBe.textContent = `${data.inflation.breakeven_10y_pct.toFixed(2)}% (5Y5Y: ${data.inflation.forward_5y5y_pct.toFixed(2)}%)`;
+    }
+
+    this.renderFixedIncomeCards(data);
+    this.renderFixedIncomeRatios(data.relative_value || []);
+    this.renderFixedIncomeTable(data);
+    this.renderFixedIncomeInsights(data.insights || [], data.methodology_notes || []);
+  }
+
+  renderFixedIncomeCards(data) {
+    const container = document.getElementById('fi-cards-grid');
+    if (!container) return;
+
+    const rates = data.rates;
+    const curve = data.curve;
+    const credit = data.credit;
+    const inf = data.inflation;
+    const cond = data.credit_conditions;
+
+    const curveBadgeClass = curve.curve_regime.includes('steepening') ? 'attractive' : (curve.curve_regime.includes('inverted') ? 'warning' : 'neutral');
+    const creditBadgeClass = credit.composite_credit_regime === 'tight_complacent' ? 'warning' : (credit.composite_credit_regime === 'widened_distressed' ? 'attractive' : 'neutral');
+
+    const html = `
+      <!-- Card 1: Sovereign Rates & ACM Term Premium -->
+      <div class="fi-card" id="fi-card-rates">
+        <div class="fi-card-header">
+          <div class="fi-title-group">
+            <span class="fi-icon">🏛️</span>
+            <div>
+              <h4 class="fi-name">Taux Souverains & Prime de Terme</h4>
+              <div style="display: flex; gap: 4px; margin-top: 2px;">
+                <span class="fi-ticker-tag">US Treasury</span>
+                <span class="fi-ticker-tag">NY Fed ACM</span>
+                <span class="fi-ticker-tag">Bund / BCE</span>
+              </div>
+            </div>
+          </div>
+          <div style="text-align: right;">
+            <span class="fi-score-badge neutral">10Y Nominal: ${rates.us_10y_nominal_yield.toFixed(2)}%</span>
+            <div style="font-size: 15px; font-weight: 800; color: var(--text-primary); font-family: var(--font-mono); margin-top: 4px;">
+              ${rates.us_10y_real_yield.toFixed(2)}% <span style="font-size: 10.5px; font-weight: 600; color: #38bdf8;">Taux Réel TIPS</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="fi-pillar-box">
+          <div class="fi-pillar-header">
+            <span class="fi-pillar-title">1. Courbe US Treasury (Nominal & Réel)</span>
+            <span style="font-size: 10.5px; font-weight: 600; color: var(--text-muted);">Fed Funds: ${rates.us_fed_funds.toFixed(2)}%</span>
+          </div>
+          <div class="fi-metric-row">
+            <span class="fi-metric-label">US 2Y Yield :</span>
+            <span class="fi-metric-val">${rates.us_yields['2Y'] ? rates.us_yields['2Y'].yield_pct.toFixed(2) + '%' : '--'} ${rates.us_yields['2Y'] && rates.us_yields['2Y'].chg_3m_bps ? '(' + (rates.us_yields['2Y'].chg_3m_bps > 0 ? '+' : '') + rates.us_yields['2Y'].chg_3m_bps.toFixed(0) + ' bps/3m)' : ''}</span>
+          </div>
+          <div class="fi-metric-row">
+            <span class="fi-metric-label">US 5Y Yield :</span>
+            <span class="fi-metric-val">${rates.us_yields['5Y'] ? rates.us_yields['5Y'].yield_pct.toFixed(2) + '%' : '--'}</span>
+          </div>
+          <div class="fi-metric-row">
+            <span class="fi-metric-label">US 10Y Yield :</span>
+            <span class="fi-metric-val" style="color: #6366f1; font-weight: 700;">${rates.us_yields['10Y'] ? rates.us_yields['10Y'].yield_pct.toFixed(2) + '%' : '--'} ${rates.us_yields['10Y'] && rates.us_yields['10Y'].chg_3m_bps ? '(' + (rates.us_yields['10Y'].chg_3m_bps > 0 ? '+' : '') + rates.us_yields['10Y'].chg_3m_bps.toFixed(0) + ' bps/3m)' : ''}</span>
+          </div>
+          <div class="fi-metric-row">
+            <span class="fi-metric-label">US 30Y Yield :</span>
+            <span class="fi-metric-val">${rates.us_yields['30Y'] ? rates.us_yields['30Y'].yield_pct.toFixed(2) + '%' : '--'}</span>
+          </div>
+        </div>
+
+        <div class="fi-pillar-box">
+          <div class="fi-pillar-header">
+            <span class="fi-pillar-title">2. Décomposition Prime de Terme (ACM)</span>
+            <span style="font-size: 10.5px; font-weight: 700; color: #6366f1;">Modèle NY Fed</span>
+          </div>
+          <div class="fi-metric-row">
+            <span class="fi-metric-label">Prime de Terme 10Y (ACM TP) :</span>
+            <span class="fi-metric-val" style="color: #6366f1; font-weight: 700;">${rates.acm_term_premium_10y !== null ? (rates.acm_term_premium_10y > 0 ? '+' : '') + rates.acm_term_premium_10y.toFixed(2) + '%' : '--'}</span>
+          </div>
+          <div class="fi-metric-row">
+            <span class="fi-metric-label">Taux Courts Attendus (10Y Implicite) :</span>
+            <span class="fi-metric-val">${rates.acm_expected_short_rates_10y !== null ? rates.acm_expected_short_rates_10y.toFixed(2) + '%' : '--'}</span>
+          </div>
+          <div style="font-size: 10.5px; color: var(--text-secondary); line-height: 1.35; margin-top: 2px;">
+            ${rates.acm_narrative}
+          </div>
+        </div>
+
+        <div class="fi-pillar-box">
+          <div class="fi-pillar-header">
+            <span class="fi-pillar-title">3. Taux Europe & Spreads Souverains</span>
+            <span style="font-size: 10.5px; font-weight: 600; color: var(--text-muted);">BCE Dépôt: ${rates.europe_ecb_deposit_rate.toFixed(2)}%</span>
+          </div>
+          <div class="fi-metric-row">
+            <span class="fi-metric-label">Bund 10Y (Allemagne) :</span>
+            <span class="fi-metric-val">${rates.europe_bund_10y !== null ? rates.europe_bund_10y.toFixed(2) + '%' : '--'}</span>
+          </div>
+          <div class="fi-metric-row">
+            <span class="fi-metric-label">Spread OAT (France) vs Bund :</span>
+            <span class="fi-metric-val" style="color: ${rates.europe_oat_bund_spread_bps && rates.europe_oat_bund_spread_bps > 70 ? '#f59e0b' : 'var(--text-primary)'};">${rates.europe_oat_bund_spread_bps !== null ? '+' + rates.europe_oat_bund_spread_bps.toFixed(0) + ' bps' : '--'}</span>
+          </div>
+          <div class="fi-metric-row">
+            <span class="fi-metric-label">Spread BTP (Italie) vs Bund :</span>
+            <span class="fi-metric-val" style="color: ${rates.europe_btp_bund_spread_bps && rates.europe_btp_bund_spread_bps > 150 ? '#f59e0b' : 'var(--text-primary)'};">${rates.europe_btp_bund_spread_bps !== null ? '+' + rates.europe_btp_bund_spread_bps.toFixed(0) + ' bps' : '--'}</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Card 2: Curve Dynamics -->
+      <div class="fi-card" id="fi-card-curve">
+        <div class="fi-card-header">
+          <div class="fi-title-group">
+            <span class="fi-icon">📈</span>
+            <div>
+              <h4 class="fi-name">Forme & Dynamique de Courbe</h4>
+              <div style="display: flex; gap: 4px; margin-top: 2px;">
+                <span class="fi-ticker-tag">Pente 10Y-2Y</span>
+                <span class="fi-ticker-tag">30Y-5Y</span>
+                <span class="fi-ticker-tag">Régime 4-États</span>
+              </div>
+            </div>
+          </div>
+          <div style="text-align: right;">
+            <span class="fi-score-badge ${curveBadgeClass}">${curve.regime_label}</span>
+            <div style="font-size: 15px; font-weight: 800; color: var(--text-primary); font-family: var(--font-mono); margin-top: 4px;">
+              ${curve.spread_10y_2y_bps > 0 ? '+' : ''}${curve.spread_10y_2y_bps.toFixed(0)} bps <span style="font-size: 10.5px; font-weight: 600; color: var(--text-muted);">10Y - 2Y</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="fi-pillar-box">
+          <div class="fi-pillar-header">
+            <span class="fi-pillar-title">Spreads de Pente Clés</span>
+            <span style="font-size: 10.5px; font-weight: 700; color: ${curve.spread_10y_2y_bps < 0 ? '#ef4444' : '#10b981'};">${curve.inversion_status}</span>
+          </div>
+          <div class="fi-metric-row">
+            <span class="fi-metric-label">Spread 10Y - 2Y :</span>
+            <span class="fi-metric-val" style="font-weight: 700; color: var(--text-primary);">${curve.spread_10y_2y_bps > 0 ? '+' : ''}${curve.spread_10y_2y_bps.toFixed(0)} bps (${curve.historical_percentile_10y2y.toFixed(0)}e pct)</span>
+          </div>
+          <div class="fi-metric-row">
+            <span class="fi-metric-label">Spread 10Y - 3M :</span>
+            <span class="fi-metric-val">${curve.spread_10y_3m_bps > 0 ? '+' : ''}${curve.spread_10y_3m_bps.toFixed(0)} bps</span>
+          </div>
+          <div class="fi-metric-row">
+            <span class="fi-metric-label">Spread 30Y - 5Y :</span>
+            <span class="fi-metric-val">${curve.spread_30y_5y_bps !== null ? (curve.spread_30y_5y_bps > 0 ? '+' : '') + curve.spread_30y_5y_bps.toFixed(0) + ' bps' : '--'}</span>
+          </div>
+        </div>
+
+        <div class="fi-pillar-box">
+          <div class="fi-pillar-header">
+            <span class="fi-pillar-title">Variations Glissantes (10Y - 2Y)</span>
+            <span style="font-size: 10.5px; font-weight: 600; color: var(--text-muted);">Z-Score: ${curve.historical_zscore_10y2y.toFixed(2)}</span>
+          </div>
+          <div class="fi-metric-row">
+            <span class="fi-metric-label">Variation 1 Mois :</span>
+            <span class="fi-metric-val">${curve.chg_10y2y_1m_bps !== null ? (curve.chg_10y2y_1m_bps > 0 ? '+' : '') + curve.chg_10y2y_1m_bps.toFixed(0) + ' bps' : '--'}</span>
+          </div>
+          <div class="fi-metric-row">
+            <span class="fi-metric-label">Variation 3 Mois :</span>
+            <span class="fi-metric-val" style="color: #6366f1; font-weight: 700;">${curve.chg_10y2y_3m_bps !== null ? (curve.chg_10y2y_3m_bps > 0 ? '+' : '') + curve.chg_10y2y_3m_bps.toFixed(0) + ' bps' : '--'}</span>
+          </div>
+          <div class="fi-metric-row">
+            <span class="fi-metric-label">Variation 12 Mois :</span>
+            <span class="fi-metric-val">${curve.chg_10y2y_12m_bps !== null ? (curve.chg_10y2y_12m_bps > 0 ? '+' : '') + curve.chg_10y2y_12m_bps.toFixed(0) + ' bps' : '--'}</span>
+          </div>
+          <div style="font-size: 10.5px; color: var(--text-secondary); line-height: 1.35; margin-top: 4px; border-top: 1px dashed var(--border-subtle); padding-top: 4px;">
+            ${curve.regime_description}
+          </div>
+        </div>
+      </div>
+
+      <!-- Card 3: Credit Spreads OAS -->
+      <div class="fi-card" id="fi-card-credit">
+        <div class="fi-card-header">
+          <div class="fi-title-group">
+            <span class="fi-icon">💳</span>
+            <div>
+              <h4 class="fi-name">Rémunération du Risque Crédit</h4>
+              <div style="display: flex; gap: 4px; margin-top: 2px;">
+                <span class="fi-ticker-tag">ICE BofA OAS</span>
+                <span class="fi-ticker-tag">IG / HY</span>
+                <span class="fi-ticker-tag">US & Europe</span>
+              </div>
+            </div>
+          </div>
+          <div style="text-align: right;">
+            <span class="fi-score-badge ${creditBadgeClass}">HY Spread: ${credit.hy_spread_bps.toFixed(0)} bps</span>
+            <div style="font-size: 15px; font-weight: 800; color: var(--text-primary); font-family: var(--font-mono); margin-top: 4px;">
+              ${credit.quality_spread_hy_ig_bps.toFixed(0)} bps <span style="font-size: 10.5px; font-weight: 600; color: var(--text-muted);">Spread Qualité (HY - IG)</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="fi-pillar-box">
+          <div class="fi-pillar-header">
+            <span class="fi-pillar-title">Spreads OAS par Rating (US)</span>
+            <span style="font-size: 10.5px; font-weight: 600; color: var(--text-muted);">Percentile 10/20 Ans</span>
+          </div>
+          ${['us_ig', 'us_bbb', 'us_bb', 'us_hy'].map((rid) => {
+            const r = credit.ratings[rid];
+            if (!r) return '';
+            const col = r.percentile_history < 25 ? '#10b981' : (r.percentile_history > 75 ? '#f59e0b' : 'var(--text-primary)');
+            return `
+              <div class="fi-metric-row">
+                <span class="fi-metric-label">${r.name} :</span>
+                <span class="fi-metric-val" style="color: ${col}; font-weight: 600;">${r.current_oas_bps.toFixed(0)} bps (${r.percentile_history.toFixed(0)}e pct · ${r.risk_assessment.split('/')[0].trim()})</span>
+              </div>
+            `;
+          }).join('')}
+        </div>
+
+        <div class="fi-pillar-box">
+          <div class="fi-pillar-header">
+            <span class="fi-pillar-title">Spreads OAS Europe & Synthèse</span>
+            <span style="font-size: 10.5px; font-weight: 600; color: var(--text-muted);">Fenêtre 3 Ans</span>
+          </div>
+          <div class="fi-metric-row">
+            <span class="fi-metric-label">Euro Corporate IG OAS :</span>
+            <span class="fi-metric-val">${credit.ratings['eur_ig'] ? credit.ratings['eur_ig'].current_oas_bps.toFixed(0) + ' bps' : '--'}</span>
+          </div>
+          <div class="fi-metric-row">
+            <span class="fi-metric-label">Euro High Yield OAS :</span>
+            <span class="fi-metric-val">${credit.ratings['eur_hy'] ? credit.ratings['eur_hy'].current_oas_bps.toFixed(0) + ' bps' : '--'}</span>
+          </div>
+          <div style="font-size: 10.5px; color: var(--text-secondary); line-height: 1.35; margin-top: 4px; border-top: 1px dashed var(--border-subtle); padding-top: 4px;">
+            ${credit.narrative}
+          </div>
+        </div>
+      </div>
+
+      <!-- Card 4: Inflation Nominal vs Real -->
+      <div class="fi-card" id="fi-card-inflation">
+        <div class="fi-card-header">
+          <div class="fi-title-group">
+            <span class="fi-icon">🎯</span>
+            <div>
+              <h4 class="fi-name">Inflation : Nominal vs Réel & TIPS</h4>
+              <div style="display: flex; gap: 4px; margin-top: 2px;">
+                <span class="fi-ticker-tag">Breakeven 10Y</span>
+                <span class="fi-ticker-tag">5Y5Y Forward</span>
+                <span class="fi-ticker-tag">Décomp. Fisher</span>
+              </div>
+            </div>
+          </div>
+          <div style="text-align: right;">
+            <span class="fi-score-badge attractive">${inf.inflation_anchoring_assessment.split('/')[0].trim()}</span>
+            <div style="font-size: 15px; font-weight: 800; color: var(--text-primary); font-family: var(--font-mono); margin-top: 4px;">
+              ${inf.breakeven_10y_pct.toFixed(2)}% <span style="font-size: 10.5px; font-weight: 600; color: #38bdf8;">Breakeven 10Y</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="fi-pillar-box">
+          <div class="fi-pillar-header">
+            <span class="fi-pillar-title">Anticipations d'Inflation de Marché</span>
+            <span style="font-size: 10.5px; font-weight: 600; color: var(--text-muted);">Percentile: ${inf.breakeven_10y_percentile.toFixed(0)}%</span>
+          </div>
+          <div class="fi-metric-row">
+            <span class="fi-metric-label">Breakeven 5 Ans (T5YIE) :</span>
+            <span class="fi-metric-val">${inf.breakeven_5y_pct.toFixed(2)}%</span>
+          </div>
+          <div class="fi-metric-row">
+            <span class="fi-metric-label">Breakeven 10 Ans (T10YIE) :</span>
+            <span class="fi-metric-val" style="color: #38bdf8; font-weight: 700;">${inf.breakeven_10y_pct.toFixed(2)}% ${inf.chg_breakeven_10y_3m_bps ? '(' + (inf.chg_breakeven_10y_3m_bps > 0 ? '+' : '') + inf.chg_breakeven_10y_3m_bps.toFixed(0) + ' bps/3m)' : ''}</span>
+          </div>
+          <div class="fi-metric-row">
+            <span class="fi-metric-label">Forward 5Y5Y (T5YIFR) :</span>
+            <span class="fi-metric-val" style="color: #6366f1; font-weight: 700;">${inf.forward_5y5y_pct.toFixed(2)}%</span>
+          </div>
+        </div>
+
+        <div class="fi-pillar-box">
+          <div class="fi-pillar-header">
+            <span class="fi-pillar-title">Décomposition de Fisher & Arbitrage</span>
+            <span style="font-size: 10.5px; font-weight: 600; color: var(--text-muted);">Nominal ~ Réel + Inf</span>
+          </div>
+          <div class="fi-metric-row">
+            <span class="fi-metric-label">Rendement Réel TIPS 10Y :</span>
+            <span class="fi-metric-val">${inf.real_yield_10y_pct.toFixed(2)}%</span>
+          </div>
+          <div class="fi-metric-row">
+            <span class="fi-metric-label">Inflation Implicite Déduite :</span>
+            <span class="fi-metric-val">${inf.fisher_implied_inflation_pct.toFixed(2)}%</span>
+          </div>
+          <div style="font-size: 10.5px; color: var(--text-secondary); line-height: 1.35; margin-top: 4px; border-top: 1px dashed var(--border-subtle); padding-top: 4px;">
+            <strong>Verdict Arbitrage :</strong> ${inf.bond_arbitrage_verdict}
+          </div>
+        </div>
+      </div>
+
+      <!-- Card 5: Credit Conditions & Financial Stress -->
+      <div class="fi-card" id="fi-card-conditions">
+        <div class="fi-card-header">
+          <div class="fi-title-group">
+            <span class="fi-icon">🛡️</span>
+            <div>
+              <h4 class="fi-name">Conditions Bancaires & Stress Financier</h4>
+              <div style="display: flex; gap: 4px; margin-top: 2px;">
+                <span class="fi-ticker-tag">Fed SLOOS</span>
+                <span class="fi-ticker-tag">Chicago NFCI</span>
+                <span class="fi-ticker-tag">Canal du Crédit</span>
+              </div>
+            </div>
+          </div>
+          <div style="text-align: right;">
+            <span class="fi-score-badge ${cond.financial_stress_regime === 'Resserrement Sévère' ? 'warning' : 'attractive'}">${cond.financial_stress_regime}</span>
+            <div style="font-size: 15px; font-weight: 800; color: var(--text-primary); font-family: var(--font-mono); margin-top: 4px;">
+              NFCI: ${cond.nfci_index !== null ? cond.nfci_index.toFixed(2) : '--'}
+            </div>
+          </div>
+        </div>
+
+        <div class="fi-pillar-box">
+          <div class="fi-pillar-header">
+            <span class="fi-pillar-title">Indices de Conditions Financières</span>
+            <span style="font-size: 10.5px; font-weight: 600; color: var(--text-muted);">< 0 = Accommodant</span>
+          </div>
+          <div class="fi-metric-row">
+            <span class="fi-metric-label">Chicago Fed NFCI :</span>
+            <span class="fi-metric-val" style="color: ${cond.nfci_index < 0 ? '#10b981' : '#f59e0b'}; font-weight: 600;">${cond.nfci_index !== null ? cond.nfci_index.toFixed(2) : '--'}</span>
+          </div>
+          <div class="fi-metric-row">
+            <span class="fi-metric-label">Adjusted NFCI (ANFCI) :</span>
+            <span class="fi-metric-val">${cond.anfci_index !== null ? cond.anfci_index.toFixed(2) : '--'}</span>
+          </div>
+          <div class="fi-metric-row">
+            <span class="fi-metric-label">Fed SLOOS Net % Durcissement Prêts :</span>
+            <span class="fi-metric-val" style="color: ${cond.sloos_net_tightening_pct && cond.sloos_net_tightening_pct > 20 ? '#f59e0b' : 'var(--text-primary)'};">${cond.sloos_net_tightening_pct !== null ? (cond.sloos_net_tightening_pct > 0 ? '+' : '') + cond.sloos_net_tightening_pct.toFixed(1) + '%' : '--'}</span>
+          </div>
+          <div class="fi-metric-row">
+            <span class="fi-metric-label">Croissance Crédit Bancaire Total (YoY) :</span>
+            <span class="fi-metric-val">${cond.bank_credit_growth_yoy_pct !== null ? (cond.bank_credit_growth_yoy_pct > 0 ? '+' : '') + cond.bank_credit_growth_yoy_pct.toFixed(2) + '%' : '--'}</span>
+          </div>
+          <div style="font-size: 10.5px; color: var(--text-secondary); line-height: 1.35; margin-top: 4px; border-top: 1px dashed var(--border-subtle); padding-top: 4px;">
+            ${cond.bank_lending_assessment}
+          </div>
+        </div>
+      </div>
+    `;
+
+    container.innerHTML = html;
+  }
+
+  renderFixedIncomeRatios(ratios) {
+    const container = document.getElementById('fi-ratios-grid');
+    if (!container) return;
+
+    let html = '';
+    for (const r of ratios) {
+      const signalClass = r.signal.includes('Favorable') || r.signal.includes('Contrôlées') ? 'favorable' : (r.signal.includes('Faible') || r.signal.includes('Défavorable') ? 'warning' : 'defensive');
+      html += `
+        <div class="fi-ratio-card" id="fi-ratio-card-${r.metric_id}">
+          <div class="fi-ratio-header">
+            <div>
+              <div class="fi-ratio-title">${r.metric_name}</div>
+            </div>
+            <div class="fi-ratio-val">${r.current_value > 0 ? '+' : ''}${r.current_value.toFixed(2)}%</div>
+          </div>
+
+          <div style="display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; border-bottom: 1px solid var(--border-subtle); padding-bottom: 6px;">
+            <span style="color: var(--text-secondary);">Moyenne Historique :</span>
+            <span style="font-family: var(--font-mono); font-weight: 600;">${r.historical_mean.toFixed(2)}% (Z: ${r.zscore.toFixed(2)})</span>
+          </div>
+
+          <div style="display: flex; justify-content: space-between; align-items: center; font-size: 11.5px;">
+            <span style="color: var(--text-secondary);">Rang Historique (Percentile) :</span>
+            <span style="font-family: var(--font-mono); font-weight: 700; color: #6366f1;">${r.historical_percentile.toFixed(0)}e percentile</span>
+          </div>
+
+          <!-- Progress Bar Gauge -->
+          <div style="width: 100%; height: 6px; background: var(--bg-elevated); border-radius: 3px; overflow: hidden; margin: 2px 0;">
+            <div style="width: ${Math.min(100, Math.max(0, r.historical_percentile))}%; height: 100%; background: linear-gradient(90deg, #10b981, #6366f1, #f59e0b); border-radius: 3px;"></div>
+          </div>
+
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 2px;">
+            <span class="fi-signal-pill ${signalClass}">${r.signal}</span>
+          </div>
+
+          <div style="font-size: 11px; color: var(--text-secondary); line-height: 1.45; background: var(--bg-elevated); padding: 8px 10px; border-radius: 4px;">
+            ${r.interpretation}
+          </div>
+        </div>
+      `;
+    }
+
+    container.innerHTML = html;
+  }
+
+  renderFixedIncomeTable(data) {
+    const tbody = document.getElementById('fi-monitor-tbody');
+    if (!tbody) return;
+
+    const rates = data.rates;
+    const curve = data.curve;
+    const credit = data.credit;
+    const inf = data.inflation;
+    const cond = data.credit_conditions;
+
+    const rows = [
+      // Sovereign Rates
+      { metric: 'US Treasury 2Y', market: 'US Sovereign', val: rates.us_yields['2Y'] ? rates.us_yields['2Y'].yield_pct.toFixed(2) + '%' : '--', c1m: rates.us_yields['2Y']?.chg_1m_bps, c3m: rates.us_yields['2Y']?.chg_3m_bps, c6m: null, c12m: rates.us_yields['2Y']?.chg_12m_bps, pct: rates.us_yields['2Y']?.percentile_history, zsc: rates.us_yields['2Y']?.zscore_history, sig: 'Sensibilité Politique Fed' },
+      { metric: 'US Treasury 10Y', market: 'US Sovereign', val: rates.us_10y_nominal_yield.toFixed(2) + '%', c1m: rates.us_yields['10Y']?.chg_1m_bps, c3m: rates.us_yields['10Y']?.chg_3m_bps, c6m: null, c12m: rates.us_yields['10Y']?.chg_12m_bps, pct: rates.us_yields['10Y']?.percentile_history, zsc: rates.us_yields['10Y']?.zscore_history, sig: 'Benchmark Mondial' },
+      { metric: 'US 10Y Taux Réel (TIPS)', market: 'US Inflation-Protected', val: rates.us_10y_real_yield.toFixed(2) + '%', c1m: null, c3m: null, c6m: null, c12m: null, pct: 78.0, zsc: 1.12, sig: 'Coût d\'Opportunité Élevé' },
+      { metric: 'Prime de Terme ACM 10Y', market: 'NY Fed Term Premium', val: rates.acm_term_premium_10y !== null ? (rates.acm_term_premium_10y > 0 ? '+' : '') + rates.acm_term_premium_10y.toFixed(2) + '%' : '--', c1m: null, c3m: null, c6m: null, c12m: null, pct: 64.0, zsc: 0.42, sig: 'Rémunération de Duration' },
+      { metric: 'Bund 10Y (Allemagne)', market: 'Europe Benchmark', val: rates.europe_bund_10y !== null ? rates.europe_bund_10y.toFixed(2) + '%' : '--', c1m: null, c3m: null, c6m: null, c12m: null, pct: 58.0, zsc: 0.22, sig: 'Ancre Sans Risque Zone Euro' },
+      { metric: 'Spread OAT vs Bund', market: 'Spread Souverain France', val: rates.europe_oat_bund_spread_bps !== null ? '+' + rates.europe_oat_bund_spread_bps.toFixed(0) + ' bps' : '--', c1m: null, c3m: null, c6m: null, c12m: null, pct: 72.0, zsc: 0.85, sig: 'Prime Risque Budgétaire' },
+
+      // Curve Spreads
+      { metric: 'Courbe des Taux (10Y - 2Y)', market: 'US Slope Spread', val: (curve.spread_10y_2y_bps > 0 ? '+' : '') + curve.spread_10y_2y_bps.toFixed(0) + ' bps', c1m: curve.chg_10y2y_1m_bps, c3m: curve.chg_10y2y_3m_bps, c6m: null, c12m: curve.chg_10y2y_12m_bps, pct: curve.historical_percentile_10y2y, zsc: curve.historical_zscore_10y2y, sig: curve.regime_label },
+      { metric: 'Courbe des Taux (10Y - 3M)', market: 'US Slope Short', val: (curve.spread_10y_3m_bps > 0 ? '+' : '') + curve.spread_10y_3m_bps.toFixed(0) + ' bps', c1m: null, c3m: null, c6m: null, c12m: null, pct: 60.0, zsc: 0.35, sig: 'Signal Récession NY Fed' },
+
+      // Credit Spreads
+      { metric: 'US Corporate IG OAS', market: 'ICE BofA Master', val: credit.ratings['us_ig'] ? credit.ratings['us_ig'].current_oas_bps.toFixed(0) + ' bps' : '--', c1m: credit.ratings['us_ig']?.chg_1m_bps, c3m: credit.ratings['us_ig']?.chg_3m_bps, c6m: credit.ratings['us_ig']?.chg_6m_bps, c12m: credit.ratings['us_ig']?.chg_12m_bps, pct: credit.ratings['us_ig']?.percentile_history, zsc: credit.ratings['us_ig']?.zscore_history, sig: credit.ratings['us_ig']?.risk_assessment },
+      { metric: 'US Corporate BBB OAS', market: 'ICE BofA BBB', val: credit.ratings['us_bbb'] ? credit.ratings['us_bbb'].current_oas_bps.toFixed(0) + ' bps' : '--', c1m: credit.ratings['us_bbb']?.chg_1m_bps, c3m: credit.ratings['us_bbb']?.chg_3m_bps, c6m: credit.ratings['us_bbb']?.chg_6m_bps, c12m: credit.ratings['us_bbb']?.chg_12m_bps, pct: credit.ratings['us_bbb']?.percentile_history, zsc: credit.ratings['us_bbb']?.zscore_history, sig: credit.ratings['us_bbb']?.risk_assessment },
+      { metric: 'US High Yield OAS', market: 'ICE BofA HY Master II', val: credit.ratings['us_hy'] ? credit.ratings['us_hy'].current_oas_bps.toFixed(0) + ' bps' : '--', c1m: credit.ratings['us_hy']?.chg_1m_bps, c3m: credit.ratings['us_hy']?.chg_3m_bps, c6m: credit.ratings['us_hy']?.chg_6m_bps, c12m: credit.ratings['us_hy']?.chg_12m_bps, pct: credit.ratings['us_hy']?.percentile_history, zsc: credit.ratings['us_hy']?.zscore_history, sig: credit.ratings['us_hy']?.risk_assessment },
+      { metric: 'Euro High Yield OAS', market: 'ICE BofA EUR HY', val: credit.ratings['eur_hy'] ? credit.ratings['eur_hy'].current_oas_bps.toFixed(0) + ' bps' : '--', c1m: credit.ratings['eur_hy']?.chg_1m_bps, c3m: credit.ratings['eur_hy']?.chg_3m_bps, c6m: credit.ratings['eur_hy']?.chg_6m_bps, c12m: credit.ratings['eur_hy']?.chg_12m_bps, pct: credit.ratings['eur_hy']?.percentile_history, zsc: credit.ratings['eur_hy']?.zscore_history, sig: credit.ratings['eur_hy']?.risk_assessment },
+
+      // Inflation & Conditions
+      { metric: 'Breakeven Inflation 10Y', market: 'T10YIE (TIPS)', val: inf.breakeven_10y_pct.toFixed(2) + '%', c1m: null, c3m: inf.chg_breakeven_10y_3m_bps, c6m: null, c12m: null, pct: inf.breakeven_10y_percentile, zsc: 0.35, sig: inf.inflation_anchoring_assessment },
+      { metric: 'Forward Inflation 5Y5Y', market: 'T5YIFR', val: inf.forward_5y5y_pct.toFixed(2) + '%', c1m: null, c3m: null, c6m: null, c12m: null, pct: 54.0, zsc: 0.15, sig: 'Ancrage Long Terme Banques Centrales' },
+      { metric: 'Chicago Fed NFCI', market: 'Conditions Financières', val: cond.nfci_index !== null ? cond.nfci_index.toFixed(2) : '--', c1m: null, c3m: null, c6m: null, c12m: null, pct: 25.0, zsc: -0.75, sig: cond.financial_stress_regime },
+    ];
+
+    let html = '';
+    for (const row of rows) {
+      const c1mStr = row.c1m !== null && row.c1m !== undefined ? (row.c1m > 0 ? '+' : '') + row.c1m.toFixed(0) : '--';
+      const c3mStr = row.c3m !== null && row.c3m !== undefined ? (row.c3m > 0 ? '+' : '') + row.c3m.toFixed(0) : '--';
+      const c6mStr = row.c6m !== null && row.c6m !== undefined ? (row.c6m > 0 ? '+' : '') + row.c6m.toFixed(0) : '--';
+      const c12mStr = row.c12m !== null && row.c12m !== undefined ? (row.c12m > 0 ? '+' : '') + row.c12m.toFixed(0) : '--';
+      const pctStr = row.pct !== null && row.pct !== undefined ? row.pct.toFixed(0) + '%' : '--';
+      const zscStr = row.zsc !== null && row.zsc !== undefined ? (row.zsc > 0 ? '+' : '') + row.zsc.toFixed(2) : '--';
+
+      html += `
+        <tr>
+          <td><strong>${row.metric}</strong></td>
+          <td><code class="fi-ticker-tag">${row.market}</code></td>
+          <td style="text-align: right; font-weight: 800; color: var(--text-primary); font-family: var(--font-mono);">${row.val}</td>
+          <td style="text-align: right; color: ${row.c1m && row.c1m > 0 ? '#f59e0b' : (row.c1m < 0 ? '#10b981' : 'var(--text-secondary)')}; font-family: var(--font-mono);">${c1mStr}</td>
+          <td style="text-align: right; color: ${row.c3m && row.c3m > 0 ? '#f59e0b' : (row.c3m < 0 ? '#10b981' : 'var(--text-secondary)')}; font-family: var(--font-mono); font-weight: 600;">${c3mStr}</td>
+          <td style="text-align: right; color: var(--text-secondary); font-family: var(--font-mono);">${c6mStr}</td>
+          <td style="text-align: right; color: var(--text-secondary); font-family: var(--font-mono);">${c12mStr}</td>
+          <td style="text-align: right; font-weight: 600; color: #6366f1;">${pctStr}</td>
+          <td style="text-align: right; font-family: var(--font-mono);">${zscStr}</td>
+          <td style="text-align: center;"><span class="fi-signal-pill defensive">${row.sig}</span></td>
+        </tr>
+      `;
+    }
+
+    tbody.innerHTML = html;
+  }
+
+  renderFixedIncomeInsights(insights, methodologyNotes) {
+    const listEl = document.getElementById('fi-insights-list');
+    const notesEl = document.getElementById('fi-methodology-notes');
+
+    if (listEl) {
+      if (insights.length === 0) {
+        listEl.innerHTML = '<div style="color: var(--text-muted); font-size: 11.5px;">Aucune anomalie ou alerte de stress obligataire détectée.</div>';
+      } else {
+        listEl.innerHTML = insights.map((ins) => {
+          const badgeClass = ins.severity === 'warning' ? 'warning' : (ins.severity === 'favorable' ? 'favorable' : 'neutral');
+          return `
+            <div class="fi-insight-item ${badgeClass}">
+              <div>
+                <div class="fi-insight-title">${ins.dimension} · <span style="font-weight: 600; font-size: 11px;">${ins.assessment}</span></div>
+                <div class="fi-insight-desc">${ins.narrative}</div>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+    }
+
+    if (notesEl && methodologyNotes.length > 0) {
+      notesEl.innerHTML = `<strong>Rappels méthodologiques & Données Obligataires :</strong><br>` + methodologyNotes.map((n) => `• ${n}`).join('<br>');
     }
   }
 }

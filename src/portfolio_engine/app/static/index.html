@@ -1998,6 +1998,118 @@
             </div>
           </div>
 
+          <!-- ============================================================ -->
+          <!-- FIXED INCOME & CREDIT MONITOR : TAUX, CRÉDIT & INFLATION     -->
+          <!-- ============================================================ -->
+          <div class="split-card fi-monitor-container-card" id="card-fi-monitor" style="margin-bottom: 20px;">
+            <div class="card-header" style="flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between;">
+              <div class="header-left">
+                <div style="display: flex; align-items: center; gap: 8px;">
+                  <div class="fi-monitor-dot"></div>
+                  <h3 style="margin: 0; font-size: 15px;">Fixed Income & Credit Monitor — Taux Souverains, Crédit & Inflation</h3>
+                </div>
+                <span class="card-hint">Tableau de bord multi-piliers du marché obligataire : Rendements & Prime de Terme ACM, Dynamique de Courbe (Bull/Bear Steepening), Spreads de Crédit OAS (IG/BBB/BB/HY), Décomposition Inflation & Conditions Bancaires (SLOOS/NFCI)</span>
+              </div>
+
+              <!-- Controls & View Mode -->
+              <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <div class="chart-period-tabs" id="fi-monitor-view-tabs" style="display: flex; gap: 4px;">
+                  <button type="button" class="tab-btn active" data-fi-view="cards">Cartes Multi-Piliers</button>
+                  <button type="button" class="tab-btn" data-fi-view="ratios">Ratios & Valeur Relative</button>
+                  <button type="button" class="tab-btn" data-fi-view="table">Matrice Tabulaire Complète</button>
+                </div>
+                <button type="button" class="btn btn-outline btn-sm" id="btn-refresh-fi-monitor" title="Actualiser le moniteur Fixed Income" style="padding: 4px 10px; font-size: 11px; display: inline-flex; align-items: center; gap: 4px;">
+                  <span>↻</span> Actualiser
+                </button>
+              </div>
+            </div>
+
+            <div style="padding: 16px 20px; display: flex; flex-direction: column; gap: 18px;">
+              <!-- Subtitle Chips -->
+              <div class="meta-summary-chips" style="margin-bottom: 4px;">
+                <div class="summary-chip">
+                  <span class="chip-label">Prime de Terme ACM 10Y</span>
+                  <strong class="chip-value" id="fi-chip-acm" style="color: #6366f1;">—</strong>
+                </div>
+                <div class="summary-chip">
+                  <span class="chip-label">Régime de Courbe (10Y-2Y)</span>
+                  <strong class="chip-value" id="fi-chip-curve" style="color: #10b981;">—</strong>
+                </div>
+                <div class="summary-chip">
+                  <span class="chip-label">Spread High Yield US</span>
+                  <strong class="chip-value" id="fi-chip-hy" style="color: #f59e0b;">—</strong>
+                </div>
+                <div class="summary-chip">
+                  <span class="chip-label">Breakeven Inflation 10Y</span>
+                  <strong class="chip-value" id="fi-chip-breakeven" style="color: #38bdf8;">—</strong>
+                </div>
+                <div class="summary-chip">
+                  <span class="chip-label">Dernière Mise à Jour</span>
+                  <strong class="chip-value" id="fi-monitor-as-of-date">—</strong>
+                </div>
+              </div>
+
+              <!-- VIEW 1: PILLAR CARDS GRID -->
+              <div id="fi-view-cards" class="fi-sub-view">
+                <div class="fi-cards-grid" id="fi-cards-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px;">
+                  <!-- Dynamically populated 5 pillar cards -->
+                </div>
+              </div>
+
+              <!-- VIEW 2: RELATIVE VALUE & CROSS-ASSET RATIOS -->
+              <div id="fi-view-ratios" class="fi-sub-view hidden">
+                <div style="font-size: 12px; font-weight: 600; color: var(--text-secondary); margin-bottom: 8px;">
+                  Valeur Relative Cross-Asset & Arbitrages Obligataires (Actions vs Taux, High Yield, TIPS)
+                </div>
+                <div class="fi-ratios-grid" id="fi-ratios-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px;">
+                  <!-- Dynamically populated relative value cards -->
+                </div>
+              </div>
+
+              <!-- VIEW 3: FULL TABULAR MATRIX -->
+              <div id="fi-view-table" class="fi-sub-view hidden">
+                <div class="table-container" style="overflow-x: auto;">
+                  <table class="compare-metrics-table" id="fi-monitor-full-table">
+                    <thead>
+                      <tr>
+                        <th>Métrique / Segment Obligataire</th>
+                        <th>Marché / Source</th>
+                        <th style="text-align: right;">Niveau Actuel</th>
+                        <th style="text-align: right;">Var. 1M (bps)</th>
+                        <th style="text-align: right;">Var. 3M (bps)</th>
+                        <th style="text-align: right;">Var. 6M (bps)</th>
+                        <th style="text-align: right;">Var. 12M (bps)</th>
+                        <th style="text-align: right;">Percentile Historique</th>
+                        <th style="text-align: right;">Z-Score</th>
+                        <th style="text-align: center;">Signal / Évaluation</th>
+                      </tr>
+                    </thead>
+                    <tbody id="fi-monitor-tbody">
+                      <!-- Dynamically populated table rows -->
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <!-- SYNTHÈSE DES INTERACTIONS TAUX & CRÉDIT -->
+              <div class="fi-insights-container" style="background: var(--bg-subtle); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); padding: 14px 16px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+                  <span style="font-size: 12px; font-weight: 700; color: var(--text-primary); text-transform: uppercase; letter-spacing: 0.04em;">
+                    💡 Synthèse des Interactions Taux, Crédit & Alertes de Régime
+                  </span>
+                  <span style="font-size: 11px; color: var(--text-secondary); font-weight: 500;">Duration × Pente × Risque de Crédit × Inflation</span>
+                </div>
+                <div id="fi-insights-list" style="display: flex; flex-direction: column; gap: 8px;">
+                  <!-- Dynamically populated insight alerts -->
+                </div>
+                <div id="fi-methodology-notes" style="margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border-subtle); font-size: 11px; color: var(--text-secondary); line-height: 1.5;">
+                  <!-- Dynamically populated methodology notes -->
+                </div>
+              </div>
+
+            </div>
+          </div>
+
           <!-- Ray Dalio 4-Quadrant Regime Matrix -->
           <div class="split-card">
             <div class="card-header">
@@ -2694,6 +2806,6 @@
     </div>
   </div>
 
-  <script src="/js/app.js?v=commodity-brent-v4" type="module"></script>
+  <script src="/js/app.js?v=fixed-income-v1" type="module"></script>
 </body>
 </html>
