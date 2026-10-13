@@ -1885,6 +1885,117 @@
             </div>
           </div>
 
+          <!-- ============================================================ -->
+          <!-- COMMODITY MARKET MONITOR : MATIÈRES PREMIÈRES & ACTIFS RÉELS  -->
+          <!-- ============================================================ -->
+          <div class="split-card commodity-monitor-container-card" id="card-commodity-monitor" style="margin-bottom: 20px;">
+            <div class="card-header" style="flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between;">
+              <div class="header-left">
+                <div style="display: flex; align-items: center; gap: 8px;">
+                  <div class="commodity-monitor-dot"></div>
+                  <h3 style="margin: 0; font-size: 15px;">Commodity Market Monitor — Matières Premières & Actifs Réels</h3>
+                </div>
+                <span class="card-hint">Tableau de bord multi-piliers des matières premières (Or, Pétrole WTI, Cuivre) : Valorisation réelle déflatée, structure par terme (Contango/Backwardation), positionnement spéculatif CFTC et ratios cross-asset</span>
+              </div>
+
+              <!-- Controls & View Mode -->
+              <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <div class="chart-period-tabs" id="commodity-monitor-view-tabs" style="display: flex; gap: 4px;">
+                  <button type="button" class="tab-btn active" data-commodity-view="cards">3 Matières Premières (Cartes)</button>
+                  <button type="button" class="tab-btn" data-commodity-view="ratios">Ratios Cross-Asset & Arbitrages</button>
+                  <button type="button" class="tab-btn" data-commodity-view="table">Matrice 5 Piliers</button>
+                </div>
+                <button type="button" class="btn btn-outline btn-sm" id="btn-refresh-commodity-monitor" title="Actualiser le moniteur des matières premières" style="padding: 4px 10px; font-size: 11px; display: inline-flex; align-items: center; gap: 4px;">
+                  <span>↻</span> Actualiser
+                </button>
+              </div>
+            </div>
+
+            <div style="padding: 16px 20px; display: flex; flex-direction: column; gap: 18px;">
+              <!-- Subtitle Chips -->
+              <div class="meta-summary-chips" style="margin-bottom: 4px;">
+                <div class="summary-chip">
+                  <span class="chip-label">Valorisation Réelle</span>
+                  <strong class="chip-value" style="color: #f59e0b;">Déflatée par CPIAUCSL (constant $)</strong>
+                </div>
+                <div class="summary-chip">
+                  <span class="chip-label">Positionnement CFTC</span>
+                  <strong class="chip-value" style="color: #60a5fa;">Non-Commercials vs Open Interest (COT)</strong>
+                </div>
+                <div class="summary-chip">
+                  <span class="chip-label">Structure par Terme</span>
+                  <strong class="chip-value" style="color: #10b981;">Contango vs Backwardation & Roll Yield</strong>
+                </div>
+                <div class="summary-chip">
+                  <span class="chip-label">Dernière Mise à Jour</span>
+                  <strong class="chip-value" id="commodity-monitor-as-of-date">—</strong>
+                </div>
+              </div>
+
+              <!-- VIEW 1: 3 COMMODITY CARDS GRID -->
+              <div id="commodity-view-cards" class="commodity-sub-view">
+                <div class="commodity-cards-grid" id="commodity-cards-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px;">
+                  <!-- Dynamically populated 3 commodity cards: Gold, Crude Oil, Copper -->
+                </div>
+              </div>
+
+              <!-- VIEW 2: CROSS-ASSET RATIOS -->
+              <div id="commodity-view-ratios" class="commodity-sub-view hidden">
+                <div style="font-size: 12px; font-weight: 600; color: var(--text-secondary); margin-bottom: 8px;">
+                  Ratios d'Arbitrage Séculaires et Baromètres Macroéconomiques Cross-Asset
+                </div>
+                <div class="commodity-ratios-grid" id="commodity-ratios-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px;">
+                  <!-- Dynamically populated ratio cards -->
+                </div>
+              </div>
+
+              <!-- VIEW 3: 5-PILLARS COMPARATIVE TABLE -->
+              <div id="commodity-view-table" class="commodity-sub-view hidden">
+                <div class="table-container" style="overflow-x: auto;">
+                  <table class="compare-metrics-table" id="commodity-monitor-full-table">
+                    <thead>
+                      <tr>
+                        <th>Matière Première</th>
+                        <th>Futures / Proxy</th>
+                        <th>Prix Nominal</th>
+                        <th>Prix Réel ($ d'Aujourd'hui)</th>
+                        <th>Percentile Réel</th>
+                        <th>Régime Valorisation</th>
+                        <th>Taux Réel 10Y</th>
+                        <th>Dollar Index</th>
+                        <th>Structure Terme</th>
+                        <th>Roll Yield Est.</th>
+                        <th>Net Spéc. % OI</th>
+                        <th>Positionnement COT</th>
+                        <th>Score Composite</th>
+                      </tr>
+                    </thead>
+                    <tbody id="commodity-monitor-tbody">
+                      <!-- Dynamically populated table rows -->
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <!-- CROSS-VARIABLE INSIGHTS & METHODOLOGY ACCORDION -->
+              <div class="commodity-insights-container" style="background: var(--bg-subtle); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); padding: 14px 16px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+                  <span style="font-size: 12px; font-weight: 700; color: var(--text-primary); text-transform: uppercase; letter-spacing: 0.04em;">
+                    💡 Synthèse des Interactions Marché Matières Premières & Alertes
+                  </span>
+                  <span style="font-size: 11px; color: var(--text-secondary); font-weight: 500;">Valorisation Réelle × Tension Physique × Spéculation</span>
+                </div>
+                <div id="commodity-insights-list" style="display: flex; flex-direction: column; gap: 8px;">
+                  <!-- Dynamically populated insight alerts -->
+                </div>
+                <div id="commodity-methodology-notes" style="margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border-subtle); font-size: 11px; color: var(--text-secondary); line-height: 1.5;">
+                  <!-- Dynamically populated methodology notes -->
+                </div>
+              </div>
+
+            </div>
+          </div>
+
           <!-- Ray Dalio 4-Quadrant Regime Matrix -->
           <div class="split-card">
             <div class="card-header">

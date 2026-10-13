@@ -855,6 +855,7 @@ class PortfolioStudioApp {
           this.fetchMonetaryPolicyHistory(this.mpCurrentPeriod || '1Y');
           this.fetchEconomicCalendar();
           this.fetchRegionalEquityMonitor();
+          this.fetchCommodityMonitor();
         } else if (view === 'research') {
           this.loadExperimentsList();
         } else if (view === 'assets') {
@@ -964,6 +965,28 @@ class PortfolioStudioApp {
           const viewMode = btn.getAttribute('data-equity-view') || 'cards';
           document.querySelectorAll('.equity-sub-view').forEach((v) => v.classList.add('hidden'));
           const targetSubView = document.getElementById(`equity-view-${viewMode}`);
+          if (targetSubView) targetSubView.classList.remove('hidden');
+        });
+      });
+    }
+
+    // Commodity Market Monitor Controls
+    const btnRefreshCommodity = document.getElementById('btn-refresh-commodity-monitor');
+    if (btnRefreshCommodity) {
+      btnRefreshCommodity.addEventListener('click', () => {
+        this.fetchCommodityMonitor(true);
+      });
+    }
+
+    const commodityViewTabs = document.getElementById('commodity-monitor-view-tabs');
+    if (commodityViewTabs) {
+      commodityViewTabs.querySelectorAll('.tab-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          commodityViewTabs.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          const viewMode = btn.getAttribute('data-commodity-view') || 'cards';
+          document.querySelectorAll('.commodity-sub-view').forEach((v) => v.classList.add('hidden'));
+          const targetSubView = document.getElementById(`commodity-view-${viewMode}`);
           if (targetSubView) targetSubView.classList.remove('hidden');
         });
       });
@@ -7044,9 +7067,346 @@ class PortfolioStudioApp {
       notesEl.innerHTML = `<strong>Rappels méthodologiques & Données :</strong><br>` + methodologyNotes.map((n) => `• ${n}`).join('<br>');
     }
   }
+
+  // ============================================================================
+  // COMMODITY MARKET MONITOR CONTROLLER
+  // ============================================================================
+
+  async fetchCommodityMonitor(forceRefresh = false) {
+    const btnRefresh = document.getElementById('btn-refresh-commodity-monitor');
+    if (btnRefresh) btnRefresh.classList.add('btn-loading');
+
+    try {
+      const url = `/api/commodity-monitor${forceRefresh ? '?force_refresh=true' : ''}`;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error('Échec du chargement du moniteur matières premières');
+      const data = await res.json();
+      this.commodityMonitorData = data;
+      this.renderCommodityMonitor(data);
+    } catch (err) {
+      console.error('Error fetching commodity monitor:', err);
+    } finally {
+      if (btnRefresh) btnRefresh.classList.remove('btn-loading');
+    }
+  }
+
+  renderCommodityMonitor(data) {
+    if (!data) return;
+
+    // As of date
+    const asOfEl = document.getElementById('commodity-monitor-as-of-date');
+    if (asOfEl && data.as_of_date) {
+      asOfEl.textContent = data.as_of_date;
+    }
+
+    if (data.commodities) {
+      this.renderCommodityCards(data.commodities);
+      this.renderCommodityTable(data.commodities);
+    }
+
+    if (data.relative_ratios) {
+      this.renderCommodityRatios(data.relative_ratios);
+    }
+
+    this.renderCommodityInsights(data.insights || [], data.methodology_notes || []);
+  }
+
+  renderCommodityCards(commodities) {
+    const container = document.getElementById('commodity-cards-grid');
+    if (!container) return;
+
+    const icons = {
+      gold: '🟡',
+      crude_oil: '🛢️',
+      copper: '🥉',
+    };
+
+    const regimeBadgeClass = {
+      'Accumulation Favorable': 'attractive',
+      'Neutre / Surveillance': 'neutral',
+      'Suracheté / Risque de Retrait': 'warning',
+    };
+
+    const valRegimeLabels = {
+      extreme_high: 'Historiquement Haut / Record',
+      expensive: 'Élevé',
+      neutral: 'Neutre',
+      cheap: 'Sous-évalué',
+    };
+
+    let html = '';
+    for (const [cid, c] of Object.entries(commodities)) {
+      const icon = icons[cid] || '📦';
+      const val = c.valuation;
+      const mac = c.macro_drivers;
+      const fund = c.physical_fundamentals;
+      const pos = c.positioning;
+
+      const badgeCls = regimeBadgeClass[c.regime_label] || 'neutral';
+      const mom6mStr = pos.momentum_6m_pct !== null && pos.momentum_6m_pct !== undefined ? `${pos.momentum_6m_pct > 0 ? '+' : ''}${pos.momentum_6m_pct.toFixed(1)}%` : '--';
+      const mom12mStr = pos.momentum_12m_pct !== null && pos.momentum_12m_pct !== undefined ? `${pos.momentum_12m_pct > 0 ? '+' : ''}${pos.momentum_12m_pct.toFixed(1)}%` : '--';
+      const dist10yStr = val.dist_to_10y_real_ma_pct !== null && val.dist_to_10y_real_ma_pct !== undefined ? `${val.dist_to_10y_real_ma_pct > 0 ? '+' : ''}${val.dist_to_10y_real_ma_pct.toFixed(1)}%` : '--';
+      const distSmaStr = val.dist_to_200d_sma_pct !== null && val.dist_to_200d_sma_pct !== undefined ? `${val.dist_to_200d_sma_pct > 0 ? '+' : ''}${val.dist_to_200d_sma_pct.toFixed(1)}%` : '--';
+
+      const curveBadgeColor = fund.curve_regime === 'backwardation' ? '#10b981' : (fund.curve_regime === 'contango' ? '#f59e0b' : '#94a3b8');
+      const curveLabel = fund.curve_regime === 'backwardation' ? 'Backwardation (Tension Spot)' : (fund.curve_regime === 'contango' ? 'Contango (Portage Négatif)' : 'Structure Plate');
+
+      const cotSentimentLabels = {
+        crowded_long: 'Crowded Long (Spéculation Maximale)',
+        moderately_bullish: 'Haussier Modéré',
+        neutral: 'Neutre',
+        moderately_bearish: 'Baissier Modéré',
+        extreme_short: 'Pessimisme Extrême (Short Squeeze)',
+      };
+
+      const cotSentimentColor = pos.positioning_sentiment === 'crowded_long' ? '#f59e0b' : (pos.positioning_sentiment === 'extreme_short' ? '#10b981' : '#60a5fa');
+
+      html += `
+        <div class="commodity-card" id="commodity-card-${cid}">
+          <div class="commodity-card-header">
+            <div class="commodity-title-group">
+              <span class="commodity-icon">${icon}</span>
+              <div>
+                <h4 class="commodity-name">${c.commodity_name}</h4>
+                <div style="display: flex; gap: 4px; margin-top: 2px;">
+                  <span class="commodity-ticker-tag">${c.futures_symbol}</span>
+                  <span class="commodity-ticker-tag">${c.etf_proxy_symbol}</span>
+                </div>
+              </div>
+            </div>
+            <div style="text-align: right;">
+              <span class="commodity-score-badge ${badgeCls}">
+                Score ${c.composite_score.toFixed(0)}/100 · ${c.regime_label}
+              </span>
+              <div style="font-size: 15px; font-weight: 700; color: var(--text-primary); font-family: var(--font-mono); margin-top: 4px;">
+                $${val.nominal_price.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              </div>
+            </div>
+          </div>
+
+          <!-- Pillar 1: Valuation Réelle Déflatée -->
+          <div class="commodity-pillar-box">
+            <div class="commodity-pillar-header">
+              <span class="commodity-pillar-title">1. Valorisation Réelle (Déflatée CPI)</span>
+              <span style="font-size: 10.5px; font-weight: 700; color: ${val.real_price_history_percentile > 80 ? '#f59e0b' : '#10b981'};">
+                ${valRegimeLabels[val.valuation_regime] || val.valuation_regime}
+              </span>
+            </div>
+            <div class="commodity-metric-row">
+              <span class="commodity-metric-label">Prix Réel en $ d'Aujourd'hui :</span>
+              <span class="commodity-metric-val" style="color: #38bdf8;">$${val.real_price_today_usd.toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}</span>
+            </div>
+            <div class="commodity-metric-row">
+              <span class="commodity-metric-label">Percentile Historique Point-in-Time :</span>
+              <span class="commodity-metric-val" style="color: ${val.real_price_history_percentile > 80 ? '#f59e0b' : '#10b981'};">${val.real_price_history_percentile.toFixed(0)}e pct (Z: ${val.real_price_history_zscore.toFixed(2)})</span>
+            </div>
+            <div class="commodity-metric-row">
+              <span class="commodity-metric-label">Écart Moyenne Réelle 10 Ans :</span>
+              <span class="commodity-metric-val">${dist10yStr}</span>
+            </div>
+            <div class="commodity-metric-row">
+              <span class="commodity-metric-label">Écart MM 200 Jours :</span>
+              <span class="commodity-metric-val">${distSmaStr}</span>
+            </div>
+            <div style="font-size: 10px; color: var(--text-muted); line-height: 1.35; margin-top: 2px;">
+              ${val.historical_reference}
+            </div>
+          </div>
+
+          <!-- Pillar 2: Moteurs Macroéconomiques -->
+          <div class="commodity-pillar-box">
+            <div class="commodity-pillar-header">
+              <span class="commodity-pillar-title">2. Moteurs Macroéconomiques & Coût d'Opportunité</span>
+              <span style="font-size: 10.5px; font-weight: 700; color: ${mac.macro_regime_impact === 'tailwinds' ? '#10b981' : (mac.macro_regime_impact === 'headwinds' ? '#f59e0b' : '#60a5fa')};">
+                ${mac.macro_regime_impact === 'tailwinds' ? 'Vents Porteurs' : (mac.macro_regime_impact === 'headwinds' ? 'Vent Contraire' : 'Neutre')}
+              </span>
+            </div>
+            <div class="commodity-metric-row">
+              <span class="commodity-metric-label">Taux Réel US 10 Ans (DFII10) :</span>
+              <span class="commodity-metric-val">${mac.real_yield_10y !== null ? mac.real_yield_10y.toFixed(2) + '%' : '--'} ${mac.real_yield_12m_change_bps ? '(' + (mac.real_yield_12m_change_bps > 0 ? '+' : '') + mac.real_yield_12m_change_bps.toFixed(0) + ' bps/12m)' : ''}</span>
+            </div>
+            <div class="commodity-metric-row">
+              <span class="commodity-metric-label">Dollar Index Broad (DTWEXBGS) :</span>
+              <span class="commodity-metric-val">${mac.dollar_index !== null ? mac.dollar_index.toFixed(1) : '--'} ${mac.dollar_12m_change_pct ? '(' + (mac.dollar_12m_change_pct > 0 ? '+' : '') + mac.dollar_12m_change_pct.toFixed(1) + '%/12m)' : ''}</span>
+            </div>
+            <div class="commodity-metric-row">
+              <span class="commodity-metric-label">Inflation IPC Trailing (YoY) :</span>
+              <span class="commodity-metric-val">${mac.cpi_inflation_yoy_pct !== null ? mac.cpi_inflation_yoy_pct.toFixed(2) + '%' : '--'}</span>
+            </div>
+            <div style="font-size: 10px; color: var(--text-secondary); line-height: 1.35; margin-top: 2px;">
+              ${mac.narrative}
+            </div>
+          </div>
+
+          <!-- Pillar 3: Fondamentaux Physiques & Structure de Terme -->
+          <div class="commodity-pillar-box">
+            <div class="commodity-pillar-header">
+              <span class="commodity-pillar-title">3. Structure par Terme & Marché Physique</span>
+              <span style="font-size: 10.5px; font-weight: 700; color: ${curveBadgeColor};">
+                ${curveLabel}
+              </span>
+            </div>
+            <div class="commodity-metric-row">
+              <span class="commodity-metric-label">Roll Yield Annualisé Estimé :</span>
+              <span class="commodity-metric-val" style="color: ${fund.roll_yield_annualized_pct && fund.roll_yield_annualized_pct > 0 ? '#10b981' : '#f59e0b'};">
+                ${fund.roll_yield_annualized_pct !== null && fund.roll_yield_annualized_pct !== undefined ? (fund.roll_yield_annualized_pct > 0 ? '+' : '') + fund.roll_yield_annualized_pct.toFixed(1) + '%/an' : '--'}
+              </span>
+            </div>
+            <div class="commodity-metric-row">
+              <span class="commodity-metric-label">${fund.key_metric_label} :</span>
+              <span class="commodity-metric-val">${fund.key_metric_value}</span>
+            </div>
+            <div style="font-size: 10px; color: var(--text-secondary); line-height: 1.35; margin-top: 2px;">
+              ${fund.fundamental_assessment}
+            </div>
+          </div>
+
+          <!-- Pillar 4: Positionnement Spéculatif CFTC & Momentum -->
+          <div class="commodity-pillar-box">
+            <div class="commodity-pillar-header">
+              <span class="commodity-pillar-title">4. Positionnement CFTC (COT) & Tendance</span>
+              <span style="font-size: 10.5px; font-weight: 700; color: ${cotSentimentColor};">
+                ${cotSentimentLabels[pos.positioning_sentiment] || pos.positioning_sentiment}
+              </span>
+            </div>
+            <div class="commodity-metric-row">
+              <span class="commodity-metric-label">Spéculateurs Nets (% Open Interest) :</span>
+              <span class="commodity-metric-val" style="color: #38bdf8;">${pos.net_speculative_pct_oi.toFixed(1)}% (${pos.net_speculative_contracts.toLocaleString('fr-FR', { maximumFractionDigits: 0 })} contrats)</span>
+            </div>
+            <div class="commodity-metric-row">
+              <span class="commodity-metric-label">Percentile COT 3 Ans :</span>
+              <span class="commodity-metric-val" style="color: ${pos.cot_3y_percentile > 80 ? '#f59e0b' : '#10b981'};">${pos.cot_3y_percentile.toFixed(0)}e pct (Z: ${pos.cot_3y_zscore.toFixed(2)})</span>
+            </div>
+            <div class="commodity-metric-row">
+              <span class="commodity-metric-label">Momentum Multi-Horizons :</span>
+              <span class="commodity-metric-val">6M: ${mom6mStr} · 12M: ${mom12mStr}</span>
+            </div>
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 2px;">
+              <span style="font-size: 10px; color: var(--text-muted);">Rapport du ${pos.report_date || '--'} (publié le ${pos.publication_date || '--'})</span>
+              <span class="commodity-signal-pill ${pos.trend_regime === 'bullish' ? 'favorable' : (pos.trend_regime === 'bearish' ? 'warning' : 'defensive')}">
+                Tendance ${pos.trend_regime.toUpperCase()}
+              </span>
+            </div>
+          </div>
+
+        </div>
+      `;
+    }
+
+    container.innerHTML = html;
+  }
+
+  renderCommodityRatios(ratios) {
+    const container = document.getElementById('commodity-ratios-grid');
+    if (!container) return;
+
+    let html = '';
+    for (const r of ratios) {
+      const signalClass = r.percentile_history > 75 ? 'warning' : (r.percentile_history < 30 ? 'favorable' : 'defensive');
+      html += `
+        <div class="commodity-ratio-card" id="ratio-card-${r.ratio_id}">
+          <div class="commodity-ratio-header">
+            <div>
+              <div class="commodity-ratio-title">${r.ratio_name}</div>
+              <div style="font-size: 11px; color: var(--text-muted);">${r.numerator_asset} vs ${r.denominator_asset}</div>
+            </div>
+            <div class="commodity-ratio-val">${r.current_value.toFixed(2)}</div>
+          </div>
+
+          <div style="display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; border-bottom: 1px solid var(--border-subtle); padding-bottom: 6px;">
+            <span style="color: var(--text-secondary);">Moyenne Historique :</span>
+            <span style="font-family: var(--font-mono); font-weight: 600;">${r.historical_mean.toFixed(2)} (Z: ${r.zscore_history.toFixed(2)})</span>
+          </div>
+
+          <div style="display: flex; justify-content: space-between; align-items: center; font-size: 11.5px;">
+            <span style="color: var(--text-secondary);">Rang Historique (Percentile) :</span>
+            <span style="font-family: var(--font-mono); font-weight: 700; color: #38bdf8;">${r.percentile_history.toFixed(0)}e percentile</span>
+          </div>
+
+          <!-- Progress Bar Gauge -->
+          <div style="width: 100%; height: 6px; background: var(--bg-elevated); border-radius: 3px; overflow: hidden; margin: 2px 0;">
+            <div style="width: ${Math.min(100, Math.max(0, r.percentile_history))}%; height: 100%; background: linear-gradient(90deg, #10b981, #3b82f6, #f59e0b); border-radius: 3px;"></div>
+          </div>
+
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 2px;">
+            <span class="commodity-signal-pill ${signalClass}">${r.actionable_signal}</span>
+          </div>
+
+          <div style="font-size: 11px; color: var(--text-secondary); line-height: 1.45; background: var(--bg-elevated); padding: 8px 10px; border-radius: 4px;">
+            ${r.cycle_interpretation}
+          </div>
+        </div>
+      `;
+    }
+
+    container.innerHTML = html;
+  }
+
+  renderCommodityTable(commodities) {
+    const tbody = document.getElementById('commodity-monitor-tbody');
+    if (!tbody) return;
+
+    let html = '';
+    for (const [cid, c] of Object.entries(commodities)) {
+      const val = c.valuation;
+      const mac = c.macro_drivers;
+      const fund = c.physical_fundamentals;
+      const pos = c.positioning;
+
+      const curveColor = fund.curve_regime === 'backwardation' ? '#10b981' : (fund.curve_regime === 'contango' ? '#f59e0b' : '#94a3b8');
+
+      html += `
+        <tr>
+          <td><strong>${c.commodity_name}</strong></td>
+          <td><code class="commodity-ticker-tag">${c.futures_symbol}</code></td>
+          <td style="text-align: right; font-weight: 600;">$${val.nominal_price.toFixed(2)}</td>
+          <td style="text-align: right; color: #38bdf8; font-weight: 600;">$${val.real_price_today_usd.toFixed(1)}</td>
+          <td style="text-align: right;">${val.real_price_history_percentile.toFixed(0)}%</td>
+          <td style="text-align: center;"><span class="commodity-signal-pill ${val.valuation_regime === 'extreme_high' ? 'warning' : 'defensive'}">${val.valuation_regime}</span></td>
+          <td style="text-align: right;">${mac.real_yield_10y !== null ? mac.real_yield_10y.toFixed(2) + '%' : '--'}</td>
+          <td style="text-align: right;">${mac.dollar_index !== null ? mac.dollar_index.toFixed(1) : '--'}</td>
+          <td style="text-align: center; color: ${curveColor}; font-weight: 600;">${fund.curve_regime.toUpperCase()}</td>
+          <td style="text-align: right; color: ${fund.roll_yield_annualized_pct && fund.roll_yield_annualized_pct > 0 ? '#10b981' : '#f59e0b'};">${fund.roll_yield_annualized_pct !== null && fund.roll_yield_annualized_pct !== undefined ? (fund.roll_yield_annualized_pct > 0 ? '+' : '') + fund.roll_yield_annualized_pct.toFixed(1) + '%' : '--'}</td>
+          <td style="text-align: right;">${pos.net_speculative_pct_oi.toFixed(1)}%</td>
+          <td style="text-align: center;"><span class="commodity-signal-pill ${pos.positioning_sentiment === 'crowded_long' ? 'warning' : 'defensive'}">${pos.positioning_sentiment}</span></td>
+          <td style="text-align: right; font-weight: 700; color: #f59e0b;">${c.composite_score.toFixed(0)}/100</td>
+        </tr>
+      `;
+    }
+
+    tbody.innerHTML = html;
+  }
+
+  renderCommodityInsights(insights, methodologyNotes) {
+    const listEl = document.getElementById('commodity-insights-list');
+    const notesEl = document.getElementById('commodity-methodology-notes');
+
+    if (listEl) {
+      if (insights.length === 0) {
+        listEl.innerHTML = '<div style="color: var(--text-muted); font-size: 11.5px;">Aucune alerte de déséquilibre sur les matières premières.</div>';
+      } else {
+        listEl.innerHTML = insights.map((ins) => {
+          const badgeClass = ins.assessment.includes('Prise de Bénéfices') || ins.assessment.includes('Vigilance')
+            ? 'warning'
+            : (ins.assessment.includes('Favorable') || ins.assessment.includes('Arbitrage') ? 'attractive' : 'neutral');
+          return `
+            <div class="commodity-insight-item ${badgeClass}">
+              <div class="commodity-insight-title">${ins.title} · <span style="font-weight: 500; font-size: 11px;">${ins.assessment}</span></div>
+              <div class="commodity-insight-desc">${ins.narrative}</div>
+            </div>
+          `;
+        }).join('');
+      }
+    }
+
+    if (notesEl && methodologyNotes.length > 0) {
+      notesEl.innerHTML = `<strong>Rappels méthodologiques & Données :</strong><br>` + methodologyNotes.map((n) => `• ${n}`).join('<br>');
+    }
+  }
 }
 
 // Instantiate on DOM load
 document.addEventListener('DOMContentLoaded', () => {
   window.portfolioStudioApp = new PortfolioStudioApp();
 });
+
