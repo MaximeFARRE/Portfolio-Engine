@@ -1,5 +1,16 @@
 """Financial returns, risk-adjusted performance, and regional equity analytics."""
 
+from portfolio_engine.analytics.commodity_monitor import (
+    CommodityInsightItem,
+    CommodityMarketMonitorResult,
+    CommodityProfile,
+    CommodityRelativeRatioItem,
+    compute_commodity_market_monitor,
+    compute_commodity_profile,
+    compute_cot_positioning_metrics,
+    compute_real_price_series,
+    compute_relative_ratios,
+)
 from portfolio_engine.analytics.regional_equity import (
     RegionalEquityMonitorResult,
     RegionalEquityProfile,
@@ -28,6 +39,10 @@ from portfolio_engine.analytics.returns import (
 )
 
 __all__ = [
+    "CommodityInsightItem",
+    "CommodityMarketMonitorResult",
+    "CommodityProfile",
+    "CommodityRelativeRatioItem",
     "RegionalEquityMonitorResult",
     "RegionalEquityProfile",
     "RegionalRelativeSpread",
@@ -39,7 +54,12 @@ __all__ = [
     "calmar_ratio",
     "classify_cli_cycle_phase",
     "compute_cli_dynamics",
+    "compute_commodity_market_monitor",
+    "compute_commodity_profile",
+    "compute_cot_positioning_metrics",
+    "compute_real_price_series",
     "compute_regional_equity_monitor",
+    "compute_relative_ratios",
     "compute_relative_spreads",
     "cumulative_returns",
     "drawdown_series",
