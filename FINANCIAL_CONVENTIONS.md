@@ -342,6 +342,41 @@ When an investor's reference base currency is EUR and assets are denominated in 
 $$R_{\text{EUR}} = (1 + R_{\text{local}}) \cdot (1 + R_{\text{fx}}) - 1$$
 Where $R_{\text{fx}}$ is the percentage appreciation/depreciation of the foreign currency relative to EUR over the evaluation holding period.
 
+## Commodity Valuation, Term Structure & Positioning Analytics
+
+Unlike equities which generate cash flows, earnings, and dividend distributions, physical commodities do not produce yields or PER multiples. Quantitative commodity evaluation relies on five distinct institutional pillars:
+
+### 1. CPI-Deflated Real Price & Secular Historical Percentiles
+Historical nominal commodity prices are deflated into constant today's dollars using the historical Consumer Price Index (FRED: `CPIAUCSL`) with backward Point-in-Time alignment:
+$$P_{\text{real}, t} = P_{\text{nominal}, t} \times \frac{\text{CPI}_{\text{today}}}{\text{CPI}_t}$$
+- **Expanding Percentiles**: Calculated strictly without look-ahead bias:
+  $$P_t = \frac{\sum_{s=0}^t \mathbb{I}(P_{\text{real}, s} \le P_{\text{real}, t})}{t + 1} \times 100\%$$
+- **10-Year Real Moving Average**: Distance to secular real purchasing power trend $\frac{P_{\text{real}, t}}{\text{SMA}_{10\text{Y}}(P_{\text{real}})} - 1$.
+
+### 2. Opportunity Cost & Macro Drivers
+- **10-Year TIPS Real Yield (`DFII10`)**: Principal benchmark for gold and non-yielding store-of-value assets. High real borrowing rates (> 2.0%) exert structural headwinds by raising the opportunity cost of holding physical bullion.
+- **Dollar Index Broad (`DTWEXBGS`)**: Since primary commodities are traded globally in USD, sustained dollar appreciation mechanically depresses purchasing power for foreign importers.
+
+### 3. Term Structure & Roll Yield (Contango vs. Backwardation)
+- **Backwardation**: Spot price $S_t >$ Front-month futures price $F_{t, T}$. Signals physical tightness, delivery scarcity, and produces positive roll yield to long investors.
+- **Contango**: Futures price $F_{t, T} >$ Spot price $S_t$. Reflects financing and storage carrying costs (cost of carry), resulting in negative roll yield (drag) for rolling ETF structures.
+- **Estimated Annualized Roll Yield**:
+  $$\text{Roll Yield} \approx \frac{S_t - F_{t, T}}{S_t} \times \frac{12}{\Delta m} \times 100\%$$
+
+### 4. CFTC Commitments of Traders (COT) Speculative Positioning
+Weekly positioning from official Commodity Futures Trading Commission reports:
+- **Net Speculative % of Open Interest**:
+  $$\text{Net Spec \% OI} = \frac{\text{Non-Commercial Long} - \text{Non-Commercial Short}}{\text{Total Open Interest}} \times 100\%$$
+- **Point-in-Time Release Rule**: Tuesday market positions are officially published on Friday at 20:30 UTC. Observations are never backdated to Tuesday prior to Friday's release.
+- **3-Year Historical Rank**: Ranks speculative crowding on a rolling 156-week window. Values $> 80\%$ flag crowded long positioning vulnerable to profit-taking or liquidation cascades.
+
+### 5. Cross-Asset Relative Value Ratios
+- **Gold / S&P 500 (`Gold / SPX`)**: Tangible real asset purchasing power vs financial equity claims.
+- **Gold / Silver Ratio**: Secular precious metals barometer. Secular average $\approx 65-70\text{x}$. Extremes $> 85\text{x}$ flag historical silver under-valuation.
+- **Copper / Gold Ratio**: "Dr. Copper" global manufacturing cycle indicator vs store-of-value safe havens.
+- **Oil / Gold Ratio**: Physical energy affordability priced in ounces of gold.
+
+
 
 
 
