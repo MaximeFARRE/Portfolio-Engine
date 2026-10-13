@@ -1271,6 +1271,9 @@ class CommodityValuationItem(BaseModel):
 
     nominal_price: float
     real_price_today_usd: float
+    real_price_base100: float = 0.0
+    real_ma_10y_usd: float | None = None
+    secular_peak_real_usd: float | None = None
     real_price_history_percentile: float
     real_price_history_zscore: float
     dist_to_10y_real_ma_pct: float | None = None

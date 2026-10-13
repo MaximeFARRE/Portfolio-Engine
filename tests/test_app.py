@@ -864,7 +864,13 @@ def test_commodity_market_monitor_endpoint() -> None:
     data = response.json()
     assert "as_of_date" in data
     assert "commodities" in data
-    assert set(data["commodities"].keys()) == {"gold", "crude_oil", "copper"}
+    assert set(data["commodities"].keys()) == {"brent_oil", "crude_oil", "gold", "copper"}
+
+    brent = data["commodities"]["brent_oil"]
+    assert brent["commodity_id"] == "brent_oil"
+    assert "valuation" in brent
+    assert "real_price_base100" in brent["valuation"]
+    assert "real_ma_10y_usd" in brent["valuation"]
 
     gold = data["commodities"]["gold"]
     assert gold["commodity_id"] == "gold"

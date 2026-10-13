@@ -90,22 +90,28 @@ def test_compute_relative_ratios() -> None:
         "gold": pd.Series(np.linspace(2000, 2500, 100), index=dates),
         "silver": pd.Series(np.linspace(25, 30, 100), index=dates),
         "copper": pd.Series(np.linspace(4.0, 4.5, 100), index=dates),
+        "brent_oil": pd.Series(np.linspace(80, 90, 100), index=dates),
         "crude_oil": pd.Series(np.linspace(75, 85, 100), index=dates),
         "sp500": pd.Series(np.linspace(480, 520, 100), index=dates),
     }
 
     ratios = compute_relative_ratios(price_map)
-    assert len(ratios) == 4
+    assert len(ratios) == 5
 
     ratio_ids = [r.ratio_id for r in ratios]
     assert "gold_sp500" in ratio_ids
     assert "gold_silver" in ratio_ids
     assert "copper_gold" in ratio_ids
     assert "oil_gold" in ratio_ids
+    assert "brent_wti" in ratio_ids
 
     gold_silver = next(r for r in ratios if r.ratio_id == "gold_silver")
     # Latest gold = 2500, silver = 30 -> 2500 / 30 = 83.33
     assert pytest.approx(gold_silver.current_value, rel=1e-2) == 83.33
+
+    brent_wti = next(r for r in ratios if r.ratio_id == "brent_wti")
+    # Latest Brent = 90, WTI = 85 -> spread = 5.0
+    assert pytest.approx(brent_wti.current_value, rel=1e-2) == 5.0
 
 
 def test_compute_commodity_profile_and_scores() -> None:
@@ -130,6 +136,9 @@ def test_compute_commodity_profile_and_scores() -> None:
     assert isinstance(prof, CommodityProfile)
     assert prof.commodity_id == "gold"
     assert prof.valuation.nominal_price == 2400.0
+    # Nominal price (2400) vs Real price base 100 (2400 * 100 / 310 = 774.19)
+    assert pytest.approx(prof.valuation.real_price_base100, rel=1e-2) == 774.19
+    assert prof.valuation.secular_peak_real_usd == 3641.20
     assert prof.valuation.real_price_history_percentile == 100.0
     assert prof.valuation.valuation_regime == "extreme_high"
     assert prof.positioning.trend_regime == "bullish"
@@ -153,8 +162,9 @@ def test_compute_commodity_market_monitor_pipeline() -> None:
     bars = []
     for d in b_dates:
         ts = datetime.combine(d.date(), datetime.min.time(), tzinfo=UTC)
-        bars.append(MarketBar("GC=F", ts, 2000.0, 2010.0, 1990.0, 2005.0, 1000.0, "yahoo"))
+        bars.append(MarketBar("BZ=F", ts, 85.0, 86.0, 84.0, 85.5, 1000.0, "yahoo"))
         bars.append(MarketBar("CL=F", ts, 75.0, 76.0, 74.0, 75.5, 1000.0, "yahoo"))
+        bars.append(MarketBar("GC=F", ts, 2000.0, 2010.0, 1990.0, 2005.0, 1000.0, "yahoo"))
         bars.append(MarketBar("HG=F", ts, 4.0, 4.1, 3.9, 4.05, 1000.0, "yahoo"))
         bars.append(MarketBar("SI=F", ts, 24.0, 24.5, 23.5, 24.2, 1000.0, "yahoo"))
         bars.append(MarketBar("SPY", ts, 500.0, 502.0, 498.0, 501.0, 1000.0, "yahoo"))
@@ -163,8 +173,9 @@ def test_compute_commodity_market_monitor_pipeline() -> None:
     result = compute_commodity_market_monitor(store, as_of="2024-03-01")
 
     assert isinstance(result, CommodityMarketMonitorResult)
-    assert "gold" in result.commodities
+    assert "brent_oil" in result.commodities
     assert "crude_oil" in result.commodities
+    assert "gold" in result.commodities
     assert "copper" in result.commodities
     assert len(result.relative_ratios) > 0
     assert len(result.methodology_notes) > 0

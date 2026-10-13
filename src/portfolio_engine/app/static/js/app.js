@@ -7116,8 +7116,9 @@ class PortfolioStudioApp {
     if (!container) return;
 
     const icons = {
-      gold: '🟡',
+      brent_oil: '🛢️',
       crude_oil: '🛢️',
+      gold: '🟡',
       copper: '🥉',
     };
 
@@ -7178,8 +7179,8 @@ class PortfolioStudioApp {
               <span class="commodity-score-badge ${badgeCls}">
                 Score ${c.composite_score.toFixed(0)}/100 · ${c.regime_label}
               </span>
-              <div style="font-size: 15px; font-weight: 700; color: var(--text-primary); font-family: var(--font-mono); margin-top: 4px;">
-                $${val.nominal_price.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              <div style="font-size: 16px; font-weight: 800; color: var(--text-primary); font-family: var(--font-mono); margin-top: 4px;">
+                $${val.nominal_price.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} <span style="font-size: 10.5px; font-weight: 600; color: var(--text-muted);">Cours Marché</span>
               </div>
             </div>
           </div>
@@ -7187,28 +7188,36 @@ class PortfolioStudioApp {
           <!-- Pillar 1: Valuation Réelle Déflatée -->
           <div class="commodity-pillar-box">
             <div class="commodity-pillar-header">
-              <span class="commodity-pillar-title">1. Valorisation Réelle (Déflatée CPI)</span>
+              <span class="commodity-pillar-title">1. Valorisation Réelle (Déflatée IPC)</span>
               <span style="font-size: 10.5px; font-weight: 700; color: ${val.real_price_history_percentile > 80 ? '#f59e0b' : '#10b981'};">
                 ${valRegimeLabels[val.valuation_regime] || val.valuation_regime}
               </span>
             </div>
             <div class="commodity-metric-row">
-              <span class="commodity-metric-label">Prix Réel en $ d'Aujourd'hui :</span>
-              <span class="commodity-metric-val" style="color: #38bdf8;">$${val.real_price_today_usd.toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}</span>
+              <span class="commodity-metric-label">Cours Marché (Nominal) :</span>
+              <span class="commodity-metric-val" style="font-weight: 800; color: var(--text-primary); font-family: var(--font-mono);">$${val.nominal_price.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
             </div>
             <div class="commodity-metric-row">
-              <span class="commodity-metric-label">Percentile Historique Point-in-Time :</span>
-              <span class="commodity-metric-val" style="color: ${val.real_price_history_percentile > 80 ? '#f59e0b' : '#10b981'};">${val.real_price_history_percentile.toFixed(0)}e pct (Z: ${val.real_price_history_zscore.toFixed(2)})</span>
+              <span class="commodity-metric-label">Prix Réel Déflaté (Base 100 IPC) :</span>
+              <span class="commodity-metric-val" style="color: #38bdf8; font-weight: 700;">$${val.real_price_base100 ? val.real_price_base100.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '--'}</span>
+            </div>
+            <div class="commodity-metric-row">
+              <span class="commodity-metric-label">Moyenne Réelle 10 Ans ($ constants) :</span>
+              <span class="commodity-metric-val" style="color: var(--text-secondary);">${val.real_ma_10y_usd ? '$' + val.real_ma_10y_usd.toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : '--'}</span>
             </div>
             <div class="commodity-metric-row">
               <span class="commodity-metric-label">Écart Moyenne Réelle 10 Ans :</span>
-              <span class="commodity-metric-val">${dist10yStr}</span>
+              <span class="commodity-metric-val" style="color: ${val.dist_to_10y_real_ma_pct && val.dist_to_10y_real_ma_pct > 0 ? '#f59e0b' : '#10b981'}; font-weight: 600;">${dist10yStr}</span>
+            </div>
+            <div class="commodity-metric-row">
+              <span class="commodity-metric-label">Percentile Historique Réel (PIT) :</span>
+              <span class="commodity-metric-val" style="color: ${val.real_price_history_percentile > 80 ? '#f59e0b' : '#10b981'};">${val.real_price_history_percentile.toFixed(0)}e pct (Z: ${val.real_price_history_zscore.toFixed(2)})</span>
             </div>
             <div class="commodity-metric-row">
               <span class="commodity-metric-label">Écart MM 200 Jours :</span>
               <span class="commodity-metric-val">${distSmaStr}</span>
             </div>
-            <div style="font-size: 10px; color: var(--text-muted); line-height: 1.35; margin-top: 2px;">
+            <div style="font-size: 10px; color: var(--text-muted); line-height: 1.35; margin-top: 4px; border-top: 1px dashed var(--border-subtle); padding-top: 4px;">
               ${val.historical_reference}
             </div>
           </div>
@@ -7359,8 +7368,10 @@ class PortfolioStudioApp {
         <tr>
           <td><strong>${c.commodity_name}</strong></td>
           <td><code class="commodity-ticker-tag">${c.futures_symbol}</code></td>
-          <td style="text-align: right; font-weight: 600;">$${val.nominal_price.toFixed(2)}</td>
-          <td style="text-align: right; color: #38bdf8; font-weight: 600;">$${val.real_price_today_usd.toFixed(1)}</td>
+          <td style="text-align: right; font-weight: 800; color: var(--text-primary); font-family: var(--font-mono);">$${val.nominal_price.toFixed(2)}</td>
+          <td style="text-align: right; color: #38bdf8; font-weight: 700; font-family: var(--font-mono);">$${val.real_price_base100 ? val.real_price_base100.toFixed(2) : '--'}</td>
+          <td style="text-align: right; color: var(--text-secondary); font-family: var(--font-mono);">${val.real_ma_10y_usd ? '$' + val.real_ma_10y_usd.toFixed(1) : '--'}</td>
+          <td style="text-align: right; color: ${val.dist_to_10y_real_ma_pct && val.dist_to_10y_real_ma_pct > 0 ? '#f59e0b' : '#10b981'}; font-weight: 600;">${val.dist_to_10y_real_ma_pct !== null && val.dist_to_10y_real_ma_pct !== undefined ? (val.dist_to_10y_real_ma_pct > 0 ? '+' : '') + val.dist_to_10y_real_ma_pct.toFixed(1) + '%' : '--'}</td>
           <td style="text-align: right;">${val.real_price_history_percentile.toFixed(0)}%</td>
           <td style="text-align: center;"><span class="commodity-signal-pill ${val.valuation_regime === 'extreme_high' ? 'warning' : 'defensive'}">${val.valuation_regime}</span></td>
           <td style="text-align: right;">${mac.real_yield_10y !== null ? mac.real_yield_10y.toFixed(2) + '%' : '--'}</td>

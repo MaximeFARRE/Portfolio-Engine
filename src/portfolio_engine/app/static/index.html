@@ -1895,13 +1895,13 @@
                   <div class="commodity-monitor-dot"></div>
                   <h3 style="margin: 0; font-size: 15px;">Commodity Market Monitor — Matières Premières & Actifs Réels</h3>
                 </div>
-                <span class="card-hint">Tableau de bord multi-piliers des matières premières (Or, Pétrole WTI, Cuivre) : Valorisation réelle déflatée, structure par terme (Contango/Backwardation), positionnement spéculatif CFTC et ratios cross-asset</span>
+                <span class="card-hint">Tableau de bord multi-piliers des matières premières (Brent, WTI, Or, Cuivre) : Valorisation réelle déflatée, structure par terme (Contango/Backwardation), positionnement spéculatif CFTC et ratios cross-asset</span>
               </div>
 
               <!-- Controls & View Mode -->
               <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
                 <div class="chart-period-tabs" id="commodity-monitor-view-tabs" style="display: flex; gap: 4px;">
-                  <button type="button" class="tab-btn active" data-commodity-view="cards">3 Matières Premières (Cartes)</button>
+                  <button type="button" class="tab-btn active" data-commodity-view="cards">Cartes Multi-Piliers</button>
                   <button type="button" class="tab-btn" data-commodity-view="ratios">Ratios Cross-Asset & Arbitrages</button>
                   <button type="button" class="tab-btn" data-commodity-view="table">Matrice 5 Piliers</button>
                 </div>
@@ -1957,8 +1957,10 @@
                       <tr>
                         <th>Matière Première</th>
                         <th>Futures / Proxy</th>
-                        <th>Prix Nominal</th>
-                        <th>Prix Réel ($ d'Aujourd'hui)</th>
+                        <th>Cours Marché (Nominal)</th>
+                        <th>Prix Réel (Base 100 IPC)</th>
+                        <th>Moy. Réelle 10 Ans</th>
+                        <th>Écart Moy. Réelle</th>
                         <th>Percentile Réel</th>
                         <th>Régime Valorisation</th>
                         <th>Taux Réel 10Y</th>
@@ -2692,6 +2694,6 @@
     </div>
   </div>
 
-  <script src="/js/app.js?v=ui-redesign-2" type="module"></script>
+  <script src="/js/app.js?v=commodity-brent-v4" type="module"></script>
 </body>
 </html>
