@@ -206,6 +206,55 @@ def calculate_zscore_vs_history(
     return round(float((current_value - mean_val) / std_val), 2)
 
 
+def calculate_trailing_distribution_yield_history(
+    prices: pd.Series,
+    corporate_actions: pd.DataFrame,
+) -> pd.Series:
+    """Calculate monthly trailing-12-month ETF distribution yields.
+
+    Each observation uses only distributions paid during the preceding 365 days
+    and the month-end close available on that date. This keeps the valuation
+    proxy aligned with the monitored ETF and avoids substituting price returns
+    for a fundamental metric.
+    """
+    clean_prices = pd.to_numeric(prices, errors="coerce").dropna().sort_index()
+    if clean_prices.empty or corporate_actions.empty:
+        return pd.Series(dtype=float)
+
+    dividends = corporate_actions.loc[
+        corporate_actions["action_type"].eq("dividend"), ["timestamp", "value"]
+    ].copy()
+    if dividends.empty:
+        return pd.Series(dtype=float)
+    dividends["timestamp"] = pd.to_datetime(dividends["timestamp"], utc=True)
+    dividends["value"] = pd.to_numeric(dividends["value"], errors="coerce")
+    dividends = dividends.dropna(subset=["value"])
+    dividends = dividends[dividends["value"] > 0.0]
+    if dividends.empty:
+        return pd.Series(dtype=float)
+
+    price_index = pd.to_datetime(clean_prices.index, utc=True)
+    clean_prices.index = price_index
+    monthly_prices = clean_prices.resample("ME").last().dropna()
+    first_price_date = clean_prices.index.min()
+    yields: list[float] = []
+    yield_dates: list[pd.Timestamp] = []
+    for observation_date, price in monthly_prices.items():
+        window_start = observation_date - pd.Timedelta(365, unit="D")
+        if window_start < first_price_date:
+            continue
+        paid = dividends.loc[
+            (dividends["timestamp"] > window_start)
+            & (dividends["timestamp"] <= observation_date),
+            "value",
+        ].sum()
+        if paid > 0.0 and price > 0.0:
+            yield_dates.append(observation_date)
+            yields.append(float(paid / price * 100.0))
+
+    return pd.Series(yields, index=yield_dates, dtype=float)
+
+
 # ============================================================================
 # MACRO CYCLE INDICATOR CALCULATIONS (OECD CLI)
 # ============================================================================
@@ -304,6 +353,8 @@ class RegionalValuationPillar:
     pe_percentile_vs_history: float | None
     pe_zscore_vs_history: float | None
     dy_percentile_vs_history: float | None
+    distribution_yield_12m_pct: float | None
+    distribution_yield_percentile_vs_history: float | None
     relative_pe_vs_us: float | None  # regional PE / US PE
     valuation_status: str  # 'cheap', 'neutral', 'expensive'
     status_summary: str
@@ -446,6 +497,7 @@ def build_regional_equity_profile(
     us_cli_accel: float | None = None,
     us_12m_ret: float | None = None,
     fx_prices: pd.DataFrame | None = None,
+    distribution_yield_history: pd.Series | None = None,
 ) -> RegionalEquityProfile:
     """Build a comprehensive 6-pillar profile for one region."""
 
@@ -521,6 +573,8 @@ def build_regional_equity_profile(
     pe_pct: float | None = None
     pe_z: float | None = None
     dy_pct: float | None = None
+    distribution_yield_12m: float | None = None
+    distribution_yield_pct: float | None = None
     rel_pe: float | None = None
     val_status = "unavailable"
     status_summary = "Données de valorisation indisponibles."
@@ -562,6 +616,16 @@ def build_regional_equity_profile(
             )
     except Exception as exc:
         logger.debug("Failed fetching live ETF fundamentals for %s: %s", symbol, exc)
+
+    if distribution_yield_history is not None and not distribution_yield_history.empty:
+        distribution_yield_12m = round(float(distribution_yield_history.iloc[-1]), 2)
+        distribution_yield_pct_series = expanding_percentile(
+            distribution_yield_history, min_periods=12
+        )
+        if pd.notna(distribution_yield_pct_series.iloc[-1]):
+            distribution_yield_pct = round(
+                float(distribution_yield_pct_series.iloc[-1]), 1
+            )
 
     # Secular historical percentiles & Z-scores (Robert Shiller / Multpl dataset)
     if region_id == "us" and macro_store_reader:
@@ -699,6 +763,8 @@ def build_regional_equity_profile(
         pe_percentile_vs_history=pe_pct,
         pe_zscore_vs_history=pe_z,
         dy_percentile_vs_history=dy_pct,
+        distribution_yield_12m_pct=distribution_yield_12m,
+        distribution_yield_percentile_vs_history=distribution_yield_pct,
         relative_pe_vs_us=rel_pe,
         valuation_status=val_status,
         status_summary=status_summary,
@@ -974,7 +1040,7 @@ def compute_regional_equity_monitor(
             logger.debug("Failed to read macro series %s: %s", sid, exc)
             return pd.DataFrame()
 
-    # Load market bars for regional proxies. The monitor must be self-contained:
+    # Load market bars and distributions for regional proxies. The monitor must be self-contained:
     # relying on another page to have warmed this cache leaves all momentum
     # fields empty on a fresh installation.
     symbols = list(DEFAULT_REGIONAL_TICKERS.values())
@@ -982,7 +1048,7 @@ def compute_regional_equity_monitor(
         try:
             store.ensure_market_data(
                 symbols,
-                date.today() - timedelta(days=3 * 365 + 15),
+                date.today() - timedelta(days=4 * 365 + 15),
                 date.today() + timedelta(days=1),
             )
         except Exception as exc:
@@ -994,6 +1060,31 @@ def compute_regional_equity_monitor(
     except Exception:
         prices_df = pd.DataFrame()
 
+    actions_df = pd.DataFrame()
+    if hasattr(store, "get_corporate_actions"):
+        try:
+            actions_df = store.get_corporate_actions(
+                symbols,
+                start=date.today() - timedelta(days=4 * 365 + 15),
+                end=date.today() + timedelta(days=1),
+            )
+        except Exception as exc:
+            logger.debug("Failed to read regional ETF distributions: %s", exc)
+
+    distribution_yield_histories: dict[str, pd.Series] = {}
+    for symbol in symbols:
+        symbol_actions = (
+            actions_df.loc[actions_df["symbol"].eq(symbol)]
+            if not actions_df.empty and "symbol" in actions_df
+            else pd.DataFrame()
+        )
+        symbol_prices = (
+            prices_df[symbol] if symbol in prices_df else pd.Series(dtype=float)
+        )
+        distribution_yield_histories[symbol] = calculate_trailing_distribution_yield_history(
+            symbol_prices, symbol_actions
+        )
+
     total_return_prices_df = prices_df.copy()
 
     # Build US profile first as reference anchor
@@ -1004,6 +1095,7 @@ def compute_regional_equity_monitor(
         prices_df=prices_df,
         total_return_prices_df=total_return_prices_df,
         macro_store_reader=macro_reader,
+        distribution_yield_history=distribution_yield_histories[DEFAULT_REGIONAL_TICKERS["us"]],
     )
 
     us_pe = us_profile.valuation.trailing_pe
@@ -1022,6 +1114,7 @@ def compute_regional_equity_monitor(
         us_pe=us_pe,
         us_cli_accel=us_cli_accel,
         us_12m_ret=us_12m,
+        distribution_yield_history=distribution_yield_histories[DEFAULT_REGIONAL_TICKERS["europe"]],
     )
 
     japan_profile = build_regional_equity_profile(
@@ -1035,6 +1128,7 @@ def compute_regional_equity_monitor(
         us_pe=us_pe,
         us_cli_accel=us_cli_accel,
         us_12m_ret=us_12m,
+        distribution_yield_history=distribution_yield_histories[DEFAULT_REGIONAL_TICKERS["japan"]],
     )
 
     em_profile = build_regional_equity_profile(
@@ -1048,6 +1142,7 @@ def compute_regional_equity_monitor(
         us_pe=us_pe,
         us_cli_accel=us_cli_accel,
         us_12m_ret=us_12m,
+        distribution_yield_history=distribution_yield_histories[DEFAULT_REGIONAL_TICKERS["em"]],
     )
 
     regions_map: dict[str, RegionalEquityProfile] = {
@@ -1068,6 +1163,7 @@ def compute_regional_equity_monitor(
         "4. Spread de crédit non-US : les séries ICE BofA sur FRED (Europe/EM) sont restreintes à une fenêtre de 3 ans par la source.",
         "5. Investisseur EUR : conversion affichée uniquement lorsqu'une série FX adaptée est disponible ; sinon la colonne EUR reste indisponible.",
         "6. Historique séculaire de valorisation US (P/E séculaire, CAPE) : alimenté par les séries Robert Shiller / Yale University (1871-présent).",
+        "7. Hors US, le percentile de valorisation est le rendement distribué 12 mois de l'ETF, comparé à son propre historique mensuel sur 3 ans ; il ne représente pas un percentile de P/E.",
     ]
 
     return RegionalEquityMonitorResult(

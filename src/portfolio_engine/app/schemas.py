@@ -1137,6 +1137,8 @@ class RegionalValuationItem(BaseModel):
     pe_percentile_vs_history: float | None = None
     pe_zscore_vs_history: float | None = None
     dy_percentile_vs_history: float | None = None
+    distribution_yield_12m_pct: float | None = None
+    distribution_yield_percentile_vs_history: float | None = None
     relative_pe_vs_us: float | None = None
     valuation_status: str
     status_summary: str
@@ -1258,4 +1260,3 @@ class RegionalEquityMonitorResponse(BaseModel):
     relative_spreads_vs_us: list[RegionalRelativeSpreadItem]
     cross_variable_insights: list[CrossVariableInsightItem]
     methodology_notes: list[str]
-

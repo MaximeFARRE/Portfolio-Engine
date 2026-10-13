@@ -11,6 +11,7 @@ import pytest
 from portfolio_engine.analytics.regional_equity import (
     calculate_percentile_vs_history,
     calculate_zscore_vs_history,
+    calculate_trailing_distribution_yield_history,
     classify_cli_cycle_phase,
     compute_cli_dynamics,
     compute_regional_equity_monitor,
@@ -20,7 +21,7 @@ from portfolio_engine.analytics.regional_equity import (
     generate_cross_variable_insights,
 )
 from portfolio_engine.data.store import DataStore
-from portfolio_engine.data.types import InstrumentRecord, MacroPoint, MarketBar
+from portfolio_engine.data.types import CorporateAction, InstrumentRecord, MacroPoint, MarketBar
 
 
 @pytest.fixture(autouse=True)
@@ -112,6 +113,24 @@ def test_calculate_percentile_and_zscore_vs_history() -> None:
     assert calculate_percentile_vs_history(25.0, []) is None
     assert calculate_zscore_vs_history(None, history) is None
     assert calculate_zscore_vs_history(25.0, [25.0]) is None
+
+
+def test_trailing_distribution_yield_history_uses_only_paid_distributions() -> None:
+    dates = pd.date_range("2020-01-01", periods=1_100, freq="B", tz=UTC)
+    prices = pd.Series(100.0, index=dates)
+    actions = pd.DataFrame(
+        {
+            "symbol": "EZU",
+            "timestamp": [dates[250], dates[500], dates[750], dates[1_000]],
+            "action_type": "dividend",
+            "value": [1.0, 1.0, 1.0, 2.0],
+        }
+    )
+
+    history = calculate_trailing_distribution_yield_history(prices, actions)
+
+    assert len(history) >= 12
+    assert history.iloc[-1] == pytest.approx(2.0)
 
 
 def test_classify_cli_cycle_phase() -> None:

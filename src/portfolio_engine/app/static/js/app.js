@@ -6820,10 +6820,17 @@ class PortfolioStudioApp {
       const cyclePhase = mac.cycle_phase || 'expansion';
       const cycleLabel = cycleLabels[cyclePhase] || cyclePhase;
 
-      const hasPePercentile = Number.isFinite(val.pe_percentile_vs_history);
-      const pePct = hasPePercentile ? val.pe_percentile_vs_history : null;
-      const pePctWidth = hasPePercentile ? Math.min(Math.max(pePct, 5), 100) : 0;
-      const gaugeColor = !hasPePercentile ? '#94a3b8' : (pePct < 35 ? '#10b981' : (pePct > 75 ? '#ef4444' : '#38bdf8'));
+      const isPePercentile = rid === 'us' && Number.isFinite(val.pe_percentile_vs_history);
+      const hasDistributionYieldPercentile = rid !== 'us' && Number.isFinite(val.distribution_yield_percentile_vs_history);
+      const valuationPct = isPePercentile ? val.pe_percentile_vs_history : (hasDistributionYieldPercentile ? val.distribution_yield_percentile_vs_history : null);
+      const valuationPctWidth = valuationPct !== null ? Math.min(Math.max(valuationPct, 5), 100) : 0;
+      const gaugeColor = valuationPct === null ? '#94a3b8' : (isPePercentile
+        ? (valuationPct < 35 ? '#10b981' : (valuationPct > 75 ? '#ef4444' : '#38bdf8'))
+        : (valuationPct > 65 ? '#10b981' : (valuationPct < 25 ? '#ef4444' : '#38bdf8')));
+      const valuationLabel = isPePercentile ? 'Percentile valorisation P/E' : 'Percentile rendement distribué 12M';
+      const valuationDetail = isPePercentile && val.pe_zscore_vs_history !== null
+        ? ` (${val.pe_zscore_vs_history > 0 ? '+' : ''}${val.pe_zscore_vs_history.toFixed(2)}σ)`
+        : '';
 
       const ret12mLocal = mom.return_12m_pct !== null && mom.return_12m_pct !== undefined ? `${mom.return_12m_pct > 0 ? '+' : ''}${mom.return_12m_pct.toFixed(1)}%` : '--';
       const ret12mEur = cur.total_return_in_eur_12m_pct !== null && cur.total_return_in_eur_12m_pct !== undefined ? `${cur.total_return_in_eur_12m_pct > 0 ? '+' : ''}${cur.total_return_in_eur_12m_pct.toFixed(1)}%` : '--';
@@ -6844,11 +6851,11 @@ class PortfolioStudioApp {
           <!-- Valuation Gauge -->
           <div class="equity-gauge-box">
             <div class="equity-gauge-labels">
-              <span>Percentile Valorisation P/E</span>
-              <strong style="color: ${gaugeColor};">${hasPePercentile ? `${pePct.toFixed(0)}% (${val.pe_zscore_vs_history !== null ? (val.pe_zscore_vs_history > 0 ? '+' : '') + val.pe_zscore_vs_history.toFixed(2) + 'σ' : '--'})` : 'Données indisponibles'}</strong>
+              <span>${valuationLabel}</span>
+              <strong style="color: ${gaugeColor};">${valuationPct !== null ? `${valuationPct.toFixed(0)}%${valuationDetail}` : 'Données indisponibles'}</strong>
             </div>
             <div class="equity-gauge-track">
-              <div class="equity-gauge-fill" style="width: ${pePctWidth}%; background: ${gaugeColor};"></div>
+              <div class="equity-gauge-fill" style="width: ${valuationPctWidth}%; background: ${gaugeColor};"></div>
             </div>
           </div>
 
@@ -6938,7 +6945,7 @@ class PortfolioStudioApp {
           <div style="display: flex; flex-direction: column;">
             <div class="equity-spread-stat">
               <span style="color: var(--text-secondary);">Ratio Multiple P/E (Région / US) :</span>
-              <strong style="color: var(--text-primary); font-family: var(--font-heading);">${sp.relative_pe_ratio ? sp.relative_pe_ratio.toFixed(2) + 'x' : '--'} (Pctl: ${sp.relative_pe_percentile_history ? sp.relative_pe_percentile_history.toFixed(0) + '%' : '--'})</strong>
+              <strong style="color: var(--text-primary); font-family: var(--font-heading);">${sp.relative_pe_ratio ? sp.relative_pe_ratio.toFixed(2) + 'x' : '--'}</strong>
             </div>
 
             <div class="equity-spread-stat">
@@ -6997,7 +7004,7 @@ class PortfolioStudioApp {
           <td><strong>${r.region_name}</strong></td>
           <td><code class="equity-ticker-tag">${r.benchmark_symbol}</code></td>
           <td style="text-align: right; font-weight: 600;">${val.trailing_pe ? val.trailing_pe.toFixed(1) + 'x' : '--'}</td>
-          <td style="text-align: right;">${val.pe_percentile_vs_history !== null ? val.pe_percentile_vs_history.toFixed(0) + '%' : '--'}</td>
+          <td style="text-align: right;" title="${rid === 'us' ? 'Percentile P/E US' : 'Percentile rendement distribué 12M'}">${rid === 'us' && val.pe_percentile_vs_history !== null ? val.pe_percentile_vs_history.toFixed(0) + '%' : (rid !== 'us' && val.distribution_yield_percentile_vs_history !== null ? val.distribution_yield_percentile_vs_history.toFixed(0) + '%' : '--')}</td>
           <td style="text-align: right; color: #38bdf8;">${val.earnings_yield_pct ? val.earnings_yield_pct.toFixed(2) + '%' : '--'}</td>
           <td style="text-align: right;">${val.equity_risk_premium_pct ? (val.equity_risk_premium_pct > 0 ? '+' : '') + val.equity_risk_premium_pct.toFixed(2) + '%' : '--'}</td>
           <td style="text-align: right;">${mac.cli_level ? mac.cli_level.toFixed(2) : '--'}</td>
