@@ -140,3 +140,32 @@ async def test_mcp_managed_portfolio_lifecycle(store_with_market_data: DataStore
     rebal_log = next(l for l in logs_data["decision_logs"] if l["event_type"] == "rebalance")
     assert "Prise de profit" in rebal_log["rationale"]
     assert rebal_log["macro_context"]["regime"] == "Stagflation"
+
+    # 9. Generate institutional factsheet via MCP
+    res_fs = await server.call_tool(
+        "generate_fund_factsheet",
+        {"portfolio_id": "test_fund_01", "include_html": True},
+    )
+    assert not res_fs.is_error
+    fs_data = res_fs.structured_content
+    assert fs_data["status"] == "SUCCESS"
+    assert "master" in fs_data
+    assert "trailing_performance" in fs_data
+    assert "html_markup" in fs_data
+    assert "<!DOCTYPE html>" in fs_data["html_markup"]
+
+    # 10. Check alias and 404 error handling
+    res_fs_alias = await server.call_tool(
+        "generate_portfolio_factsheet",
+        {"portfolio_id": "test_fund_01"},
+    )
+    assert not res_fs_alias.is_error
+    assert res_fs_alias.structured_content["status"] == "SUCCESS"
+
+    res_fs_404 = await server.call_tool(
+        "generate_fund_factsheet",
+        {"portfolio_id": "non_existent_fund"},
+    )
+    assert res_fs_404.structured_content["status"] == "error"
+    assert res_fs_404.structured_content["error_code"] == "PORTFOLIO_NOT_FOUND"
+

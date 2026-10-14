@@ -3648,5 +3648,83 @@ def create_mcp_server(
         """Alias for get_fund_decision_logs."""
         return get_fund_decision_logs(portfolio_id=portfolio_id)
 
+    @tool()
+    def generate_fund_factsheet(
+        portfolio_id: str,
+        as_of_date: str | None = None,
+        include_html: bool = False,
+    ) -> dict[str, Any]:
+        """Generate an institutional monthly factsheet for a managed fund/portfolio.
+
+        Computes trailing performance vs composite benchmark, monthly return heatmap matrix,
+        risk and tail statistics (Sharpe, Sortino, VaR/CVaR, Tracking Error, Beta),
+        look-through asset class / geographic / currency exposures, top holdings,
+        and managerial commentary drawn from the decision audit trail.
+
+        Parameters:
+            portfolio_id: Unique identifier of the managed fund.
+            as_of_date: Optional reporting date string ('YYYY-MM-DD'). Defaults to latest available date.
+            include_html: Whether to include full standalone printable HTML markup in the response.
+
+        Returns:
+            Structured factsheet dictionary and optional HTML markup.
+        """
+        t0 = time.perf_counter()
+        tool_name = "generate_fund_factsheet"
+        args = {
+            "portfolio_id": portfolio_id,
+            "as_of_date": as_of_date,
+            "include_html": include_html,
+        }
+        try:
+            check_permission(McpRole.READ, active_role)
+
+            from portfolio_engine.reporting.factsheet import (
+                generate_fund_factsheet as _gen_factsheet,
+            )
+
+            fs = _gen_factsheet(data_store, portfolio_id=portfolio_id, as_of_date=as_of_date)
+            result = fs.to_dict()
+            result["status"] = "SUCCESS"
+            if include_html:
+                result["html_markup"] = fs.to_html()
+
+            if audit:
+                audit.record(
+                    tool_name=tool_name,
+                    role=active_role.name,
+                    arguments=args,
+                    status="SUCCESS",
+                    duration_ms=(time.perf_counter() - t0) * 1000.0,
+                )
+            return result
+        except ValueError as exc:
+            return McpError(
+                code=McpErrorCode.PORTFOLIO_NOT_FOUND,
+                message=str(exc),
+                suggestion="Use list_managed_funds to inspect valid portfolio IDs.",
+            ).to_dict()
+        except McpError as exc:
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(
+                code=McpErrorCode.INTERNAL_ERROR,
+                message=f"Failed to generate factsheet: {exc}",
+            ).to_dict()
+
+    @tool()
+    def generate_portfolio_factsheet(
+        portfolio_id: str,
+        as_of_date: str | None = None,
+        include_html: bool = False,
+    ) -> dict[str, Any]:
+        """Alias for generate_fund_factsheet."""
+        return generate_fund_factsheet(
+            portfolio_id=portfolio_id,
+            as_of_date=as_of_date,
+            include_html=include_html,
+        )
+
     return mcp
+
 

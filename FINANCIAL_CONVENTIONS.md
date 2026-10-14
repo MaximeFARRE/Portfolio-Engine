@@ -392,9 +392,11 @@ Weekly positioning from official Commodity Futures Trading Commission reports:
 ### 2. Blended / Composite Benchmark Total Return Formulation
 A multi-asset mandate cannot be measured against a single equity index. A composite benchmark is defined by a vector of weights $b \in \mathbb{R}^M$ with periodic rebalancing:
 $$NAV_{\text{bench}, t} = NAV_{\text{bench}, 0} \cdot \prod_{\tau=1}^t \left(1 + \sum_{i=1}^M w_{i, \tau-1} R_{i, \tau}\right)$$
-Where $R_{i, \tau}$ are daily simple returns from synchronized Total Return series (dividends and splits reinvested), eliminating look-ahead bias and tracking error distortion.
 
 
-
-
-
+### 3. Institutional Monthly Factsheet Reporting Standards
+Monthly factsheets serve as the official audit and investor communication document:
+- **Cumulative & Trailing Compounding**: Trailing returns (MTD, YTD, 1M, 3M, 6M, 1Y, 3Y, Since Inception) are calculated using compounded daily total returns $R = \prod (1 + r_t) - 1$.
+- **Active Spread vs Blended Benchmark**: Active return is strictly defined as $R_{\text{fund}} - R_{\text{composite\_bench}}$.
+- **Monthly Return Heatmap**: Each calendar month compounded return is displayed alongside the benchmark and the net active spread.
+- **Decision Audit Trail & Commentary**: Managerial commentary must never hallucinate market events. It is synthesized directly from the persistent decision logs (`rationale`, `macro_context`, executed orders) recorded at the moment of each AI rebalancing.

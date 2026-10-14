@@ -467,5 +467,104 @@ def api_get_fixed_income_monitor(
 
 
 
+@app.get("/api/funds")
+def api_list_managed_funds() -> dict[str, Any]:
+    """List all managed funds and risk-profile portfolios."""
+    from portfolio_engine.data.store import get_default_datastore
+    from portfolio_engine.portfolio.managed import list_managed_portfolios
+
+    store = get_default_datastore()
+    ports = list_managed_portfolios(store)
+    return {"status": "SUCCESS", "count": len(ports), "portfolios": [p.to_dict() for p in ports]}
+
+
+@app.get("/api/funds/{portfolio_id}/status")
+def api_get_managed_fund_status(portfolio_id: str, as_of: str | None = None) -> dict[str, Any]:
+    """Get live point-in-time valuation, positions, drift, and compliance status for a fund."""
+    from portfolio_engine.data.store import get_default_datastore
+    from portfolio_engine.portfolio.managed import get_portfolio_live_status
+
+    store = get_default_datastore()
+    try:
+        status = get_portfolio_live_status(store, portfolio_id, as_of_date=as_of)
+        return {
+            "status": "SUCCESS",
+            "portfolio_id": status.portfolio_id,
+            "name": status.name,
+            "as_of_date": status.as_of_date,
+            "nav": status.nav,
+            "cash": status.cash,
+            "invested_value": status.invested_value,
+            "positions": [
+                {
+                    "symbol": p.symbol,
+                    "quantity": p.quantity,
+                    "average_cost": p.average_cost,
+                    "current_price": p.current_price,
+                    "market_value": p.market_value,
+                    "current_weight": p.current_weight,
+                }
+                for p in status.positions
+            ],
+            "target_weights": status.target_weights,
+            "current_weights": status.current_weights,
+            "drifts": [
+                {
+                    "symbol": d.symbol,
+                    "target_weight": d.target_weight,
+                    "current_weight": d.current_weight,
+                    "drift_pct": d.drift_pct,
+                    "is_exceeded": d.is_exceeded,
+                    "rebalance_direction": d.rebalance_direction,
+                }
+                for d in status.drifts
+            ],
+            "compliance": {
+                "is_compliant": status.compliance.is_compliant,
+                "has_warnings": status.compliance.has_warnings,
+                "summary": status.compliance.summary,
+            },
+            "alerts": status.alerts,
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to get fund status: {exc}") from exc
+
+
+@app.get("/api/funds/{portfolio_id}/factsheet")
+def api_get_fund_factsheet(portfolio_id: str, as_of: str | None = None) -> dict[str, Any]:
+    """Retrieve full institutional monthly factsheet data in JSON format."""
+    from portfolio_engine.data.store import get_default_datastore
+    from portfolio_engine.reporting.factsheet import generate_fund_factsheet
+
+    store = get_default_datastore()
+    try:
+        fs = generate_fund_factsheet(store, portfolio_id=portfolio_id, as_of_date=as_of)
+        res = fs.to_dict()
+        res["status"] = "SUCCESS"
+        return res
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Factsheet generation failed: {exc}") from exc
+
+
+@app.get("/api/funds/{portfolio_id}/factsheet/html", response_class=HTMLResponse)
+def api_get_fund_factsheet_html(portfolio_id: str, as_of: str | None = None) -> HTMLResponse:
+    """Render publication-grade, printable HTML/CSS factsheet for a managed fund."""
+    from portfolio_engine.data.store import get_default_datastore
+    from portfolio_engine.reporting.factsheet import generate_fund_factsheet
+
+    store = get_default_datastore()
+    try:
+        fs = generate_fund_factsheet(store, portfolio_id=portfolio_id, as_of_date=as_of)
+        return HTMLResponse(content=fs.to_html(), media_type="text/html")
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Factsheet HTML generation failed: {exc}") from exc
+
+
 if STATIC_DIR.exists():
     app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")
