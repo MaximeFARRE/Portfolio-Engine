@@ -415,3 +415,24 @@ To ensure institutional compliance, MiFID II / UCITS supervisory traceability, a
   - `cash_inflow_outflow`: External capital subscription (deposit) or investor redemption (withdrawal).
 - **Execution & Log Traceability**: Every executed fill in `managed_portfolio_orders` explicitly records its `trigger_type` and references its corresponding `log_id` in `managed_portfolio_decision_logs`, providing a comprehensive, immutable audit trail.
 
+### 5. Automated End-of-Day (EOD) Mark-to-Market Valuation & Paper Live Runner
+
+To bridge backtesting research and operational paper live trading without continuous return gaps:
+- **Continuous Mark-to-Market Daily Fixing**:
+  For each active fund on trading day $t$, official EOD valuation mark-to-market computes:
+  $$NAV_t = \text{Cash}_t + \sum_{i=1}^N Q_{i, t} \cdot P_{i, t}$$
+  where $Q_{i, t}$ is the held quantity and $P_{i, t}$ is the latest available closing price at or prior to $t$.
+- **Continuous Return Accounting**:
+  The official daily return is calculated with respect to the prior chronological fixing:
+  $$R_t = \frac{NAV_t}{NAV_{t-1}} - 1$$
+  This ensures volatility, Sharpe ratio, and drawdown trajectories are continuous and statistically unbiased, even when the fund engages in zero transactions over multiple weeks.
+- **Idempotent Historical Recording**:
+  Fixings are recorded in `managed_portfolio_nav_history` with timestamp and unique constraint (`INSERT OR REPLACE INTO managed_portfolio_nav_history`), enabling safe reruns and point-in-time state reconstruction.
+- **Automated EOD Orchestration Pipeline (`run_daily_eod_pipeline`)**:
+  1. **Market Data Sync**: Collects active holdings, targets, and benchmark symbols, fetching closing bars via Stooq or Yahoo Finance.
+  2. **Multi-Fund Daily Fixing**: Calculates and records mark-to-market NAV and returns for all active portfolios.
+  3. **Trigger & Drift Surveillance**: Evaluates allocation drift thresholds and UCITS mandate limits.
+  4. **Systematic Rebalancing**: If automated execution is enabled and active triggers fire, calculates required trades and executes orders with mandatory rationale logging.
+  5. **Month-End Institutional Factsheet Archiving**:
+     If valuation date $t$ is the final calendar day of the month ($t_{\text{day}+1}.\text{month} \ne t.\text{month}$), automatically compiles and archives the official HTML factsheet to `reports/factsheets/{YYYYMM}_{portfolio_id}_factsheet.html`.
+
