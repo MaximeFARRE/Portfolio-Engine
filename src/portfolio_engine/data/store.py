@@ -157,7 +157,9 @@ class DataStore:
                 quantity DOUBLE NOT NULL,
                 price DOUBLE NOT NULL,
                 fees DOUBLE DEFAULT 0.0,
-                rationale TEXT
+                rationale TEXT,
+                trigger_type VARCHAR DEFAULT 'ai_discretionary',
+                log_id VARCHAR
             );
             CREATE TABLE IF NOT EXISTS managed_portfolio_decision_logs (
                 log_id VARCHAR PRIMARY KEY,
@@ -165,10 +167,16 @@ class DataStore:
                 timestamp TIMESTAMPTZ NOT NULL,
                 author VARCHAR NOT NULL,
                 event_type VARCHAR NOT NULL,
+                trigger_type VARCHAR DEFAULT 'ai_discretionary',
                 summary TEXT NOT NULL,
-                rationale TEXT,
-                macro_context VARCHAR
+                rationale TEXT NOT NULL,
+                macro_context VARCHAR,
+                trigger_details VARCHAR
             );
+            ALTER TABLE managed_portfolio_orders ADD COLUMN IF NOT EXISTS trigger_type VARCHAR DEFAULT 'ai_discretionary';
+            ALTER TABLE managed_portfolio_orders ADD COLUMN IF NOT EXISTS log_id VARCHAR;
+            ALTER TABLE managed_portfolio_decision_logs ADD COLUMN IF NOT EXISTS trigger_type VARCHAR DEFAULT 'ai_discretionary';
+            ALTER TABLE managed_portfolio_decision_logs ADD COLUMN IF NOT EXISTS trigger_details VARCHAR;
             """
         )
 

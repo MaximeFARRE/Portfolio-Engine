@@ -12,6 +12,7 @@ import uuid
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
+from enum import StrEnum
 from typing import Any, Literal
 
 import pandas as pd
@@ -90,6 +91,18 @@ class PortfolioStatus:
     alerts: list[str]
 
 
+class DecisionTrigger(StrEnum):
+    """Taxonomy of operational and algorithmic triggers for portfolio trades."""
+
+    AI_DISCRETIONARY = "ai_discretionary"
+    STRATEGY_SCHEDULED = "strategy_scheduled"
+    STRATEGY_DRIFT_BREACH = "strategy_drift_breach"
+    STRATEGY_RISK_BREACH = "strategy_risk_breach"
+    STRATEGY_REGIME_CHANGE = "strategy_regime_change"
+    STRATEGY_SIGNAL = "strategy_signal"
+    CASH_INFLOW_OUTFLOW = "cash_inflow_outflow"
+
+
 @dataclass(frozen=True, slots=True)
 class OrderRecord:
     """Historical executed order transaction."""
@@ -103,6 +116,8 @@ class OrderRecord:
     price: float
     fees: float
     rationale: str
+    trigger_type: str = DecisionTrigger.AI_DISCRETIONARY
+    log_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,6 +131,8 @@ class DecisionLogRecord:
     event_type: str
     summary: str
     rationale: str
+    trigger_type: str = DecisionTrigger.AI_DISCRETIONARY
+    trigger_details: dict[str, Any] = field(default_factory=dict)
     macro_context: dict[str, Any] = field(default_factory=dict)
 
 
@@ -177,8 +194,14 @@ def create_managed_portfolio(
         )
     elif isinstance(benchmark, dict):
         bench_spec = CompositeBenchmarkSpec.from_dict(benchmark)
-    else:
+    elif isinstance(benchmark, CompositeBenchmarkSpec):
         bench_spec = benchmark
+    else:
+        bench_spec = CompositeBenchmarkSpec(
+            name="Cash Benchmark",
+            components={"CASH": 1.0},
+            rebalance_frequency="none",
+        )
 
     clean_targets = {s.strip().upper(): float(w) for s, w in target_weights.items()}
 
@@ -332,32 +355,45 @@ def record_decision_log(
     portfolio_id: str,
     event_type: str,
     summary: str,
-    rationale: str = "",
+    rationale: str,
     author: str = "ai_agent",
+    trigger_type: str | DecisionTrigger = DecisionTrigger.AI_DISCRETIONARY,
+    trigger_details: dict[str, Any] | None = None,
     macro_context: dict[str, Any] | None = None,
+    log_id: str | None = None,
 ) -> DecisionLogRecord:
     """Record an immutable investment thesis or operational decision log."""
-    log_id = f"log_{uuid.uuid4().hex[:12]}"
+    clean_rationale = (rationale or "").strip()
+    if len(clean_rationale) < 10:
+        raise ValueError(
+            "Un motif d'opération (rationale) d'au moins 10 caractères est obligatoire pour l'audit réglementaire et la traçabilité des décisions."
+        )
+
+    lid = log_id or f"log_{uuid.uuid4().hex[:12]}"
     now = datetime.now(UTC)
     ctx_json = json.dumps(macro_context or {})
+    trig_str = str(trigger_type)
+    trig_details_json = json.dumps(trigger_details or {})
 
     store._conn.execute(
         """
         INSERT INTO managed_portfolio_decision_logs (
-            log_id, portfolio_id, timestamp, author, event_type, summary, rationale, macro_context
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            log_id, portfolio_id, timestamp, author, event_type, trigger_type, summary, rationale, macro_context, trigger_details
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
-        [log_id, portfolio_id, now, author, event_type, summary, rationale, ctx_json],
+        [lid, portfolio_id, now, author, event_type, trig_str, summary, clean_rationale, ctx_json, trig_details_json],
     )
 
     return DecisionLogRecord(
-        log_id=log_id,
+        log_id=lid,
         portfolio_id=portfolio_id,
         timestamp=now,
         author=author,
         event_type=event_type,
         summary=summary,
-        rationale=rationale,
+        rationale=clean_rationale,
+        trigger_type=trig_str,
+        trigger_details=trigger_details or {},
         macro_context=macro_context or {},
     )
 
@@ -366,7 +402,7 @@ def get_decision_logs(store: DataStore, portfolio_id: str) -> list[DecisionLogRe
     """Retrieve chronological decision log history for a portfolio."""
     rows = store._conn.execute(
         """
-        SELECT log_id, portfolio_id, timestamp, author, event_type, summary, rationale, macro_context
+        SELECT log_id, portfolio_id, timestamp, author, event_type, trigger_type, summary, rationale, macro_context, trigger_details
         FROM managed_portfolio_decision_logs
         WHERE portfolio_id = ?
         ORDER BY timestamp DESC
@@ -381,9 +417,11 @@ def get_decision_logs(store: DataStore, portfolio_id: str) -> list[DecisionLogRe
             timestamp=r[2],
             author=r[3],
             event_type=r[4],
-            summary=r[5],
-            rationale=r[6] or "",
-            macro_context=json.loads(r[7]) if r[7] else {},
+            trigger_type=r[5] or DecisionTrigger.AI_DISCRETIONARY,
+            summary=r[6],
+            rationale=r[7] or "",
+            macro_context=json.loads(r[8]) if r[8] else {},
+            trigger_details=json.loads(r[9]) if r[9] else {},
         )
         for r in rows
     ]
@@ -521,6 +559,8 @@ def execute_portfolio_rebalance(
     new_target_weights: Mapping[str, float],
     rationale: str,
     author: str = "ai_agent",
+    trigger_type: str | DecisionTrigger = DecisionTrigger.AI_DISCRETIONARY,
+    trigger_details: dict[str, Any] | None = None,
     macro_context: dict[str, Any] | None = None,
     fee_bps: float = 5.0,  # 5 bps transaction friction
     as_of_date: str | None = None,
@@ -531,8 +571,10 @@ def execute_portfolio_rebalance(
         store: Target DataStore instance.
         portfolio_id: Portfolio identifier.
         new_target_weights: Desired target weight distribution.
-        rationale: Mandatory managerial or macro reasoning for the trade.
+        rationale: Mandatory managerial or macro reasoning for the trade (min 10 characters).
         author: Who initiated the rebalance ('ai_agent', 'user', 'rebalance_engine').
+        trigger_type: Trigger type classification (DecisionTrigger).
+        trigger_details: Optional details about what triggered the rebalance.
         macro_context: Optional macro state dictionary to attach to audit record.
         fee_bps: Execution fee in basis points.
         as_of_date: Execution date string.
@@ -540,6 +582,12 @@ def execute_portfolio_rebalance(
     Returns:
         Tuple of (updated PortfolioStatus, list of executed OrderRecords).
     """
+    clean_rationale = (rationale or "").strip()
+    if len(clean_rationale) < 10:
+        raise ValueError(
+            "Un motif d'opération (rationale) d'au moins 10 caractères est obligatoire pour l'audit réglementaire et la traçabilité des décisions."
+        )
+
     port = get_managed_portfolio(store, portfolio_id)
     if not port:
         raise ValueError(f"Managed portfolio '{portfolio_id}' not found.")
@@ -559,6 +607,7 @@ def execute_portfolio_rebalance(
         raise ValueError("Cannot rebalance a portfolio with zero or negative NAV.")
 
     now = datetime.now(UTC)
+    rebal_log_id = f"log_{uuid.uuid4().hex[:12]}"
     current_positions = {p.symbol: p for p in status_before.positions}
     current_cash = status_before.cash
 
@@ -598,7 +647,9 @@ def execute_portfolio_rebalance(
                 quantity=sell_qty,
                 price=px,
                 fees=fee,
-                rationale=rationale,
+                rationale=clean_rationale,
+                trigger_type=str(trigger_type),
+                log_id=rebal_log_id,
             )
             executed_orders.append(order)
 
@@ -606,10 +657,10 @@ def execute_portfolio_rebalance(
             store._conn.execute(
                 """
                 INSERT INTO managed_portfolio_orders (
-                    order_id, portfolio_id, timestamp, symbol, side, quantity, price, fees, rationale
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    order_id, portfolio_id, timestamp, symbol, side, quantity, price, fees, rationale, trigger_type, log_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                [order_id, portfolio_id, now, sym, "SELL", sell_qty, px, fee, rationale],
+                [order_id, portfolio_id, now, sym, "SELL", sell_qty, px, fee, clean_rationale, str(trigger_type), rebal_log_id],
             )
 
             # Update position
@@ -665,17 +716,19 @@ def execute_portfolio_rebalance(
                     quantity=buy_qty,
                     price=px,
                     fees=fee,
-                    rationale=rationale,
+                    rationale=clean_rationale,
+                    trigger_type=str(trigger_type),
+                    log_id=rebal_log_id,
                 )
                 executed_orders.append(order)
 
                 store._conn.execute(
                     """
                     INSERT INTO managed_portfolio_orders (
-                        order_id, portfolio_id, timestamp, symbol, side, quantity, price, fees, rationale
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        order_id, portfolio_id, timestamp, symbol, side, quantity, price, fees, rationale, trigger_type, log_id
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
-                    [order_id, portfolio_id, now, sym, "BUY", buy_qty, px, fee, rationale],
+                    [order_id, portfolio_id, now, sym, "BUY", buy_qty, px, fee, clean_rationale, str(trigger_type), rebal_log_id],
                 )
 
                 old_qty = cur_pos.quantity if cur_pos else 0.0
@@ -715,9 +768,12 @@ def execute_portfolio_rebalance(
         portfolio_id=portfolio_id,
         event_type="rebalance",
         summary=summary_text,
-        rationale=rationale,
+        rationale=clean_rationale,
         author=author,
+        trigger_type=trigger_type,
+        trigger_details=trigger_details or {},
         macro_context=macro_context,
+        log_id=rebal_log_id,
     )
 
     # New status after rebalance
@@ -741,3 +797,358 @@ def execute_portfolio_rebalance(
     )
 
     return status_after, executed_orders
+
+
+def execute_fund_trade(
+    store: DataStore,
+    portfolio_id: str,
+    symbol: str,
+    side: Literal["BUY", "SELL"],
+    amount: float | None = None,
+    quantity: float | None = None,
+    rationale: str = "",
+    trigger_type: str | DecisionTrigger = DecisionTrigger.AI_DISCRETIONARY,
+    trigger_details: dict[str, Any] | None = None,
+    author: str = "ai_agent",
+    fee_bps: float = 5.0,
+    as_of_date: str | None = None,
+) -> tuple[PortfolioStatus, OrderRecord, DecisionLogRecord]:
+    """Execute a single BUY or SELL order with pre-trade UCITS mandate check and decision logging.
+
+    Parameters:
+        store: Target DataStore instance.
+        portfolio_id: Portfolio identifier.
+        symbol: Ticker symbol to trade.
+        side: "BUY" or "SELL".
+        amount: Notional amount in base currency (optional if quantity provided).
+        quantity: Share / unit quantity (optional if amount provided).
+        rationale: Mandatory managerial or macro justification (min 10 characters).
+        trigger_type: Operational or strategy trigger.
+        trigger_details: Context dictionary describing the trigger.
+        author: Who initiated the trade ('ai_agent', 'manager', 'strategy').
+        fee_bps: Execution fee in bps.
+        as_of_date: Date string.
+
+    Returns:
+        Tuple of (updated PortfolioStatus, executed OrderRecord, recorded DecisionLogRecord).
+    """
+    clean_rationale = (rationale or "").strip()
+    if len(clean_rationale) < 10:
+        raise ValueError(
+            "Un motif d'opération (rationale) d'au moins 10 caractères est obligatoire pour l'audit réglementaire et la traçabilité des décisions."
+        )
+
+    port = get_managed_portfolio(store, portfolio_id)
+    if not port:
+        raise ValueError(f"Managed portfolio '{portfolio_id}' not found.")
+
+    clean_sym = symbol.strip().upper()
+    if clean_sym in {"CASH", "USD", "EUR"}:
+        raise ValueError("Cannot trade cash via market order. Use adjust_fund_cash for cash flows.")
+
+    status_before = get_portfolio_live_status(store, portfolio_id, as_of_date=as_of_date)
+    px = _get_latest_price(store, clean_sym, as_of=as_of_date)
+    if px <= 0:
+        raise ValueError(f"Invalid price {px} for symbol {clean_sym}")
+
+    if quantity is not None and quantity > 0:
+        trade_qty = float(quantity)
+        trade_amt = trade_qty * px
+    elif amount is not None and amount > 0:
+        trade_amt = float(amount)
+        trade_qty = trade_amt / px
+    else:
+        raise ValueError("Either amount or quantity must be strictly positive.")
+
+    fees = trade_amt * (fee_bps / 10_000.0)
+    current_cash = status_before.cash
+    current_positions = {p.symbol: p for p in status_before.positions}
+    cur_pos = current_positions.get(clean_sym)
+    cur_qty = cur_pos.quantity if cur_pos else 0.0
+
+    now = datetime.now(UTC)
+    log_id = f"log_{uuid.uuid4().hex[:12]}"
+    order_id = f"ord_{uuid.uuid4().hex[:10]}"
+
+    if side.upper() == "BUY":
+        total_required = trade_amt + fees
+        if total_required > current_cash:
+            raise ValueError(
+                f"Fonds insuffisants en trésorerie : besoin de {total_required:,.2f} {port.base_currency} "
+                f"mais trésorerie disponible = {current_cash:,.2f} {port.base_currency}."
+            )
+        new_qty = cur_qty + trade_qty
+        new_cash = current_cash - total_required
+
+        # Pre-trade simulated mandate compliance
+        sim_pos_val = {p.symbol: p.quantity * _get_latest_price(store, p.symbol, as_of=as_of_date) for p in status_before.positions}
+        sim_pos_val[clean_sym] = new_qty * px
+        sim_nav = sum(sim_pos_val.values()) + new_cash
+        sim_weights = {s: v / sim_nav for s, v in sim_pos_val.items()}
+        sim_weights["CASH"] = new_cash / sim_nav
+
+        compliance = check_mandate_compliance(sim_weights, port.mandate_rules)
+        if not compliance.is_compliant:
+            breach_msgs = "; ".join(b.message for b in compliance.breaches)
+            raise ValueError(f"Ordre d'achat rejeté : violation des règles de mandat : {breach_msgs}")
+
+        # Execute BUY
+        old_cost = cur_pos.average_cost if cur_pos else px
+        new_avg_cost = ((cur_qty * old_cost) + (trade_qty * px)) / new_qty
+
+        store._conn.execute(
+            """
+            INSERT OR REPLACE INTO managed_portfolio_positions (
+                portfolio_id, symbol, quantity, average_cost, updated_at
+            ) VALUES (?, ?, ?, ?, ?)
+            """,
+            [portfolio_id, clean_sym, new_qty, new_avg_cost, now],
+        )
+
+    elif side.upper() == "SELL":
+        if trade_qty > cur_qty + 1e-6:
+            raise ValueError(
+                f"Quantité insuffisante en portefeuille pour vendre {trade_qty:.4f} {clean_sym} "
+                f"(position actuelle = {cur_qty:.4f})."
+            )
+        trade_qty = min(trade_qty, cur_qty)
+        trade_amt = trade_qty * px
+        fees = trade_amt * (fee_bps / 10_000.0)
+        net_proceeds = trade_amt - fees
+        new_qty = cur_qty - trade_qty
+        new_cash = current_cash + net_proceeds
+
+        # Pre-trade simulated compliance check
+        sim_pos_val = {p.symbol: p.quantity * _get_latest_price(store, p.symbol, as_of=as_of_date) for p in status_before.positions}
+        if new_qty > 1e-6:
+            sim_pos_val[clean_sym] = new_qty * px
+        else:
+            sim_pos_val.pop(clean_sym, None)
+        sim_nav = sum(sim_pos_val.values()) + new_cash
+        sim_weights = {s: v / sim_nav for s, v in sim_pos_val.items()}
+        sim_weights["CASH"] = new_cash / sim_nav
+
+        compliance = check_mandate_compliance(sim_weights, port.mandate_rules)
+        if not compliance.is_compliant:
+            breach_msgs = "; ".join(b.message for b in compliance.breaches)
+            raise ValueError(f"Ordre de vente rejeté : violation des règles de mandat : {breach_msgs}")
+
+        # Execute SELL
+        if new_qty > 1e-6:
+            store._conn.execute(
+                """
+                INSERT OR REPLACE INTO managed_portfolio_positions (
+                    portfolio_id, symbol, quantity, average_cost, updated_at
+                ) VALUES (?, ?, ?, ?, ?)
+                """,
+                [portfolio_id, clean_sym, new_qty, cur_pos.average_cost if cur_pos else px, now],
+            )
+        else:
+            store._conn.execute(
+                """
+                DELETE FROM managed_portfolio_positions
+                WHERE portfolio_id = ? AND symbol = ?
+                """,
+                [portfolio_id, clean_sym],
+            )
+    else:
+        raise ValueError(f"Invalid side: {side}. Must be 'BUY' or 'SELL'.")
+
+    # Update cash
+    store._conn.execute(
+        """
+        UPDATE managed_portfolios
+        SET current_cash = ?
+        WHERE portfolio_id = ?
+        """,
+        [float(new_cash), portfolio_id],
+    )
+
+    # Insert order
+    order = OrderRecord(
+        order_id=order_id,
+        portfolio_id=portfolio_id,
+        timestamp=now,
+        symbol=clean_sym,
+        side=side.upper(),
+        quantity=trade_qty,
+        price=px,
+        fees=fees,
+        rationale=clean_rationale,
+        trigger_type=str(trigger_type),
+        log_id=log_id,
+    )
+    store._conn.execute(
+        """
+        INSERT INTO managed_portfolio_orders (
+            order_id, portfolio_id, timestamp, symbol, side, quantity, price, fees, rationale, trigger_type, log_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        [order_id, portfolio_id, now, clean_sym, side.upper(), trade_qty, px, fees, clean_rationale, str(trigger_type), log_id],
+    )
+
+    # Insert decision log
+    summary_text = f"Ordre {side.upper()} de {trade_qty:.2f} {clean_sym} à {px:.2f} {port.base_currency} ({trade_amt:,.2f} {port.base_currency})."
+    dec_log = record_decision_log(
+        store=store,
+        portfolio_id=portfolio_id,
+        event_type="trade",
+        summary=summary_text,
+        rationale=clean_rationale,
+        author=author,
+        trigger_type=trigger_type,
+        trigger_details=trigger_details or {"symbol": clean_sym, "side": side.upper(), "quantity": trade_qty, "price": px},
+        log_id=log_id,
+    )
+
+    # Refresh live status and NAV
+    status_after = get_portfolio_live_status(store, portfolio_id, as_of_date=as_of_date)
+    store._conn.execute(
+        """
+        INSERT OR REPLACE INTO managed_portfolio_nav_history (
+            portfolio_id, timestamp, nav, cash, invested_value, daily_return
+        ) VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        [portfolio_id, now, status_after.nav, status_after.cash, status_after.invested_value, 0.0],
+    )
+
+    return status_after, order, dec_log
+
+
+def adjust_fund_cash(
+    store: DataStore,
+    portfolio_id: str,
+    amount: float,
+    rationale: str,
+    author: str = "user",
+    as_of_date: str | None = None,
+) -> tuple[PortfolioStatus, DecisionLogRecord]:
+    """Execute capital deposit (>0) or withdrawal (<0) with mandatory decision audit log."""
+    clean_rationale = (rationale or "").strip()
+    if len(clean_rationale) < 10:
+        raise ValueError(
+            "Un motif d'opération (rationale) d'au moins 10 caractères est obligatoire pour l'audit réglementaire et la traçabilité des décisions."
+        )
+
+    port = get_managed_portfolio(store, portfolio_id)
+    if not port:
+        raise ValueError(f"Managed portfolio '{portfolio_id}' not found.")
+
+    if abs(amount) < 1e-4:
+        raise ValueError("Cash adjustment amount must be non-zero.")
+
+    status_before = get_portfolio_live_status(store, portfolio_id, as_of_date=as_of_date)
+    new_cash = status_before.cash + amount
+    if new_cash < 0:
+        raise ValueError(
+            f"Trésorerie insuffisante pour ce retrait : solde actuel = {status_before.cash:,.2f} {port.base_currency}, "
+            f"retrait demandé = {abs(amount):,.2f} {port.base_currency}."
+        )
+
+    now = datetime.now(UTC)
+    store._conn.execute(
+        """
+        UPDATE managed_portfolios
+        SET current_cash = ?
+        WHERE portfolio_id = ?
+        """,
+        [float(new_cash), portfolio_id],
+    )
+
+    action_type = "Apport de liquidités" if amount > 0 else "Retrait de liquidités"
+    summary_text = f"{action_type} de {abs(amount):,.2f} {port.base_currency} (Trésorerie résultante : {new_cash:,.2f} {port.base_currency})."
+
+    dec_log = record_decision_log(
+        store=store,
+        portfolio_id=portfolio_id,
+        event_type="cash_adjustment",
+        summary=summary_text,
+        rationale=clean_rationale,
+        author=author,
+        trigger_type=DecisionTrigger.CASH_INFLOW_OUTFLOW,
+        trigger_details={"cash_delta": amount, "previous_cash": status_before.cash, "new_cash": new_cash},
+    )
+
+    status_after = get_portfolio_live_status(store, portfolio_id, as_of_date=as_of_date)
+    store._conn.execute(
+        """
+        INSERT OR REPLACE INTO managed_portfolio_nav_history (
+            portfolio_id, timestamp, nav, cash, invested_value, daily_return
+        ) VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        [portfolio_id, now, status_after.nav, status_after.cash, status_after.invested_value, 0.0],
+    )
+
+    return status_after, dec_log
+
+
+@dataclass(frozen=True, slots=True)
+class TriggerEvaluation:
+    """Diagnostic of potential strategy rebalancing triggers."""
+
+    should_rebalance: bool
+    trigger_type: DecisionTrigger | None
+    reasons: list[str]
+    trigger_details: dict[str, Any]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "should_rebalance": self.should_rebalance,
+            "trigger_type": self.trigger_type.value if self.trigger_type else None,
+            "reasons": self.reasons,
+            "trigger_details": self.trigger_details,
+        }
+
+
+def evaluate_strategy_rebalance_trigger(
+    store: DataStore,
+    portfolio_id: str,
+    as_of_date: str | None = None,
+) -> TriggerEvaluation:
+    """Analyze portfolio status to identify any active rebalancing trigger (drift, mandate, risk)."""
+    status = get_portfolio_live_status(store, portfolio_id, as_of_date=as_of_date)
+
+    # 1. Check mandate / risk breaches
+    if not status.compliance.is_compliant:
+        reasons = [b.message for b in status.compliance.breaches]
+        return TriggerEvaluation(
+            should_rebalance=True,
+            trigger_type=DecisionTrigger.STRATEGY_RISK_BREACH,
+            reasons=reasons,
+            trigger_details={
+                "breaches": reasons,
+                "warnings": [w.message for w in status.compliance.warnings],
+            },
+        )
+
+    # 2. Check allocation drift
+    exceeded_drifts = [d for d in status.drifts if d.is_exceeded]
+    if exceeded_drifts:
+        reasons = [
+            f"Dérive sur {d.symbol} : {d.current_weight:.1%} vs cible {d.target_weight:.1%} (écart {d.drift_pct:+.1%})"
+            for d in exceeded_drifts
+        ]
+        return TriggerEvaluation(
+            should_rebalance=True,
+            trigger_type=DecisionTrigger.STRATEGY_DRIFT_BREACH,
+            reasons=reasons,
+            trigger_details={
+                "exceeded_symbols": [d.symbol for d in exceeded_drifts],
+                "drifts": {
+                    d.symbol: {
+                        "current_weight": d.current_weight,
+                        "target_weight": d.target_weight,
+                        "drift_pct": d.drift_pct,
+                    }
+                    for d in exceeded_drifts
+                },
+            },
+        )
+
+    return TriggerEvaluation(
+        should_rebalance=False,
+        trigger_type=None,
+        reasons=["Allocation alignée dans les bandes de tolérance. Aucune violation de mandat."],
+        trigger_details={},
+    )
+
