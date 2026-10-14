@@ -62,12 +62,12 @@
           <span>Indicateurs Macro</span>
         </button>
 
-        <button class="nav-tab-btn" data-view="live" title="Stratégies Live & Signaux d'Exécution">
+        <button class="nav-tab-btn" data-view="live" title="Gestion de Portefeuilles Profilés & Fonds Live (UCITS)">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
           </svg>
-          <span>Stratégies Live</span>
-          <span class="badge-pill">Bientôt</span>
+          <span>Portefeuilles & Mandats</span>
+          <span class="badge-pill" style="background: rgba(16, 185, 129, 0.15); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.3);">Live UCITS</span>
         </button>
 
         <button class="nav-tab-btn" data-view="assets" title="Hub de Données & Catalogue d'Actifs">
@@ -2461,16 +2461,66 @@
         </div>
       </section>
 
-      <section id="view-live" class="view-panel future-page-panel">
-        <div class="future-page-card">
-          <div class="future-icon">
-            <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-              <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
-            </svg>
+      <section id="view-live" class="view-panel">
+        <div class="panel-header">
+          <div class="panel-title-group">
+            <h2>Gestion de Portefeuilles Profilés & Fonds Institutionnels</h2>
+            <p class="panel-subtitle">Mandats d'investissement en temps réel, conformité UCITS (Directive 2009/65/CE), surveillance des dérives et publication des Factsheets Mensuelles imprimables.</p>
           </div>
-          <h2>Stratégies Live & Exécution Automatisée</h2>
-          <p>Génération d'ordres automatisée, surveillance des dérives en temps réel et connecteurs courtiers.</p>
-          <span class="badge-status">Prévu dans la prochaine évolution</span>
+          <div class="panel-actions">
+            <button type="button" id="btn-refresh-funds" class="btn-secondary" title="Actualiser la valorisation des portefeuilles">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <polyline points="23 4 23 10 17 10"></polyline>
+                <polyline points="1 20 1 14 7 14"></polyline>
+                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+              </svg>
+              <span>Actualiser</span>
+            </button>
+            <button type="button" id="btn-bootstrap-demo-funds" class="btn-secondary" title="Initialiser les profils démonstrateurs conformes UCITS">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
+              </svg>
+              <span>Initialiser Profils Démo</span>
+            </button>
+            <button type="button" id="btn-open-create-fund-modal" class="btn-primary" title="Créer un nouveau mandat / portefeuille">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <line x1="12" y1="5" x2="12" y2="19"></line>
+                <line x1="5" y1="12" x2="19" y2="12"></line>
+              </svg>
+              <span>Nouveau Mandat</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- KPI SUMMARY BAR -->
+        <div class="managed-funds-kpi-grid">
+          <div class="macro-kpi-card">
+            <span class="macro-kpi-label">Actifs Sous Gestion (AUM)</span>
+            <div class="macro-kpi-val" id="funds-kpi-total-aum">—</div>
+            <span class="macro-kpi-sub">Total valorisé en devises de référence</span>
+          </div>
+          <div class="macro-kpi-card">
+            <span class="macro-kpi-label">Portefeuilles Sous Mandat</span>
+            <div class="macro-kpi-val" id="funds-kpi-count">—</div>
+            <span class="macro-kpi-sub">Fonds profilés et semi-actifs</span>
+          </div>
+          <div class="macro-kpi-card">
+            <span class="macro-kpi-label">Conformité UCITS Globale</span>
+            <div class="macro-kpi-val" id="funds-kpi-compliance">—</div>
+            <span class="macro-kpi-sub" id="funds-kpi-compliance-sub">Plafond 20% ETF & Règle 5/10/40</span>
+          </div>
+          <div class="macro-kpi-card">
+            <span class="macro-kpi-label">Gouvernance & Rebalancement IA</span>
+            <div class="macro-kpi-val" id="funds-kpi-governance" style="color: #10b981;">Actif</div>
+            <span class="macro-kpi-sub">Audit trail avec rationale obligatoire</span>
+          </div>
+        </div>
+
+        <!-- MANAGED FUNDS GRID / LIST -->
+        <div id="managed-funds-container" class="managed-funds-cards-grid">
+          <div class="hub-empty-state">
+            <p>Chargement des mandats institutionnels...</p>
+          </div>
         </div>
       </section>
 
@@ -2883,6 +2933,184 @@
     </div>
   </div>
 
-  <script src="/js/app.js?v=fixed-income-corr-v3" type="module"></script>
+  <!-- ============================================================ -->
+  <!-- MODAL: CREER UN MANDAT / FONDS                               -->
+  <!-- ============================================================ -->
+  <div id="modal-create-fund" class="modal-overlay hidden">
+    <div class="modal-container" style="max-width: 600px; width: 92%;">
+      <div class="modal-header">
+        <div class="modal-header-info">
+          <span class="modal-pretitle">Mandat Institutionnel</span>
+          <h3 class="modal-title">Nouveau Portefeuille Profilé</h3>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn-close-modal" id="btn-close-create-fund" title="Fermer">✕</button>
+        </div>
+      </div>
+      <form id="form-create-fund" class="modal-body" style="padding: 1.5rem; display: flex; flex-direction: column; gap: 1.25rem;">
+        <div class="form-group">
+          <label class="form-label" for="cf-name">Nom du Mandat / Fonds *</label>
+          <input type="text" id="cf-name" class="form-input" placeholder="ex: Profil Équilibré International UCITS" required />
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
+          <div class="form-group">
+            <label class="form-label" for="cf-strategy">Type de Gestion *</label>
+            <select id="cf-strategy" class="form-select">
+              <option value="semi_active">Semi-Active (Allocation Stratégique)</option>
+              <option value="active">Active Opportuniste (Tactique Macro)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="cf-currency">Devise de Référence *</label>
+            <select id="cf-currency" class="form-select">
+              <option value="EUR">EUR (€)</option>
+              <option value="USD">USD ($)</option>
+            </select>
+          </div>
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
+          <div class="form-group">
+            <label class="form-label" for="cf-cash">Capital Initial *</label>
+            <input type="number" id="cf-cash" class="form-input" value="100000" min="1000" step="1000" required />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="cf-ucits">Règles UCITS / Diversification *</label>
+            <select id="cf-ucits" class="form-select">
+              <option value="etf_cis">UCITS ETF (Max 20% par ETF/OPCVM)</option>
+              <option value="standard_5_10_40">UCITS Standard (Règle 5/10/40 Titres)</option>
+              <option value="disabled">Désactivé (Sans contrainte)</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="cf-weights">Poids Cibles (format Ticker: Poids, séparés par virgule) *</label>
+          <input type="text" id="cf-weights" class="form-input" value="SPY: 0.20, QQQ: 0.15, EZU: 0.20, EWJ: 0.15, GLD: 0.10, CASH: 0.20" placeholder="ex: SPY: 0.20, EZU: 0.20, CASH: 0.60" required />
+          <span style="font-size: 11px; color: var(--text-muted); margin-top: 4px;">La somme des poids doit être strictement égale à 1.0 (100%). Pensez à inclure du CASH pour respecter les règles UCITS.</span>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="cf-bench">Benchmark de Référence</label>
+          <input type="text" id="cf-bench" class="form-input" value="SPY: 0.60, EZU: 0.25, GLD: 0.15" placeholder="ex: SPY: 0.60, BND: 0.40 ou SPY" />
+        </div>
+        <div class="modal-footer-actions" style="display: flex; justify-content: flex-end; gap: 0.75rem; margin-top: 0.5rem;">
+          <button type="button" class="btn-secondary" id="btn-cancel-create-fund">Annuler</button>
+          <button type="submit" class="btn-primary" id="btn-submit-create-fund">Créer et Allouer</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ============================================================ -->
+  <!-- MODAL: DETAILS DU FONDS & JOURNAL DECISIONS                   -->
+  <!-- ============================================================ -->
+  <div id="modal-fund-details" class="modal-overlay hidden">
+    <div class="modal-container" style="max-width: 860px; width: 95%;">
+      <div class="modal-header">
+        <div class="modal-header-info">
+          <span class="modal-pretitle" id="mfd-fund-id">Mandat</span>
+          <h3 class="modal-title" id="mfd-fund-name">Détails du Portefeuille</h3>
+        </div>
+        <div class="modal-actions" style="display: flex; gap: 8px; align-items: center;">
+          <button type="button" class="btn-primary" id="mfd-btn-open-factsheet" title="Ouvrir la Factsheet Imprimable">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+              <polyline points="14 2 14 8 20 8"></polyline>
+            </svg>
+            <span>Factsheet PDF</span>
+          </button>
+          <button type="button" class="btn-close-modal" id="btn-close-fund-details" title="Fermer">✕</button>
+        </div>
+      </div>
+      <div class="modal-body" style="padding: 1.5rem; display: flex; flex-direction: column; gap: 1.5rem; max-height: 80vh; overflow-y: auto;">
+        <!-- Status summary row -->
+        <div class="managed-funds-kpi-grid" style="grid-template-columns: repeat(4, 1fr); margin-bottom: 0;">
+          <div class="macro-kpi-card" style="padding: 10px 14px;">
+            <span class="macro-kpi-label">Valeur Liquidative (NAV)</span>
+            <div class="macro-kpi-val" id="mfd-nav" style="font-size: 18px;">—</div>
+          </div>
+          <div class="macro-kpi-card" style="padding: 10px 14px;">
+            <span class="macro-kpi-label">Liquidités (Cash)</span>
+            <div class="macro-kpi-val" id="mfd-cash" style="font-size: 18px;">—</div>
+          </div>
+          <div class="macro-kpi-card" style="padding: 10px 14px;">
+            <span class="macro-kpi-label">Conformité Mandat</span>
+            <div class="macro-kpi-val" id="mfd-compliance" style="font-size: 18px;">—</div>
+          </div>
+          <div class="macro-kpi-card" style="padding: 10px 14px;">
+            <span class="macro-kpi-label">Dernière Valorisation</span>
+            <div class="macro-kpi-val" id="mfd-date" style="font-size: 18px;">—</div>
+          </div>
+        </div>
+
+        <!-- POSITIONS & DRIFTS TABLE -->
+        <div>
+          <h4 style="font-size: 14px; margin-bottom: 8px; color: var(--text-primary); display: flex; justify-content: space-between; align-items: center;">
+            <span>Positions & Dérives par rapport aux Cibles</span>
+            <button type="button" class="btn-secondary" id="mfd-btn-open-rebalance" style="padding: 4px 10px; font-size: 12px;">⚖️ Rééquilibrer</button>
+          </h4>
+          <div class="compare-table-wrapper">
+            <table class="compare-metrics-table">
+              <thead>
+                <tr>
+                  <th style="text-align: left;">Actif</th>
+                  <th style="text-align: right;">Quantité</th>
+                  <th style="text-align: right;">Prix Actuel</th>
+                  <th style="text-align: right;">Valorisation</th>
+                  <th style="text-align: right;">Poids Réel</th>
+                  <th style="text-align: right;">Poids Cible</th>
+                  <th style="text-align: right;">Dérive</th>
+                  <th style="text-align: center;">Ordre Recommandé</th>
+                </tr>
+              </thead>
+              <tbody id="mfd-positions-tbody">
+                <!-- Dynamically populated -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- DECISION AUDIT TRAIL TIMELINE -->
+        <div>
+          <h4 style="font-size: 14px; margin-bottom: 8px; color: var(--text-primary);">Journal d'Audit des Décisions Managériales & IA</h4>
+          <div id="mfd-decisions-container" style="display: flex; flex-direction: column; gap: 10px;">
+            <!-- Dynamically populated -->
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================================================ -->
+  <!-- MODAL: REBALANCER UN FONDS                                   -->
+  <!-- ============================================================ -->
+  <div id="modal-fund-rebalance" class="modal-overlay hidden">
+    <div class="modal-container" style="max-width: 540px; width: 90%;">
+      <div class="modal-header">
+        <div class="modal-header-info">
+          <span class="modal-pretitle" id="mfr-fund-id">Arbitrage</span>
+          <h3 class="modal-title">Rééquilibrage d'Allocation</h3>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn-close-modal" id="btn-close-fund-rebalance" title="Fermer">✕</button>
+        </div>
+      </div>
+      <form id="form-fund-rebalance" class="modal-body" style="padding: 1.5rem; display: flex; flex-direction: column; gap: 1.25rem;">
+        <div class="form-group">
+          <label class="form-label" for="mfr-weights">Nouvelles Cibles d'Allocation (format Ticker: Poids) *</label>
+          <input type="text" id="mfr-weights" class="form-input" required />
+          <span style="font-size: 11px; color: var(--text-muted); margin-top: 4px;">La somme doit être strictement égale à 1.0 (100%). Respectez les plafonds UCITS (max 20% par ETF).</span>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="mfr-rationale">Thèse / Rationale Managériale (Audit obligatoire) *</label>
+          <textarea id="mfr-rationale" class="form-textarea" rows="3" placeholder="Justifiez obligatoirement ce rééquilibrage (ex: Prise de bénéfice sur actions US suite à surévaluation, redéploiement vers l'Europe et le cash suite au régime de stagflation)..." required></textarea>
+        </div>
+        <div class="modal-footer-actions" style="display: flex; justify-content: flex-end; gap: 0.75rem; margin-top: 0.5rem;">
+          <button type="button" class="btn-secondary" id="btn-cancel-fund-rebalance">Annuler</button>
+          <button type="submit" class="btn-primary" id="btn-submit-fund-rebalance">Exécuter les Ordres</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/js/app.js?v=fixed-income-corr-v4" type="module"></script>
 </body>
 </html>

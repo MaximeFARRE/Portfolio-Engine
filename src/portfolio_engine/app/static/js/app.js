@@ -110,6 +110,7 @@ class PortfolioStudioApp {
     };
 
     this.initElements();
+    this.initManagedFunds();
     this.loadCatalogFromApi();
     this.loadHubAssets();
     this.populateCatalogSelect();
@@ -873,6 +874,8 @@ class PortfolioStudioApp {
           this.loadExperimentsList();
         } else if (view === 'assets') {
           this.loadHubAssets();
+        } else if (view === 'live') {
+          this.loadManagedFunds();
         }
       });
     });
@@ -8154,6 +8157,538 @@ class PortfolioStudioApp {
 
     if (notesEl && methodologyNotes.length > 0) {
       notesEl.innerHTML = `<strong>Rappels méthodologiques & Données Obligataires :</strong><br>` + methodologyNotes.map((n) => `• ${n}`).join('<br>');
+    }
+  }
+
+  /* ==========================================================================
+     MANAGED PORTFOLIOS & INSTITUTIONAL FUNDS (LIVE UCITS)
+     ========================================================================== */
+  initManagedFunds() {
+    this.btnRefreshFunds = document.getElementById('btn-refresh-funds');
+    this.btnBootstrapDemoFunds = document.getElementById('btn-bootstrap-demo-funds');
+    this.btnOpenCreateFundModal = document.getElementById('btn-open-create-fund-modal');
+    this.managedFundsContainer = document.getElementById('managed-funds-container');
+
+    // KPI Elements
+    this.kpiTotalAum = document.getElementById('funds-kpi-total-aum');
+    this.kpiFundsCount = document.getElementById('funds-kpi-count');
+    this.kpiFundsCompliance = document.getElementById('funds-kpi-compliance');
+    this.kpiFundsComplianceSub = document.getElementById('funds-kpi-compliance-sub');
+
+    // Modals
+    this.modalCreateFund = document.getElementById('modal-create-fund');
+    this.btnCloseCreateFund = document.getElementById('btn-close-create-fund');
+    this.btnCancelCreateFund = document.getElementById('btn-cancel-create-fund');
+    this.formCreateFund = document.getElementById('form-create-fund');
+
+    this.modalFundDetails = document.getElementById('modal-fund-details');
+    this.btnCloseFundDetails = document.getElementById('btn-close-fund-details');
+    this.mfdBtnOpenFactsheet = document.getElementById('mfd-btn-open-factsheet');
+    this.mfdBtnOpenRebalance = document.getElementById('mfd-btn-open-rebalance');
+
+    this.modalFundRebalance = document.getElementById('modal-fund-rebalance');
+    this.btnCloseFundRebalance = document.getElementById('btn-close-fund-rebalance');
+    this.btnCancelFundRebalance = document.getElementById('btn-cancel-fund-rebalance');
+    this.formFundRebalance = document.getElementById('form-fund-rebalance');
+
+    this.activeFundIdForDetails = null;
+    this.activeFundIdForRebalance = null;
+
+    // Event listeners
+    if (this.btnRefreshFunds) {
+      this.btnRefreshFunds.addEventListener('click', () => this.loadManagedFunds());
+    }
+    if (this.btnBootstrapDemoFunds) {
+      this.btnBootstrapDemoFunds.addEventListener('click', () => this.bootstrapDemoFunds());
+    }
+    if (this.btnOpenCreateFundModal) {
+      this.btnOpenCreateFundModal.addEventListener('click', () => {
+        if (this.modalCreateFund) this.modalCreateFund.classList.remove('hidden');
+      });
+    }
+    if (this.btnCloseCreateFund) {
+      this.btnCloseCreateFund.addEventListener('click', () => {
+        if (this.modalCreateFund) this.modalCreateFund.classList.add('hidden');
+      });
+    }
+    if (this.btnCancelCreateFund) {
+      this.btnCancelCreateFund.addEventListener('click', () => {
+        if (this.modalCreateFund) this.modalCreateFund.classList.add('hidden');
+      });
+    }
+    if (this.formCreateFund) {
+      this.formCreateFund.addEventListener('submit', (e) => this.handleCreateFund(e));
+    }
+
+    if (this.btnCloseFundDetails) {
+      this.btnCloseFundDetails.addEventListener('click', () => {
+        if (this.modalFundDetails) this.modalFundDetails.classList.add('hidden');
+      });
+    }
+    if (this.mfdBtnOpenFactsheet) {
+      this.mfdBtnOpenFactsheet.addEventListener('click', () => {
+        if (this.activeFundIdForDetails) {
+          window.open(`/api/funds/${this.activeFundIdForDetails}/factsheet/html`, '_blank');
+        }
+      });
+    }
+    if (this.mfdBtnOpenRebalance) {
+      this.mfdBtnOpenRebalance.addEventListener('click', () => {
+        if (this.activeFundIdForDetails) {
+          if (this.modalFundDetails) this.modalFundDetails.classList.add('hidden');
+          this.openRebalanceModal(this.activeFundIdForDetails);
+        }
+      });
+    }
+
+    if (this.btnCloseFundRebalance) {
+      this.btnCloseFundRebalance.addEventListener('click', () => {
+        if (this.modalFundRebalance) this.modalFundRebalance.classList.add('hidden');
+      });
+    }
+    if (this.btnCancelFundRebalance) {
+      this.btnCancelFundRebalance.addEventListener('click', () => {
+        if (this.modalFundRebalance) this.modalFundRebalance.classList.add('hidden');
+      });
+    }
+    if (this.formFundRebalance) {
+      this.formFundRebalance.addEventListener('submit', (e) => this.handleRebalanceFund(e));
+    }
+  }
+
+  parseWeightsString(str) {
+    const weights = {};
+    const parts = str.split(',');
+    for (const p of parts) {
+      const idx = p.indexOf(':');
+      if (idx !== -1) {
+        const k = p.slice(0, idx).trim().toUpperCase();
+        const v = parseFloat(p.slice(idx + 1).trim());
+        if (k && !isNaN(v)) {
+          weights[k] = v;
+        }
+      }
+    }
+    return weights;
+  }
+
+  async loadManagedFunds() {
+    if (!this.managedFundsContainer) return;
+
+    this.managedFundsContainer.innerHTML = `
+      <div class="hub-empty-state" style="grid-column: 1 / -1; padding: 2rem;">
+        <div class="spinner"></div>
+        <p style="margin-top: 10px;">Chargement des mandats et valorisations...</p>
+      </div>
+    `;
+
+    try {
+      const res = await fetch('/api/funds');
+      if (!res.ok) throw new Error('Impossible de charger les portefeuilles.');
+      const data = await res.json();
+      const funds = data.portfolios || [];
+
+      if (funds.length === 0) {
+        if (this.kpiTotalAum) this.kpiTotalAum.textContent = '0,00 €';
+        if (this.kpiFundsCount) this.kpiFundsCount.textContent = '0';
+        if (this.kpiFundsCompliance) this.kpiFundsCompliance.textContent = '—';
+        this.managedFundsContainer.innerHTML = `
+          <div class="hub-empty-state" style="grid-column: 1 / -1; padding: 3rem 1.5rem; text-align: center;">
+            <div style="font-size: 32px; margin-bottom: 12px;">🏛️</div>
+            <h3 style="font-size: 17px; margin-bottom: 6px; color: var(--text-primary);">Aucun Portefeuille en Gestion Live</h3>
+            <p style="color: var(--text-secondary); max-width: 540px; margin: 0 auto 1.5rem auto; font-size: 13px;">
+              Initialisez instantanément les profils démonstrateurs institutionnels (Profil Équilibré 60/40 et Profil Offensif) conformes aux règles de diversification UCITS (Directive 2009/65/CE), ou créez un mandat personnalisé.
+            </p>
+            <button type="button" class="btn-primary" id="btn-empty-bootstrap" style="margin: 0 auto;">
+              Initialiser les Profils Démonstrateurs UCITS
+            </button>
+          </div>
+        `;
+        const btnEmptyBootstrap = document.getElementById('btn-empty-bootstrap');
+        if (btnEmptyBootstrap) {
+          btnEmptyBootstrap.addEventListener('click', () => this.bootstrapDemoFunds());
+        }
+        return;
+      }
+
+      // Fetch status for all funds in parallel
+      const statuses = await Promise.all(
+        funds.map(async (f) => {
+          try {
+            const sRes = await fetch(`/api/funds/${f.portfolio_id}/status`);
+            if (sRes.ok) return await sRes.json();
+          } catch (e) {
+            console.error(e);
+          }
+          return null;
+        })
+      );
+
+      // KPI Calculations
+      let totalAum = 0;
+      let compliantCount = 0;
+      funds.forEach((f, idx) => {
+        const st = statuses[idx];
+        const nav = st ? st.nav : f.initial_cash;
+        totalAum += nav;
+        if (st && st.compliance && st.compliance.is_compliant) {
+          compliantCount++;
+        }
+      });
+
+      if (this.kpiTotalAum) {
+        this.kpiTotalAum.textContent = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(totalAum);
+      }
+      if (this.kpiFundsCount) {
+        this.kpiFundsCount.textContent = `${funds.length} fonds`;
+      }
+      if (this.kpiFundsCompliance) {
+        const pct = Math.round((compliantCount / funds.length) * 100);
+        this.kpiFundsCompliance.textContent = `${pct}% Conforme`;
+        this.kpiFundsCompliance.style.color = pct === 100 ? '#10b981' : '#f59e0b';
+      }
+      if (this.kpiFundsComplianceSub) {
+        this.kpiFundsComplianceSub.textContent = `${compliantCount}/${funds.length} mandats respectent les règles UCITS`;
+      }
+
+      // Render cards
+      this.managedFundsContainer.innerHTML = funds.map((f, idx) => {
+        const st = statuses[idx];
+        const nav = st ? st.nav : f.initial_cash;
+        const cash = st ? st.cash : f.initial_cash;
+        const cashPct = nav > 0 ? (cash / nav) * 100 : 0;
+        const isCompliant = st && st.compliance ? st.compliance.is_compliant : true;
+        const ucitsMode = (f.mandate_rules && f.mandate_rules.ucits_mode) || 'etf_cis';
+        const ucitsLabel = ucitsMode === 'etf_cis' ? 'UCITS ETF (Max 20%)' : (ucitsMode === 'standard_5_10_40' ? 'UCITS 5/10/40' : 'Non-Contraint');
+
+        // Target weights chips
+        const targetWeights = f.target_weights || {};
+        const weightChips = Object.entries(targetWeights)
+          .filter(([_, w]) => w > 0.001)
+          .map(([sym, w]) => `<span class="fund-weight-chip">${sym}: <strong>${(w * 100).toFixed(0)}%</strong></span>`)
+          .join('');
+
+        const benchName = (f.benchmark_spec && f.benchmark_spec.name) || 'Composite Benchmark';
+        const navFmt = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: f.base_currency || 'EUR' }).format(nav);
+
+        return `
+          <div class="fund-card" data-fund-id="${f.portfolio_id}">
+            <div class="fund-card-header">
+              <div class="fund-card-title-group">
+                <div class="fund-card-name">${f.name}</div>
+                <div class="fund-card-meta">
+                  <span>ID: ${f.portfolio_id}</span>
+                  <span>•</span>
+                  <span>Créé le ${new Date(f.created_at).toLocaleDateString('fr-FR')}</span>
+                </div>
+              </div>
+              <div class="fund-badge-group">
+                <span class="fund-badge-ucits">${ucitsLabel}</span>
+                <span class="${isCompliant ? 'fund-badge-compliance-pass' : 'fund-badge-compliance-breach'}">
+                  ${isCompliant ? '✓ Conforme' : '⚠ Infraction'}
+                </span>
+              </div>
+            </div>
+
+            <div class="fund-card-metrics-grid">
+              <div class="fund-metric-item">
+                <span class="fund-metric-label">Valeur Liq. (NAV)</span>
+                <span class="fund-metric-value">${navFmt}</span>
+              </div>
+              <div class="fund-metric-item">
+                <span class="fund-metric-label">Liquidités (Cash)</span>
+                <span class="fund-metric-value">${cashPct.toFixed(1)}%</span>
+              </div>
+              <div class="fund-metric-item">
+                <span class="fund-metric-label">Gestion</span>
+                <span class="fund-metric-value" style="font-size: 11px; font-family: var(--font-sans); font-weight: 600;">${f.strategy_type === 'semi_active' ? 'Semi-Active' : 'Active'}</span>
+              </div>
+            </div>
+
+            <div class="fund-target-weights-wrap">
+              <div class="fund-target-weights-header">
+                <span>Allocation Cible :</span>
+                <span>Ref: ${benchName}</span>
+              </div>
+              <div class="fund-weights-chips">
+                ${weightChips}
+              </div>
+            </div>
+
+            <div class="fund-card-actions">
+              <a href="/api/funds/${f.portfolio_id}/factsheet/html" target="_blank" class="btn-factsheet-print" title="Ouvrir la Factsheet Mensuelle Officielle Imprimable">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                  <polyline points="14 2 14 8 20 8"></polyline>
+                  <line x1="16" y1="13" x2="8" y2="13"></line>
+                  <line x1="16" y1="17" x2="8" y2="17"></line>
+                  <polyline points="10 9 9 9 8 9"></polyline>
+                </svg>
+                <span>Factsheet PDF</span>
+              </a>
+              <div style="display: flex; gap: 6px;">
+                <button type="button" class="btn-secondary btn-fund-details" data-id="${f.portfolio_id}" style="padding: 6px 10px; font-size: 12px;" title="Examiner positions, dérives et historique">
+                  Détails & Dérives
+                </button>
+                <button type="button" class="btn-secondary btn-fund-rebal" data-id="${f.portfolio_id}" style="padding: 6px 10px; font-size: 12px;" title="Rééquilibrer le portefeuille">
+                  ⚖️
+                </button>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      // Wire card action buttons
+      this.managedFundsContainer.querySelectorAll('.btn-fund-details').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.showFundDetails(btn.dataset.id);
+        });
+      });
+      this.managedFundsContainer.querySelectorAll('.btn-fund-rebal').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.openRebalanceModal(btn.dataset.id);
+        });
+      });
+    } catch (e) {
+      console.error('Error loading funds:', e);
+      this.managedFundsContainer.innerHTML = `
+        <div class="hub-empty-state hub-error-state" style="grid-column: 1 / -1;">
+          <p>Erreur lors du chargement des portefeuilles : ${e.message}</p>
+        </div>
+      `;
+    }
+  }
+
+  async bootstrapDemoFunds() {
+    try {
+      const res = await fetch('/api/funds/bootstrap-demo', { method: 'POST' });
+      if (!res.ok) throw new Error('Impossible d\'initialiser les profils démo.');
+      await this.loadManagedFunds();
+    } catch (e) {
+      alert(`Erreur : ${e.message}`);
+    }
+  }
+
+  async showFundDetails(portfolioId) {
+    this.activeFundIdForDetails = portfolioId;
+    if (this.modalFundDetails) this.modalFundDetails.classList.remove('hidden');
+
+    const mfdFundId = document.getElementById('mfd-fund-id');
+    const mfdFundName = document.getElementById('mfd-fund-name');
+    const mfdNav = document.getElementById('mfd-nav');
+    const mfdCash = document.getElementById('mfd-cash');
+    const mfdCompliance = document.getElementById('mfd-compliance');
+    const mfdDate = document.getElementById('mfd-date');
+    const tbody = document.getElementById('mfd-positions-tbody');
+    const decContainer = document.getElementById('mfd-decisions-container');
+
+    if (mfdFundId) mfdFundId.textContent = `Mandat : ${portfolioId}`;
+    if (tbody) tbody.innerHTML = '<tr><td colspan="8" style="text-align: center; padding: 1rem;">Chargement des positions...</td></tr>';
+    if (decContainer) decContainer.innerHTML = '<p style="color: var(--text-muted); font-size: 12px;">Chargement des décisions...</p>';
+
+    try {
+      const [statusRes, decRes] = await Promise.all([
+        fetch(`/api/funds/${portfolioId}/status`),
+        fetch(`/api/funds/${portfolioId}/decisions`),
+      ]);
+
+      if (statusRes.ok) {
+        const st = await statusRes.json();
+        if (mfdFundName) mfdFundName.textContent = st.name;
+        if (mfdNav) mfdNav.textContent = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(st.nav);
+        if (mfdCash) mfdCash.textContent = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(st.cash);
+        if (mfdCompliance) {
+          const comp = st.compliance && st.compliance.is_compliant;
+          mfdCompliance.textContent = comp ? '✓ Conforme UCITS' : '⚠ Non-conforme';
+          mfdCompliance.style.color = comp ? '#10b981' : '#ef4444';
+        }
+        if (mfdDate) mfdDate.textContent = st.as_of_date || '—';
+
+        // Populate positions table
+        if (tbody) {
+          const driftsMap = new Map((st.drifts || []).map((d) => [d.symbol, d]));
+          const positions = st.positions || [];
+          if (positions.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="8" style="text-align: center; padding: 1rem; color: var(--text-muted);">Aucune position (100% Cash)</td></tr>';
+          } else {
+            tbody.innerHTML = positions.map((p) => {
+              const drift = driftsMap.get(p.symbol);
+              const tgtW = drift ? drift.target_weight * 100 : 0;
+              const curW = p.current_weight * 100;
+              const driftPct = drift ? drift.drift_pct * 100 : (curW - tgtW);
+              const dir = drift ? drift.rebalance_direction : 'HOLD';
+              let dirColor = '#94a3b8';
+              if (dir === 'BUY') dirColor = '#10b981';
+              if (dir === 'SELL') dirColor = '#ef4444';
+
+              return `
+                <tr>
+                  <td style="font-weight: 700; color: var(--text-primary);">${p.symbol}</td>
+                  <td style="text-align: right; font-family: var(--font-mono);">${p.quantity.toLocaleString('fr-FR', { maximumFractionDigits: 4 })}</td>
+                  <td style="text-align: right; font-family: var(--font-mono);">${p.current_price.toFixed(2)} €</td>
+                  <td style="text-align: right; font-family: var(--font-mono); font-weight: 600;">${p.market_value.toLocaleString('fr-FR', { maximumFractionDigits: 2 })} €</td>
+                  <td style="text-align: right; font-family: var(--font-mono);">${curW.toFixed(1)}%</td>
+                  <td style="text-align: right; font-family: var(--font-mono); color: var(--text-muted);">${tgtW.toFixed(1)}%</td>
+                  <td style="text-align: right; font-family: var(--font-mono); color: ${Math.abs(driftPct) > 5 ? '#f59e0b' : 'inherit'};">
+                    ${driftPct > 0 ? '+' : ''}${driftPct.toFixed(1)}%
+                  </td>
+                  <td style="text-align: center;">
+                    <span style="font-weight: 700; font-size: 11px; padding: 2px 6px; border-radius: 3px; background: rgba(255,255,255,0.06); color: ${dirColor};">
+                      ${dir}
+                    </span>
+                  </td>
+                </tr>
+              `;
+            }).join('');
+          }
+        }
+      }
+
+      if (decRes.ok) {
+        const decData = await decRes.json();
+        const logs = decData.decision_logs || [];
+        if (decContainer) {
+          if (logs.length === 0) {
+            decContainer.innerHTML = '<p style="color: var(--text-muted); font-size: 12px;">Aucun événement enregistré.</p>';
+          } else {
+            decContainer.innerHTML = logs.map((log) => `
+              <div class="decision-log-card">
+                <div class="decision-log-meta">
+                  <span style="font-weight: 700; text-transform: uppercase; color: #38bdf8;">${log.event_type}</span>
+                  <span>${new Date(log.timestamp).toLocaleString('fr-FR')} · Auteur: ${log.author || 'IA / Gérant'}</span>
+                </div>
+                <div class="decision-log-summary">${log.summary}</div>
+                ${log.rationale ? `<div class="decision-log-rationale">« ${log.rationale} »</div>` : ''}
+              </div>
+            `).join('');
+          }
+        }
+      }
+    } catch (e) {
+      console.error('Error showing fund details:', e);
+    }
+  }
+
+  openRebalanceModal(portfolioId) {
+    this.activeFundIdForRebalance = portfolioId;
+    const mfrFundId = document.getElementById('mfr-fund-id');
+    const mfrWeights = document.getElementById('mfr-weights');
+    const mfrRationale = document.getElementById('mfr-rationale');
+    if (mfrFundId) mfrFundId.textContent = `Mandat : ${portfolioId}`;
+    if (mfrRationale) mfrRationale.value = '';
+
+    fetch(`/api/funds/${portfolioId}/status`)
+      .then((r) => r.json())
+      .then((st) => {
+        if (mfrWeights && st.target_weights) {
+          const str = Object.entries(st.target_weights)
+            .map(([k, v]) => `${k}: ${v}`)
+            .join(', ');
+          mfrWeights.value = str;
+        }
+      })
+      .catch(console.error);
+
+    if (this.modalFundRebalance) this.modalFundRebalance.classList.remove('hidden');
+  }
+
+  async handleCreateFund(e) {
+    e.preventDefault();
+    const name = document.getElementById('cf-name').value.trim();
+    const strategy = document.getElementById('cf-strategy').value;
+    const currency = document.getElementById('cf-currency').value;
+    const cash = parseFloat(document.getElementById('cf-cash').value);
+    const ucits = document.getElementById('cf-ucits').value;
+    const weightsStr = document.getElementById('cf-weights').value.trim();
+    const benchStr = document.getElementById('cf-bench').value.trim();
+
+    const targetWeights = this.parseWeightsString(weightsStr);
+    const sumW = Object.values(targetWeights).reduce((a, b) => a + b, 0);
+    if (Math.abs(sumW - 1.0) > 0.02) {
+      alert(`Erreur : La somme des poids cibles est de ${(sumW * 100).toFixed(1)}%. Elle doit être égale à 100%.`);
+      return;
+    }
+
+    let benchmarkPayload = benchStr;
+    if (benchStr.includes(':')) {
+      const benchComponents = this.parseWeightsString(benchStr);
+      benchmarkPayload = {
+        name: `Composite (${benchStr})`,
+        components: benchComponents,
+        rebalance_frequency: 'monthly',
+      };
+    }
+
+    try {
+      const res = await fetch('/api/funds', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: name,
+          strategy_type: strategy,
+          base_currency: currency,
+          initial_cash: cash,
+          target_weights: targetWeights,
+          benchmark: benchmarkPayload,
+          ucits_mode: ucits,
+          execute_initial_allocation: true,
+        }),
+      });
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ detail: res.statusText }));
+        throw new Error(err.detail || 'Erreur lors de la création du portefeuille.');
+      }
+
+      if (this.modalCreateFund) this.modalCreateFund.classList.add('hidden');
+      await this.loadManagedFunds();
+    } catch (err) {
+      alert(`Erreur création mandat : ${err.message}`);
+    }
+  }
+
+  async handleRebalanceFund(e) {
+    e.preventDefault();
+    if (!this.activeFundIdForRebalance) return;
+
+    const weightsStr = document.getElementById('mfr-weights').value.trim();
+    const rationale = document.getElementById('mfr-rationale').value.trim();
+
+    if (!rationale) {
+      alert('Veuillez renseigner une thèse ou rationale managériale pour l\'audit.');
+      return;
+    }
+
+    const targetWeights = this.parseWeightsString(weightsStr);
+    const sumW = Object.values(targetWeights).reduce((a, b) => a + b, 0);
+    if (Math.abs(sumW - 1.0) > 0.02) {
+      alert(`Erreur : La somme des nouvelles cibles est de ${(sumW * 100).toFixed(1)}%. Elle doit être égale à 100%.`);
+      return;
+    }
+
+    try {
+      const res = await fetch(`/api/funds/${this.activeFundIdForRebalance}/rebalance`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          target_weights: targetWeights,
+          rationale: rationale,
+          author: 'Portfolio Manager (Studio)',
+        }),
+      });
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ detail: res.statusText }));
+        throw new Error(err.detail || 'Erreur rééquilibrage.');
+      }
+
+      const data = await res.json();
+      alert(`Rééquilibrage exécuté avec succès ! ${data.orders_count} ordre(s) passé(s).`);
+      if (this.modalFundRebalance) this.modalFundRebalance.classList.add('hidden');
+      await this.loadManagedFunds();
+    } catch (err) {
+      alert(`Erreur rééquilibrage : ${err.message}`);
     }
   }
 }
