@@ -118,6 +118,57 @@ class DataStore:
                 provider VARCHAR,
                 PRIMARY KEY (series_id, observation_date, publication_date)
             );
+            CREATE TABLE IF NOT EXISTS managed_portfolios (
+                portfolio_id VARCHAR PRIMARY KEY,
+                name VARCHAR NOT NULL,
+                strategy_type VARCHAR NOT NULL,
+                base_currency VARCHAR DEFAULT 'EUR',
+                initial_cash DOUBLE NOT NULL,
+                current_cash DOUBLE NOT NULL,
+                benchmark_spec VARCHAR NOT NULL,
+                mandate_rules VARCHAR NOT NULL,
+                target_weights VARCHAR NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL,
+                status VARCHAR DEFAULT 'ACTIVE'
+            );
+            CREATE TABLE IF NOT EXISTS managed_portfolio_positions (
+                portfolio_id VARCHAR,
+                symbol VARCHAR,
+                quantity DOUBLE NOT NULL,
+                average_cost DOUBLE NOT NULL,
+                updated_at TIMESTAMPTZ NOT NULL,
+                PRIMARY KEY (portfolio_id, symbol)
+            );
+            CREATE TABLE IF NOT EXISTS managed_portfolio_nav_history (
+                portfolio_id VARCHAR,
+                timestamp TIMESTAMPTZ NOT NULL,
+                nav DOUBLE NOT NULL,
+                cash DOUBLE NOT NULL,
+                invested_value DOUBLE NOT NULL,
+                daily_return DOUBLE DEFAULT 0.0,
+                PRIMARY KEY (portfolio_id, timestamp)
+            );
+            CREATE TABLE IF NOT EXISTS managed_portfolio_orders (
+                order_id VARCHAR PRIMARY KEY,
+                portfolio_id VARCHAR NOT NULL,
+                timestamp TIMESTAMPTZ NOT NULL,
+                symbol VARCHAR NOT NULL,
+                side VARCHAR NOT NULL,
+                quantity DOUBLE NOT NULL,
+                price DOUBLE NOT NULL,
+                fees DOUBLE DEFAULT 0.0,
+                rationale TEXT
+            );
+            CREATE TABLE IF NOT EXISTS managed_portfolio_decision_logs (
+                log_id VARCHAR PRIMARY KEY,
+                portfolio_id VARCHAR NOT NULL,
+                timestamp TIMESTAMPTZ NOT NULL,
+                author VARCHAR NOT NULL,
+                event_type VARCHAR NOT NULL,
+                summary TEXT NOT NULL,
+                rationale TEXT,
+                macro_context VARCHAR
+            );
             """
         )
 

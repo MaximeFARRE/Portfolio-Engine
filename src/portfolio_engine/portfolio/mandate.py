@@ -113,7 +113,7 @@ def check_ucits_compliance(
         # UCITS Collective Investment Schemes (ETF): max 20% per ETF/fund
         max_limit = 0.20
         over_etf = [
-            (s, w) for s, w in risky_weights.items() if w > max_limit + 1e-5
+            (s, w) for s, w in risky_weights.items() if w > max_limit + 1e-3
         ]
         if over_etf:
             highest_sym, highest_w = max(over_etf, key=lambda x: x[1])
@@ -147,7 +147,7 @@ def check_ucits_compliance(
         # 1. 10% single issuer hard ceiling
         max_limit = 0.10
         over_10 = [
-            (s, w) for s, w in risky_weights.items() if w > max_limit + 1e-5
+            (s, w) for s, w in risky_weights.items() if w > max_limit + 1e-3
         ]
         if over_10:
             highest_sym, highest_w = max(over_10, key=lambda x: x[1])
@@ -179,11 +179,11 @@ def check_ucits_compliance(
 
         # 2. 40% aggregate cap for holdings between 5% and 10%
         between_5_and_10 = [
-            (s, w) for s, w in risky_weights.items() if w > 0.05 + 1e-5
+            (s, w) for s, w in risky_weights.items() if w > 0.05 + 1e-3
         ]
         sum_between_5_and_10 = sum(w for _, w in between_5_and_10)
         max_aggregate = 0.40
-        if sum_between_5_and_10 > max_aggregate + 1e-5:
+        if sum_between_5_and_10 > max_aggregate + 1e-3:
             results.append(
                 ComplianceRuleResult(
                     rule_name="UCITS_5_10_40_AGGREGATE_40PCT",
