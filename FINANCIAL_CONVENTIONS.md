@@ -400,3 +400,18 @@ Monthly factsheets serve as the official audit and investor communication docume
 - **Active Spread vs Blended Benchmark**: Active return is strictly defined as $R_{\text{fund}} - R_{\text{composite\_bench}}$.
 - **Monthly Return Heatmap**: Each calendar month compounded return is displayed alongside the benchmark and the net active spread.
 - **Decision Audit Trail & Commentary**: Managerial commentary must never hallucinate market events. It is synthesized directly from the persistent decision logs (`rationale`, `macro_context`, executed orders) recorded at the moment of each AI rebalancing.
+
+### 4. Mandatory Trade Decision Audit & Trigger Taxonomy
+
+To ensure institutional compliance, MiFID II / UCITS supervisory traceability, and eliminate unrecorded or arbitrary trades:
+- **Mandatory Investment Rationale**: Every fund transaction (rebalancing, individual asset purchase/sale, cash adjustment) strictly requires an explanatory managerial justification (`rationale`) of at least 10 non-whitespace characters. Blank, empty, or trivial justifications are rejected programmatically before any order reaches the execution pipeline.
+- **Operational & Strategic Trigger Taxonomy (`DecisionTrigger`)**:
+  - `ai_discretionary`: Discretionary tactical conviction or macro thesis formulated by the AI co-pilot or human portfolio manager.
+  - `strategy_scheduled`: Systematic calendar-based rebalancing (e.g. monthly or quarterly reset to target weights).
+  - `strategy_drift_breach`: Algorithmic rebalance triggered when asset drift exceeds the mandate's tolerance band ($|w_{i,\text{curr}} - w_{i,\text{target}}| > \tau_{\text{drift}}$).
+  - `strategy_risk_breach`: Mandatory risk intervention triggered by a mandate rule breach (e.g. single ETF exposure $> 20\%$, cash buffer floor $< 2\%$).
+  - `strategy_regime_change`: Dynamic tactical shift triggered by a macroeconomic regime transition across Dalio 4-quadrants (Growth/Inflation).
+  - `strategy_signal`: Algorithmic trade triggered by an individual quantitative factor or valuation signal (e.g. OECD CLI, Shiller CAPE percentile).
+  - `cash_inflow_outflow`: External capital subscription (deposit) or investor redemption (withdrawal).
+- **Execution & Log Traceability**: Every executed fill in `managed_portfolio_orders` explicitly records its `trigger_type` and references its corresponding `log_id` in `managed_portfolio_decision_logs`, providing a comprehensive, immutable audit trail.
+
