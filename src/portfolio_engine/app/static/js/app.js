@@ -8185,14 +8185,29 @@ class PortfolioStudioApp {
     this.btnCloseFundDetails = document.getElementById('btn-close-fund-details');
     this.mfdBtnOpenFactsheet = document.getElementById('mfd-btn-open-factsheet');
     this.mfdBtnOpenRebalance = document.getElementById('mfd-btn-open-rebalance');
+    this.mfdBtnOpenTrade = document.getElementById('mfd-btn-open-trade');
+    this.mfdBtnOpenCash = document.getElementById('mfd-btn-open-cash');
+    this.mfdBtnCheckTriggers = document.getElementById('mfd-btn-check-triggers');
 
     this.modalFundRebalance = document.getElementById('modal-fund-rebalance');
     this.btnCloseFundRebalance = document.getElementById('btn-close-fund-rebalance');
     this.btnCancelFundRebalance = document.getElementById('btn-cancel-fund-rebalance');
     this.formFundRebalance = document.getElementById('form-fund-rebalance');
 
+    this.modalFundTrade = document.getElementById('modal-fund-trade');
+    this.btnCloseFundTrade = document.getElementById('btn-close-fund-trade');
+    this.btnCancelFundTrade = document.getElementById('btn-cancel-fund-trade');
+    this.formFundTrade = document.getElementById('form-fund-trade');
+
+    this.modalFundCash = document.getElementById('modal-fund-cash');
+    this.btnCloseFundCash = document.getElementById('btn-close-fund-cash');
+    this.btnCancelFundCash = document.getElementById('btn-cancel-fund-cash');
+    this.formFundCash = document.getElementById('form-fund-cash');
+
     this.activeFundIdForDetails = null;
     this.activeFundIdForRebalance = null;
+    this.activeFundIdForTrade = null;
+    this.activeFundIdForCash = null;
 
     // Event listeners
     if (this.btnRefreshFunds) {
@@ -8240,6 +8255,27 @@ class PortfolioStudioApp {
         }
       });
     }
+    if (this.mfdBtnOpenTrade) {
+      this.mfdBtnOpenTrade.addEventListener('click', () => {
+        if (this.activeFundIdForDetails) {
+          this.openTradeModal(this.activeFundIdForDetails);
+        }
+      });
+    }
+    if (this.mfdBtnOpenCash) {
+      this.mfdBtnOpenCash.addEventListener('click', () => {
+        if (this.activeFundIdForDetails) {
+          this.openCashModal(this.activeFundIdForDetails);
+        }
+      });
+    }
+    if (this.mfdBtnCheckTriggers) {
+      this.mfdBtnCheckTriggers.addEventListener('click', () => {
+        if (this.activeFundIdForDetails) {
+          this.checkFundTriggers(this.activeFundIdForDetails);
+        }
+      });
+    }
 
     if (this.btnCloseFundRebalance) {
       this.btnCloseFundRebalance.addEventListener('click', () => {
@@ -8253,6 +8289,36 @@ class PortfolioStudioApp {
     }
     if (this.formFundRebalance) {
       this.formFundRebalance.addEventListener('submit', (e) => this.handleRebalanceFund(e));
+    }
+
+    // Trade Modal
+    if (this.btnCloseFundTrade) {
+      this.btnCloseFundTrade.addEventListener('click', () => {
+        if (this.modalFundTrade) this.modalFundTrade.classList.add('hidden');
+      });
+    }
+    if (this.btnCancelFundTrade) {
+      this.btnCancelFundTrade.addEventListener('click', () => {
+        if (this.modalFundTrade) this.modalFundTrade.classList.add('hidden');
+      });
+    }
+    if (this.formFundTrade) {
+      this.formFundTrade.addEventListener('submit', (e) => this.handleTradeFund(e));
+    }
+
+    // Cash Modal
+    if (this.btnCloseFundCash) {
+      this.btnCloseFundCash.addEventListener('click', () => {
+        if (this.modalFundCash) this.modalFundCash.classList.add('hidden');
+      });
+    }
+    if (this.btnCancelFundCash) {
+      this.btnCancelFundCash.addEventListener('click', () => {
+        if (this.modalFundCash) this.modalFundCash.classList.add('hidden');
+      });
+    }
+    if (this.formFundCash) {
+      this.formFundCash.addEventListener('submit', (e) => this.handleCashAdjustment(e));
     }
   }
 
@@ -8552,16 +8618,34 @@ class PortfolioStudioApp {
           if (logs.length === 0) {
             decContainer.innerHTML = '<p style="color: var(--text-muted); font-size: 12px;">Aucun événement enregistré.</p>';
           } else {
-            decContainer.innerHTML = logs.map((log) => `
-              <div class="decision-log-card">
-                <div class="decision-log-meta">
-                  <span style="font-weight: 700; text-transform: uppercase; color: #38bdf8;">${log.event_type}</span>
-                  <span>${new Date(log.timestamp).toLocaleString('fr-FR')} · Auteur: ${log.author || 'IA / Gérant'}</span>
+            const triggerLabels = {
+              ai_discretionary: { text: 'Discrétionnaire IA', color: '#38bdf8', bg: 'rgba(56, 189, 248, 0.12)' },
+              strategy_scheduled: { text: 'Calendaire Stratégie', color: '#10b981', bg: 'rgba(16, 185, 129, 0.12)' },
+              strategy_drift_breach: { text: 'Dérive Tolérance', color: '#f59e0b', bg: 'rgba(245, 158, 11, 0.12)' },
+              strategy_risk_breach: { text: 'Violation Risque Mandat', color: '#ef4444', bg: 'rgba(239, 68, 68, 0.12)' },
+              strategy_regime_change: { text: 'Régime Macro Dalio', color: '#a855f7', bg: 'rgba(168, 85, 247, 0.12)' },
+              strategy_signal: { text: 'Signal Quantitatif', color: '#06b6d4', bg: 'rgba(6, 182, 212, 0.12)' },
+              cash_inflow_outflow: { text: 'Flux Trésorerie', color: '#ec4899', bg: 'rgba(236, 72, 153, 0.12)' },
+            };
+
+            decContainer.innerHTML = logs.map((log) => {
+              const trig = triggerLabels[log.trigger_type] || { text: log.trigger_type || 'Discrétionnaire', color: '#94a3b8', bg: 'rgba(255,255,255,0.06)' };
+              return `
+                <div class="decision-log-card">
+                  <div class="decision-log-meta" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px;">
+                    <div style="display: flex; align-items: center; gap: 8px;">
+                      <span style="font-weight: 700; text-transform: uppercase; color: #38bdf8;">${log.event_type}</span>
+                      <span style="font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 4px; color: ${trig.color}; background: ${trig.bg}; border: 1px solid ${trig.color}40;">
+                        ${trig.text}
+                      </span>
+                    </div>
+                    <span>${new Date(log.timestamp).toLocaleString('fr-FR')} · Auteur: ${log.author || 'IA / Gérant'}</span>
+                  </div>
+                  <div class="decision-log-summary">${log.summary}</div>
+                  ${log.rationale ? `<div class="decision-log-rationale">« ${log.rationale} »</div>` : ''}
                 </div>
-                <div class="decision-log-summary">${log.summary}</div>
-                ${log.rationale ? `<div class="decision-log-rationale">« ${log.rationale} »</div>` : ''}
-              </div>
-            `).join('');
+              `;
+            }).join('');
           }
         }
       }
@@ -8654,9 +8738,10 @@ class PortfolioStudioApp {
 
     const weightsStr = document.getElementById('mfr-weights').value.trim();
     const rationale = document.getElementById('mfr-rationale').value.trim();
+    const triggerType = document.getElementById('mfr-trigger-type')?.value || 'ai_discretionary';
 
-    if (!rationale) {
-      alert('Veuillez renseigner une thèse ou rationale managériale pour l\'audit.');
+    if (!rationale || rationale.length < 10) {
+      alert('Une thèse ou rationale managériale d\'au moins 10 caractères est obligatoire pour l\'audit réglementaire.');
       return;
     }
 
@@ -8674,6 +8759,7 @@ class PortfolioStudioApp {
         body: JSON.stringify({
           target_weights: targetWeights,
           rationale: rationale,
+          trigger_type: triggerType,
           author: 'Portfolio Manager (Studio)',
         }),
       });
@@ -8684,11 +8770,155 @@ class PortfolioStudioApp {
       }
 
       const data = await res.json();
-      alert(`Rééquilibrage exécuté avec succès ! ${data.orders_count} ordre(s) passé(s).`);
+      alert(`Rééquilibrage exécuté avec succès ! ${data.orders_count} ordre(s) passé(s). Déclencheur : ${triggerType}.`);
       if (this.modalFundRebalance) this.modalFundRebalance.classList.add('hidden');
       await this.loadManagedFunds();
     } catch (err) {
       alert(`Erreur rééquilibrage : ${err.message}`);
+    }
+  }
+
+  async checkFundTriggers(portfolioId) {
+    if (!portfolioId) return;
+    try {
+      const res = await fetch(`/api/funds/${portfolioId}/triggers`);
+      if (!res.ok) throw new Error('Erreur diagnostic déclencheurs');
+      const diag = await res.json();
+      if (diag.should_rebalance) {
+        const triggerMap = {
+          strategy_risk_breach: '🚨 VIOLATION RISQUE MANDAT',
+          strategy_drift_breach: '⚠️ DÉRIVE D\'ALLOCATION',
+          strategy_scheduled: '📅 RÉÉQUILIBRAGE PROGRAMMÉ',
+          strategy_regime_change: '🌐 CHANGEMENT DE RÉGIME MACRO',
+          strategy_signal: '📊 SIGNAL QUANTITATIF',
+        };
+        const title = triggerMap[diag.trigger_type] || diag.trigger_type;
+        const msg = `${title}\n\nUn rééquilibrage est recommandé pour les raisons suivantes :\n• ${diag.reasons.join('\n• ')}\n\nSouhaitez-vous ouvrir la fenêtre de rééquilibrage ?`;
+        if (confirm(msg)) {
+          if (this.modalFundDetails) this.modalFundDetails.classList.add('hidden');
+          this.openRebalanceModal(portfolioId);
+        }
+      } else {
+        alert('✓ Aucun déclencheur actif. L\'allocation est parfaitement conforme aux règles de mandat et dans les bandes de tolérance.');
+      }
+    } catch (err) {
+      alert(`Erreur diagnostic déclencheurs : ${err.message}`);
+    }
+  }
+
+  openTradeModal(portfolioId) {
+    this.activeFundIdForTrade = portfolioId;
+    const mftFundId = document.getElementById('mft-fund-id');
+    if (mftFundId) mftFundId.textContent = `Mandat : ${portfolioId}`;
+    if (this.modalFundTrade) this.modalFundTrade.classList.remove('hidden');
+  }
+
+  async handleTradeFund(e) {
+    e.preventDefault();
+    if (!this.activeFundIdForTrade) return;
+
+    const symbol = document.getElementById('mft-symbol').value.trim().toUpperCase();
+    const side = document.getElementById('mft-side').value;
+    const amountVal = document.getElementById('mft-amount').value;
+    const quantityVal = document.getElementById('mft-quantity').value;
+    const triggerType = document.getElementById('mft-trigger-type').value;
+    const rationale = document.getElementById('mft-rationale').value.trim();
+
+    if (!rationale || rationale.length < 10) {
+      alert('Une thèse ou rationale d\'au moins 10 caractères est obligatoire pour l\'audit réglementaire.');
+      return;
+    }
+
+    const amount = amountVal ? parseFloat(amountVal) : null;
+    const quantity = quantityVal ? parseFloat(quantityVal) : null;
+
+    if (!amount && !quantity) {
+      alert('Veuillez renseigner soit un montant (€) soit une quantité.');
+      return;
+    }
+
+    try {
+      const res = await fetch(`/api/funds/${this.activeFundIdForTrade}/orders`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          symbol,
+          side,
+          amount,
+          quantity,
+          rationale,
+          trigger_type: triggerType,
+          author: 'Portfolio Manager (Studio)',
+        }),
+      });
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ detail: res.statusText }));
+        throw new Error(err.detail || 'Erreur exécution ordre.');
+      }
+
+      const data = await res.json();
+      alert(`Ordre ${data.order.side} de ${data.order.quantity.toFixed(2)} ${data.order.symbol} exécuté avec succès !\nLog ID: ${data.log_id}`);
+      if (this.modalFundTrade) this.modalFundTrade.classList.add('hidden');
+      await this.loadManagedFunds();
+      if (this.activeFundIdForDetails === this.activeFundIdForTrade) {
+        await this.showFundDetails(this.activeFundIdForDetails);
+      }
+    } catch (err) {
+      alert(`Erreur ordre : ${err.message}`);
+    }
+  }
+
+  openCashModal(portfolioId) {
+    this.activeFundIdForCash = portfolioId;
+    const mfcFundId = document.getElementById('mfc-fund-id');
+    if (mfcFundId) mfcFundId.textContent = `Mandat : ${portfolioId}`;
+    if (this.modalFundCash) this.modalFundCash.classList.remove('hidden');
+  }
+
+  async handleCashAdjustment(e) {
+    e.preventDefault();
+    if (!this.activeFundIdForCash) return;
+
+    const amountVal = document.getElementById('mfc-amount').value;
+    const rationale = document.getElementById('mfc-rationale').value.trim();
+
+    if (!rationale || rationale.length < 10) {
+      alert('Une justification d\'au moins 10 caractères est obligatoire pour l\'audit réglementaire.');
+      return;
+    }
+
+    const amount = parseFloat(amountVal);
+    if (!amount || isNaN(amount)) {
+      alert('Veuillez renseigner un montant non nul.');
+      return;
+    }
+
+    try {
+      const res = await fetch(`/api/funds/${this.activeFundIdForCash}/cash`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          amount,
+          rationale,
+          author: 'Portfolio Manager (Studio)',
+        }),
+      });
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ detail: res.statusText }));
+        throw new Error(err.detail || 'Erreur ajustement liquidités.');
+      }
+
+      const data = await res.json();
+      alert(`Flux de trésorerie de ${data.amount > 0 ? '+' : ''}${data.amount.toLocaleString('fr-FR')} € enregistré avec succès !\nNouveau cash : ${data.new_cash.toLocaleString('fr-FR')} €`);
+      if (this.modalFundCash) this.modalFundCash.classList.add('hidden');
+      await this.loadManagedFunds();
+      if (this.activeFundIdForDetails === this.activeFundIdForCash) {
+        await this.showFundDetails(this.activeFundIdForDetails);
+      }
+    } catch (err) {
+      alert(`Erreur flux liquidités : ${err.message}`);
     }
   }
 }

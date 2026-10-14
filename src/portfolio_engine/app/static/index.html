@@ -3043,9 +3043,14 @@
 
         <!-- POSITIONS & DRIFTS TABLE -->
         <div>
-          <h4 style="font-size: 14px; margin-bottom: 8px; color: var(--text-primary); display: flex; justify-content: space-between; align-items: center;">
-            <span>Positions & Dérives par rapport aux Cibles</span>
-            <button type="button" class="btn-secondary" id="mfd-btn-open-rebalance" style="padding: 4px 10px; font-size: 12px;">⚖️ Rééquilibrer</button>
+          <h4 style="font-size: 14px; margin-bottom: 8px; color: var(--text-primary); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+            <span>Positions &amp; Dérives par rapport aux Cibles</span>
+            <div style="display: flex; gap: 6px; align-items: center;">
+              <button type="button" class="btn-secondary" id="mfd-btn-check-triggers" style="padding: 4px 10px; font-size: 12px;" title="Diagnostiquer les déclencheurs automatiques de rééquilibrage">🔍 Détecter Déclencheurs</button>
+              <button type="button" class="btn-secondary" id="mfd-btn-open-trade" style="padding: 4px 10px; font-size: 12px;">📈 Passer un Ordre</button>
+              <button type="button" class="btn-secondary" id="mfd-btn-open-cash" style="padding: 4px 10px; font-size: 12px;">💶 Dépôt / Retrait</button>
+              <button type="button" class="btn-primary" id="mfd-btn-open-rebalance" style="padding: 4px 10px; font-size: 12px;">⚖️ Rééquilibrer</button>
+            </div>
           </h4>
           <div class="compare-table-wrapper">
             <table class="compare-metrics-table">
@@ -3070,7 +3075,7 @@
 
         <!-- DECISION AUDIT TRAIL TIMELINE -->
         <div>
-          <h4 style="font-size: 14px; margin-bottom: 8px; color: var(--text-primary);">Journal d'Audit des Décisions Managériales & IA</h4>
+          <h4 style="font-size: 14px; margin-bottom: 8px; color: var(--text-primary);">Journal d'Audit des Décisions Managériales &amp; IA</h4>
           <div id="mfd-decisions-container" style="display: flex; flex-direction: column; gap: 10px;">
             <!-- Dynamically populated -->
           </div>
@@ -3100,8 +3105,19 @@
           <span style="font-size: 11px; color: var(--text-muted); margin-top: 4px;">La somme doit être strictement égale à 1.0 (100%). Respectez les plafonds UCITS (max 20% par ETF).</span>
         </div>
         <div class="form-group">
+          <label class="form-label" for="mfr-trigger-type">Déclencheur d'Opération (Taxonomie d'Audit) *</label>
+          <select id="mfr-trigger-type" class="form-select">
+            <option value="ai_discretionary" selected>Discrétionnaire IA / Gérant (Thèse macro / tactique)</option>
+            <option value="strategy_drift_breach">Dérive d'allocation dépassée (&gt; bande de tolérance)</option>
+            <option value="strategy_risk_breach">Violation de règle de mandat / Risque (Plafond UCITS, liquidité)</option>
+            <option value="strategy_scheduled">Rééquilibrage calendaire périodique (Mensuel / Trimestriel)</option>
+            <option value="strategy_regime_change">Changement de régime macroéconomique (Quadrants Dalio)</option>
+            <option value="strategy_signal">Signal quantitatif systématique (Momentum, Value)</option>
+          </select>
+        </div>
+        <div class="form-group">
           <label class="form-label" for="mfr-rationale">Thèse / Rationale Managériale (Audit obligatoire) *</label>
-          <textarea id="mfr-rationale" class="form-textarea" rows="3" placeholder="Justifiez obligatoirement ce rééquilibrage (ex: Prise de bénéfice sur actions US suite à surévaluation, redéploiement vers l'Europe et le cash suite au régime de stagflation)..." required></textarea>
+          <textarea id="mfr-rationale" class="form-textarea" rows="3" placeholder="Justifiez obligatoirement ce rééquilibrage (ex: Prise de bénéfice sur actions US suite à surévaluation, redéploiement vers l'Europe et le cash suite au régime de stagflation)..." required minlength="10"></textarea>
         </div>
         <div class="modal-footer-actions" style="display: flex; justify-content: flex-end; gap: 0.75rem; margin-top: 0.5rem;">
           <button type="button" class="btn-secondary" id="btn-cancel-fund-rebalance">Annuler</button>
@@ -3111,6 +3127,98 @@
     </div>
   </div>
 
-  <script src="/js/app.js?v=fixed-income-corr-v4" type="module"></script>
+  <!-- ============================================================ -->
+  <!-- MODAL: PASSER UN ORDRE INDIVIDUEL (ACHAT / VENTE)           -->
+  <!-- ============================================================ -->
+  <div id="modal-fund-trade" class="modal-overlay hidden">
+    <div class="modal-container" style="max-width: 520px; width: 90%;">
+      <div class="modal-header">
+        <div class="modal-header-info">
+          <span class="modal-pretitle" id="mft-fund-id">Négociation</span>
+          <h3 class="modal-title">Passer un Ordre de Marché</h3>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn-close-modal" id="btn-close-fund-trade" title="Fermer">✕</button>
+        </div>
+      </div>
+      <form id="form-fund-trade" class="modal-body" style="padding: 1.5rem; display: flex; flex-direction: column; gap: 1.25rem;">
+        <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 1rem;">
+          <div class="form-group">
+            <label class="form-label" for="mft-symbol">Symbole / Ticker *</label>
+            <input type="text" id="mft-symbol" class="form-input" placeholder="ex: SPY, VGK, BND" required />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="mft-side">Sens *</label>
+            <select id="mft-side" class="form-select">
+              <option value="BUY" selected>ACHAT</option>
+              <option value="SELL">VENTE</option>
+            </select>
+          </div>
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
+          <div class="form-group">
+            <label class="form-label" for="mft-amount">Montant (€)</label>
+            <input type="number" id="mft-amount" class="form-input" placeholder="ex: 5000" min="0" step="any" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="mft-quantity">Ou Quantité</label>
+            <input type="number" id="mft-quantity" class="form-input" placeholder="ex: 10" min="0" step="any" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="mft-trigger-type">Déclencheur d'Opération (Audit Trail) *</label>
+          <select id="mft-trigger-type" class="form-select">
+            <option value="ai_discretionary" selected>Discrétionnaire IA / Gérant</option>
+            <option value="strategy_drift_breach">Dérive d'allocation dépassée</option>
+            <option value="strategy_risk_breach">Violation de règle de mandat / Risque</option>
+            <option value="strategy_scheduled">Ordre programmé / Calendaire</option>
+            <option value="strategy_regime_change">Changement de régime macro</option>
+            <option value="strategy_signal">Signal quantitatif systématique</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="mft-rationale">Thèse / Rationale Managériale (Audit obligatoire) *</label>
+          <textarea id="mft-rationale" class="form-textarea" rows="3" placeholder="Justifiez obligatoirement cet ordre pour l'historique d'audit (au moins 10 caractères)..." required minlength="10"></textarea>
+        </div>
+        <div class="modal-footer-actions" style="display: flex; justify-content: flex-end; gap: 0.75rem; margin-top: 0.5rem;">
+          <button type="button" class="btn-secondary" id="btn-cancel-fund-trade">Annuler</button>
+          <button type="submit" class="btn-primary" id="btn-submit-fund-trade">Exécuter l'Ordre</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ============================================================ -->
+  <!-- MODAL: AJUSTER LES LIQUIDITES (DEPOT / RETRAIT)              -->
+  <!-- ============================================================ -->
+  <div id="modal-fund-cash" class="modal-overlay hidden">
+    <div class="modal-container" style="max-width: 480px; width: 90%;">
+      <div class="modal-header">
+        <div class="modal-header-info">
+          <span class="modal-pretitle" id="mfc-fund-id">Trésorerie</span>
+          <h3 class="modal-title">Flux de Liquidités</h3>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn-close-modal" id="btn-close-fund-cash" title="Fermer">✕</button>
+        </div>
+      </div>
+      <form id="form-fund-cash" class="modal-body" style="padding: 1.5rem; display: flex; flex-direction: column; gap: 1.25rem;">
+        <div class="form-group">
+          <label class="form-label" for="mfc-amount">Montant (€) * (&gt;0 = Apport, &lt;0 = Retrait)</label>
+          <input type="number" id="mfc-amount" class="form-input" placeholder="ex: 10000 ou -5000" step="any" required />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="mfc-rationale">Justification Managériale (Audit obligatoire) *</label>
+          <textarea id="mfc-rationale" class="form-textarea" rows="3" placeholder="Justifiez le flux de trésorerie (ex: Souscription client additionnelle, rachat d'investisseur)..." required minlength="10"></textarea>
+        </div>
+        <div class="modal-footer-actions" style="display: flex; justify-content: flex-end; gap: 0.75rem; margin-top: 0.5rem;">
+          <button type="button" class="btn-secondary" id="btn-cancel-fund-cash">Annuler</button>
+          <button type="submit" class="btn-primary" id="btn-submit-fund-cash">Valider l'Opération</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/js/app.js?v=audit-decision-log-v1" type="module"></script>
 </body>
 </html>
