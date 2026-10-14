@@ -47,6 +47,8 @@ from portfolio_engine.app.schemas import (
     FixedIncomeMonitorResponse,
     PortfolioCorrelationRequest,
     PortfolioCorrelationResponse,
+    CreateFundRequest,
+    RebalanceFundRequest,
 )
 from portfolio_engine.app.services import (
     ASSET_DATABASE,
@@ -564,6 +566,158 @@ def api_get_fund_factsheet_html(portfolio_id: str, as_of: str | None = None) -> 
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Factsheet HTML generation failed: {exc}") from exc
+
+
+@app.post("/api/funds")
+def api_create_managed_fund(payload: CreateFundRequest) -> dict[str, Any]:
+    """Create a new institutional managed fund / risk profile."""
+    from portfolio_engine.data.store import get_default_datastore
+    from portfolio_engine.portfolio.mandate import MandateRules, UcitsMode
+    from portfolio_engine.portfolio.managed import create_managed_portfolio
+
+    store = get_default_datastore()
+    try:
+        rules = MandateRules(
+            ucits_mode=UcitsMode(payload.ucits_mode.lower()),
+            max_cash_pct=payload.max_cash_pct,
+            min_cash_pct=payload.min_cash_pct,
+            max_equity_pct=payload.max_equity_pct,
+            min_equity_pct=payload.min_equity_pct,
+        )
+        port = create_managed_portfolio(
+            store=store,
+            name=payload.name,
+            strategy_type=payload.strategy_type,
+            base_currency=payload.base_currency,
+            initial_cash=payload.initial_cash,
+            target_weights=payload.target_weights,
+            benchmark=payload.benchmark,
+            mandate_rules=rules,
+            portfolio_id=payload.portfolio_id,
+            execute_initial_allocation=payload.execute_initial_allocation,
+        )
+        return {"status": "SUCCESS", "portfolio": port.to_dict()}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to create fund: {exc}") from exc
+
+
+@app.post("/api/funds/{portfolio_id}/rebalance")
+def api_rebalance_managed_fund(portfolio_id: str, payload: RebalanceFundRequest) -> dict[str, Any]:
+    """Execute allocation rebalancing with audit rationale."""
+    from portfolio_engine.data.store import get_default_datastore
+    from portfolio_engine.portfolio.managed import execute_portfolio_rebalance
+
+    store = get_default_datastore()
+    if not payload.rationale or not payload.rationale.strip():
+        raise HTTPException(status_code=400, detail="Rebalancing rationale is mandatory.")
+
+    try:
+        status_after, executed_orders = execute_portfolio_rebalance(
+            store=store,
+            portfolio_id=portfolio_id,
+            new_target_weights=payload.target_weights,
+            rationale=payload.rationale.strip(),
+            author=payload.author,
+            macro_context=payload.macro_context,
+        )
+        return {
+            "status": "SUCCESS",
+            "portfolio_id": portfolio_id,
+            "nav": status_after.nav,
+            "orders_count": len(executed_orders),
+            "orders": [
+                {
+                    "symbol": o.symbol,
+                    "side": o.side,
+                    "quantity": o.quantity,
+                    "price": o.price,
+                    "fees": o.fees,
+                    "rationale": o.rationale,
+                }
+                for o in executed_orders
+            ],
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Rebalance failed: {exc}") from exc
+
+
+@app.get("/api/funds/{portfolio_id}/decisions")
+def api_get_fund_decision_logs(portfolio_id: str, limit: int = 50) -> dict[str, Any]:
+    """Retrieve decision audit trail for a managed fund."""
+    from portfolio_engine.data.store import get_default_datastore
+
+    store = get_default_datastore()
+    rows = store._conn.execute(
+        """
+        SELECT log_id, timestamp, event_type, summary, rationale, macro_context, author
+        FROM managed_portfolio_decision_logs
+        WHERE portfolio_id = ?
+        ORDER BY timestamp DESC
+        LIMIT ?
+        """,
+        [portfolio_id, limit],
+    ).fetchall()
+
+    logs = []
+    for r in rows:
+        macro_ctx = json.loads(r[5]) if r[5] else None
+        logs.append({
+            "log_id": r[0],
+            "timestamp": r[1].isoformat() if hasattr(r[1], "isoformat") else str(r[1]),
+            "event_type": r[2],
+            "summary": r[3],
+            "rationale": r[4],
+            "macro_context": macro_ctx,
+            "author": r[6],
+        })
+    return {"status": "SUCCESS", "portfolio_id": portfolio_id, "count": len(logs), "decision_logs": logs}
+
+
+@app.post("/api/funds/bootstrap-demo")
+def api_bootstrap_demo_funds() -> dict[str, Any]:
+    """Initialize standard demonstrator institutional portfolios if none exist."""
+    from portfolio_engine.data.store import get_default_datastore
+    from portfolio_engine.portfolio.mandate import MandateRules, UcitsMode
+    from portfolio_engine.portfolio.managed import create_managed_portfolio, list_managed_portfolios
+
+    store = get_default_datastore()
+    existing = list_managed_portfolios(store)
+    if existing:
+        return {"status": "SUCCESS", "message": "Funds already exist", "count": len(existing)}
+
+    # Create Fund 1: Profil Équilibré International UCITS
+    rules_eq = MandateRules(ucits_mode=UcitsMode.ETF_CIS, max_cash_pct=0.40, min_cash_pct=0.02)
+    p1 = create_managed_portfolio(
+        store=store,
+        name="Profil Équilibré International (UCITS)",
+        strategy_type="semi_active",
+        initial_cash=100_000.0,
+        target_weights={"SPY": 0.20, "QQQ": 0.15, "EZU": 0.20, "EWJ": 0.15, "GLD": 0.10, "CASH": 0.20},
+        benchmark={"name": "Composite Monde & Or (60/25/15)", "components": {"SPY": 0.60, "EZU": 0.25, "GLD": 0.15}},
+        mandate_rules=rules_eq,
+        portfolio_id="profil_equilibre_ucits",
+        execute_initial_allocation=True,
+    )
+
+    # Create Fund 2: Profil Offensif Actions Monde UCITS
+    rules_off = MandateRules(ucits_mode=UcitsMode.ETF_CIS, max_cash_pct=0.20, min_cash_pct=0.02)
+    p2 = create_managed_portfolio(
+        store=store,
+        name="Profil Offensif Actions Monde (UCITS)",
+        strategy_type="active",
+        initial_cash=100_000.0,
+        target_weights={"SPY": 0.20, "QQQ": 0.20, "EZU": 0.20, "EEM": 0.15, "EWJ": 0.15, "GLD": 0.05, "CASH": 0.05},
+        benchmark={"name": "Composite Actions Monde (70/30)", "components": {"SPY": 0.70, "EZU": 0.30}},
+        mandate_rules=rules_off,
+        portfolio_id="profil_offensif_ucits",
+        execute_initial_allocation=True,
+    )
+
+    return {"status": "SUCCESS", "message": "Demo funds initialized", "portfolios": [p1.portfolio_id, p2.portfolio_id]}
 
 
 if STATIC_DIR.exists():

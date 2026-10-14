@@ -1556,3 +1556,26 @@ class FixedIncomeMonitorResponse(BaseModel):
     insights: list[FixedIncomeInsightItemSchema]
     methodology_notes: list[str]
 
+
+class CreateFundRequest(BaseModel):
+    name: str
+    strategy_type: str = "semi_active"
+    base_currency: str = "EUR"
+    initial_cash: float = 100_000.0
+    target_weights: dict[str, float]
+    benchmark: dict[str, Any] | str | None = None
+    ucits_mode: str = "etf_cis"
+    max_cash_pct: float = 0.50
+    min_cash_pct: float = 0.02
+    max_equity_pct: float | None = None
+    min_equity_pct: float | None = None
+    portfolio_id: str | None = None
+    execute_initial_allocation: bool = True
+
+
+class RebalanceFundRequest(BaseModel):
+    target_weights: dict[str, float]
+    rationale: str
+    macro_context: dict[str, Any] | None = None
+    author: str = "manager"
+

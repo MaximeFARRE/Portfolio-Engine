@@ -135,3 +135,38 @@ def test_factsheet_api_endpoints(
     # 5. Not found check
     res_404 = client.get("/api/funds/unknown_id/factsheet")
     assert res_404.status_code == 404
+
+    # 6. Rebalance via API
+    res_rebal = client.post(
+        "/api/funds/test_fs_fund_01/rebalance",
+        json={
+            "target_weights": {"SPY": 0.15, "VGK": 0.20, "BND": 0.20, "CASH": 0.45},
+            "rationale": "Allègement tactique des actions US par le gérant.",
+        },
+    )
+    assert res_rebal.status_code == 200
+    assert res_rebal.json()["status"] == "SUCCESS"
+
+    # 7. Decision logs via API
+    res_dec = client.get("/api/funds/test_fs_fund_01/decisions")
+    assert res_dec.status_code == 200
+    data_dec = res_dec.json()
+    assert data_dec["count"] >= 2
+    assert any("Allègement tactique" in d["rationale"] for d in data_dec["decision_logs"])
+
+    # 8. Create fund via API
+    res_create = client.post(
+        "/api/funds",
+        json={
+            "name": "Nouveau Fonds API",
+            "strategy_type": "active",
+            "initial_cash": 50_000.0,
+            "target_weights": {"SPY": 0.20, "VGK": 0.20, "BND": 0.20, "CASH": 0.40},
+            "benchmark": "SPY",
+            "ucits_mode": "etf_cis",
+            "portfolio_id": "api_fund_new",
+            "execute_initial_allocation": True,
+        },
+    )
+    assert res_create.status_code == 200
+    assert res_create.json()["portfolio"]["portfolio_id"] == "api_fund_new"
