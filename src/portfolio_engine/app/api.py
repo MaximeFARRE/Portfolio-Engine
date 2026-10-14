@@ -685,39 +685,42 @@ def api_bootstrap_demo_funds() -> dict[str, Any]:
     from portfolio_engine.portfolio.managed import create_managed_portfolio, list_managed_portfolios
 
     store = get_default_datastore()
-    existing = list_managed_portfolios(store)
-    if existing:
-        return {"status": "SUCCESS", "message": "Funds already exist", "count": len(existing)}
+    existing_ids = {p.portfolio_id for p in list_managed_portfolios(store)}
+    created: list[str] = []
 
     # Create Fund 1: Profil Équilibré International UCITS
-    rules_eq = MandateRules(ucits_mode=UcitsMode.ETF_CIS, max_cash_pct=0.40, min_cash_pct=0.02)
-    p1 = create_managed_portfolio(
-        store=store,
-        name="Profil Équilibré International (UCITS)",
-        strategy_type="semi_active",
-        initial_cash=100_000.0,
-        target_weights={"SPY": 0.20, "QQQ": 0.15, "EZU": 0.20, "EWJ": 0.15, "GLD": 0.10, "CASH": 0.20},
-        benchmark={"name": "Composite Monde & Or (60/25/15)", "components": {"SPY": 0.60, "EZU": 0.25, "GLD": 0.15}},
-        mandate_rules=rules_eq,
-        portfolio_id="profil_equilibre_ucits",
-        execute_initial_allocation=True,
-    )
+    if "profil_equilibre_ucits" not in existing_ids:
+        rules_eq = MandateRules(ucits_mode=UcitsMode.ETF_CIS, max_cash_pct=0.40, min_cash_pct=0.02)
+        p1 = create_managed_portfolio(
+            store=store,
+            name="Profil Équilibré International (UCITS)",
+            strategy_type="semi_active",
+            initial_cash=100_000.0,
+            target_weights={"SPY": 0.20, "QQQ": 0.15, "EZU": 0.20, "EWJ": 0.15, "GLD": 0.10, "CASH": 0.20},
+            benchmark={"name": "Composite Monde & Or (60/25/15)", "components": {"SPY": 0.60, "EZU": 0.25, "GLD": 0.15}},
+            mandate_rules=rules_eq,
+            portfolio_id="profil_equilibre_ucits",
+            execute_initial_allocation=True,
+        )
+        created.append(p1.portfolio_id)
 
     # Create Fund 2: Profil Offensif Actions Monde UCITS
-    rules_off = MandateRules(ucits_mode=UcitsMode.ETF_CIS, max_cash_pct=0.20, min_cash_pct=0.02)
-    p2 = create_managed_portfolio(
-        store=store,
-        name="Profil Offensif Actions Monde (UCITS)",
-        strategy_type="active",
-        initial_cash=100_000.0,
-        target_weights={"SPY": 0.20, "QQQ": 0.20, "EZU": 0.20, "EEM": 0.15, "EWJ": 0.15, "GLD": 0.05, "CASH": 0.05},
-        benchmark={"name": "Composite Actions Monde (70/30)", "components": {"SPY": 0.70, "EZU": 0.30}},
-        mandate_rules=rules_off,
-        portfolio_id="profil_offensif_ucits",
-        execute_initial_allocation=True,
-    )
+    if "profil_offensif_ucits" not in existing_ids:
+        rules_off = MandateRules(ucits_mode=UcitsMode.ETF_CIS, max_cash_pct=0.20, min_cash_pct=0.02)
+        p2 = create_managed_portfolio(
+            store=store,
+            name="Profil Offensif Actions Monde (UCITS)",
+            strategy_type="active",
+            initial_cash=100_000.0,
+            target_weights={"SPY": 0.20, "QQQ": 0.20, "EZU": 0.20, "EEM": 0.15, "EWJ": 0.15, "GLD": 0.05, "CASH": 0.05},
+            benchmark={"name": "Composite Actions Monde (70/30)", "components": {"SPY": 0.70, "EZU": 0.30}},
+            mandate_rules=rules_off,
+            portfolio_id="profil_offensif_ucits",
+            execute_initial_allocation=True,
+        )
+        created.append(p2.portfolio_id)
 
-    return {"status": "SUCCESS", "message": "Demo funds initialized", "portfolios": [p1.portfolio_id, p2.portfolio_id]}
+    return {"status": "SUCCESS", "message": f"{len(created)} demo fund(s) created", "created": created}
 
 
 if STATIC_DIR.exists():
