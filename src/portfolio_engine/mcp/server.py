@@ -3968,6 +3968,126 @@ def create_mcp_server(
             include_html=include_html,
         )
 
+    @tool()
+    def record_daily_fund_fixing(
+        portfolio_id: str,
+        as_of_date: str | None = None,
+    ) -> dict[str, Any]:
+        """Record official daily mark-to-market NAV fixing and continuous daily return for a fund.
+
+        Parameters:
+            portfolio_id: Unique identifier of the managed fund.
+            as_of_date: Optional valuation date string ('YYYY-MM-DD'). Defaults to today.
+
+        Returns:
+            NAV fixing summary including NAV, cash, invested value, and daily return.
+        """
+        t0 = time.perf_counter()
+        tool_name = "record_daily_fund_fixing"
+        args = {"portfolio_id": portfolio_id, "as_of_date": as_of_date}
+        try:
+            check_permission(McpRole.WRITE, active_role)
+
+            from portfolio_engine.portfolio.managed import record_daily_nav_fixing as _fix
+
+            rec = _fix(data_store, portfolio_id=portfolio_id, as_of_date=as_of_date)
+            result = {"status": "SUCCESS", "fixing": rec.to_dict()}
+
+            if audit:
+                audit.record(
+                    tool_name=tool_name,
+                    role=active_role.name,
+                    arguments=args,
+                    status="SUCCESS",
+                    duration_ms=(time.perf_counter() - t0) * 1000.0,
+                )
+            return result
+        except ValueError as exc:
+            return McpError(
+                code=McpErrorCode.PORTFOLIO_NOT_FOUND,
+                message=str(exc),
+                suggestion="Use list_managed_funds to inspect valid portfolio IDs.",
+            ).to_dict()
+        except McpError as exc:
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(
+                code=McpErrorCode.INTERNAL_ERROR,
+                message=f"Failed to record NAV fixing: {exc}",
+            ).to_dict()
+
+    @tool()
+    def run_eod_paper_pipeline(
+        as_of_date: str | None = None,
+        auto_rebalance: bool = False,
+        update_market_data: bool = False,
+        provider: str = "stooq",
+        archive_factsheets: bool = True,
+        reports_dir: str = "reports/factsheets",
+    ) -> dict[str, Any]:
+        """Execute automated end-of-day paper live pipeline across all active funds.
+
+        Orchestrates:
+        1. Closing market bar updates for all active portfolio assets (optional).
+        2. Daily mark-to-market NAV fixing and continuous daily returns.
+        3. Systematic trigger diagnostics (drift, mandate breaches, regime shifts).
+        4. Algorithmic rebalancing if auto_rebalance is True and triggers fire.
+        5. Automatic month-end institutional factsheet HTML generation and archiving.
+
+        Parameters:
+            as_of_date: Valuation date string ('YYYY-MM-DD'). Defaults to today.
+            auto_rebalance: If True, execute rebalancing when triggers are active.
+            update_market_data: If True, fetch today's closing bars from Stooq/Yahoo before fixing.
+            provider: Market data provider ('stooq' or 'yahoo').
+            archive_factsheets: If True and date is month-end, generate and save factsheets.
+            reports_dir: Target directory path for archived factsheets.
+
+        Returns:
+            Consolidated execution summary report.
+        """
+        t0 = time.perf_counter()
+        tool_name = "run_eod_paper_pipeline"
+        args = {
+            "as_of_date": as_of_date,
+            "auto_rebalance": auto_rebalance,
+            "update_market_data": update_market_data,
+            "provider": provider,
+            "archive_factsheets": archive_factsheets,
+            "reports_dir": reports_dir,
+        }
+        try:
+            check_permission(McpRole.WRITE, active_role)
+
+            from portfolio_engine.portfolio.runner import run_daily_eod_pipeline as _run_eod
+
+            rep = _run_eod(
+                store=data_store,
+                as_of_date=as_of_date,
+                auto_rebalance=auto_rebalance,
+                update_market_data=update_market_data,
+                provider=provider,
+                archive_factsheets=archive_factsheets,
+                reports_dir=reports_dir,
+            )
+            result = {"status": "SUCCESS", "report": rep.to_dict()}
+
+            if audit:
+                audit.record(
+                    tool_name=tool_name,
+                    role=active_role.name,
+                    arguments=args,
+                    status="SUCCESS",
+                    duration_ms=(time.perf_counter() - t0) * 1000.0,
+                )
+            return result
+        except McpError as exc:
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(
+                code=McpErrorCode.INTERNAL_ERROR,
+                message=f"Failed to run EOD pipeline: {exc}",
+            ).to_dict()
+
     return mcp
 
 

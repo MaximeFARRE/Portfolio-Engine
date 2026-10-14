@@ -51,6 +51,8 @@ from portfolio_engine.app.schemas import (
     RebalanceFundRequest,
     ExecuteTradeRequest,
     AdjustCashRequest,
+    RunEodPipelineRequest,
+    FundFixingRequest,
 )
 from portfolio_engine.app.services import (
     ASSET_DATABASE,
@@ -827,6 +829,47 @@ def api_bootstrap_demo_funds() -> dict[str, Any]:
         created.append(p2.portfolio_id)
 
     return {"status": "SUCCESS", "message": f"{len(created)} demo fund(s) created", "created": created}
+
+
+@app.post("/api/funds/eod-pipeline")
+def api_run_eod_pipeline(payload: RunEodPipelineRequest | None = None) -> dict[str, Any]:
+    """Execute automated daily end-of-day mark-to-market fixing, triggers, and reporting."""
+    from portfolio_engine.data.store import get_default_datastore
+    from portfolio_engine.portfolio.runner import run_daily_eod_pipeline
+
+    req = payload or RunEodPipelineRequest()
+    store = get_default_datastore()
+    try:
+        report = run_daily_eod_pipeline(
+            store=store,
+            as_of_date=req.as_of_date,
+            auto_rebalance=req.auto_rebalance,
+            update_market_data=req.update_market_data,
+            provider=req.provider,
+            archive_factsheets=req.archive_factsheets,
+            reports_dir=req.reports_dir,
+        )
+        return {"status": "SUCCESS", "report": report.to_dict()}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"EOD pipeline failed: {exc}") from exc
+
+
+@app.post("/api/funds/{portfolio_id}/fixing")
+def api_record_fund_fixing(portfolio_id: str, payload: FundFixingRequest | None = None) -> dict[str, Any]:
+    """Record official daily mark-to-market NAV fixing for a specific managed fund."""
+    from portfolio_engine.data.store import get_default_datastore
+    from portfolio_engine.portfolio.managed import record_daily_nav_fixing
+
+    as_of = payload.as_of_date if payload else None
+    store = get_default_datastore()
+    try:
+        fixing = record_daily_nav_fixing(store, portfolio_id=portfolio_id, as_of_date=as_of)
+        return {"status": "SUCCESS", "fixing": fixing.to_dict()}
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"NAV fixing failed: {exc}") from exc
+
 
 
 if STATIC_DIR.exists():

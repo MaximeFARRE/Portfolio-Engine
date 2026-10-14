@@ -1599,3 +1599,16 @@ class AdjustCashRequest(BaseModel):
     rationale: str
     author: str = "user"
 
+
+class RunEodPipelineRequest(BaseModel):
+    as_of_date: str | None = None
+    auto_rebalance: bool = False
+    update_market_data: bool = False
+    provider: Literal["stooq", "yahoo"] = "stooq"
+    archive_factsheets: bool = True
+    reports_dir: str = "reports/factsheets"
+
+
+class FundFixingRequest(BaseModel):
+    as_of_date: str | None = None
+
