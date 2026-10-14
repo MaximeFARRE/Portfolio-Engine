@@ -11,7 +11,7 @@ import json
 import uuid
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from enum import StrEnum
 from typing import Any, Literal
 
@@ -1151,4 +1151,121 @@ def evaluate_strategy_rebalance_trigger(
         reasons=["Allocation alignée dans les bandes de tolérance. Aucune violation de mandat."],
         trigger_details={},
     )
+
+
+@dataclass(frozen=True, slots=True)
+class DailyNavFixingRecord:
+    """End-of-day official valuation record for live portfolio accounting."""
+
+    portfolio_id: str
+    date: str
+    timestamp: datetime
+    nav: float
+    cash: float
+    invested_value: float
+    daily_return: float
+    positions_count: int
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "portfolio_id": self.portfolio_id,
+            "date": self.date,
+            "timestamp": self.timestamp.isoformat(),
+            "nav": self.nav,
+            "cash": self.cash,
+            "invested_value": self.invested_value,
+            "daily_return": self.daily_return,
+            "positions_count": self.positions_count,
+        }
+
+
+def record_daily_nav_fixing(
+    store: DataStore,
+    portfolio_id: str,
+    as_of_date: str | date | datetime | None = None,
+) -> DailyNavFixingRecord:
+    """Compute and record official end-of-day mark-to-market NAV fixing.
+
+    Calculates current market value of all held positions using latest available prices
+    up to as_of_date, adds cash, computes daily percentage change vs previous NAV entry,
+    and idempotently records the fixing in managed_portfolio_nav_history.
+    """
+    port = get_managed_portfolio(store, portfolio_id)
+    if not port:
+        raise ValueError(f"Managed portfolio '{portfolio_id}' not found.")
+
+    if as_of_date is None:
+        target_dt = datetime.now(UTC)
+        date_str = target_dt.strftime("%Y-%m-%d")
+        fixing_ts = target_dt
+    elif isinstance(as_of_date, str):
+        date_str = as_of_date[:10]
+        parsed = datetime.strptime(date_str, "%Y-%m-%d")
+        fixing_ts = datetime(parsed.year, parsed.month, parsed.day, 21, 0, 0, tzinfo=UTC)
+    elif isinstance(as_of_date, datetime):
+        fixing_ts = as_of_date if as_of_date.tzinfo else as_of_date.replace(tzinfo=UTC)
+        date_str = fixing_ts.strftime("%Y-%m-%d")
+    elif isinstance(as_of_date, date):
+        date_str = as_of_date.strftime("%Y-%m-%d")
+        fixing_ts = datetime(as_of_date.year, as_of_date.month, as_of_date.day, 21, 0, 0, tzinfo=UTC)
+    else:
+        raise ValueError(f"Invalid as_of_date type: {type(as_of_date)}")
+
+    # Compute status and market value of positions at this date
+    status = get_portfolio_live_status(store, portfolio_id, as_of_date=date_str)
+    nav = float(status.nav)
+    cash = float(status.cash)
+    invested_val = float(status.invested_value)
+
+    # Find previous NAV entry strictly before this fixing timestamp
+    prev_row = store._conn.execute(
+        """
+        SELECT nav FROM managed_portfolio_nav_history
+        WHERE portfolio_id = ? AND timestamp < ?
+        ORDER BY timestamp DESC LIMIT 1
+        """,
+        [portfolio_id, fixing_ts],
+    ).fetchone()
+
+    if prev_row and prev_row[0] is not None and float(prev_row[0]) > 0.0:
+        prev_nav = float(prev_row[0])
+        daily_ret = (nav / prev_nav) - 1.0
+    else:
+        daily_ret = 0.0
+
+    # Idempotent write to DuckDB
+    store._conn.execute(
+        """
+        INSERT OR REPLACE INTO managed_portfolio_nav_history (
+            portfolio_id, timestamp, nav, cash, invested_value, daily_return
+        ) VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        [portfolio_id, fixing_ts, nav, cash, invested_val, daily_ret],
+    )
+
+    return DailyNavFixingRecord(
+        portfolio_id=portfolio_id,
+        date=date_str,
+        timestamp=fixing_ts,
+        nav=nav,
+        cash=cash,
+        invested_value=invested_val,
+        daily_return=daily_ret,
+        positions_count=len(status.positions),
+    )
+
+
+def record_all_funds_daily_nav_fixing(
+    store: DataStore,
+    as_of_date: str | date | datetime | None = None,
+) -> list[DailyNavFixingRecord]:
+    """Execute end-of-day NAV mark-to-market fixing for all active managed funds."""
+    ports = list_managed_portfolios(store)
+    active_ports = [p for p in ports if p.status == "ACTIVE"]
+    records: list[DailyNavFixingRecord] = []
+    for p in active_ports:
+        rec = record_daily_nav_fixing(store, p.portfolio_id, as_of_date=as_of_date)
+        records.append(rec)
+    return records
+
 
