@@ -27,6 +27,7 @@ dependencies = [
 
 [project.scripts]
 portfolio-mcp = "portfolio_engine.mcp.cli:main"
+portfolio-engine = "portfolio_engine.cli:main"
 
 [dependency-groups]
 dev = [
