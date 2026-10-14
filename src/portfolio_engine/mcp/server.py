@@ -3193,4 +3193,460 @@ def create_mcp_server(
                 message=f"Failed to export tearsheet: {exc}",
             ).to_dict()
 
+    @tool()
+    def create_managed_fund(
+        name: str,
+        strategy_type: str,
+        initial_cash: float,
+        target_weights: dict[str, float],
+        benchmark: dict[str, Any] | str,
+        ucits_mode: str = "etf_cis",
+        min_cash_pct: float = 0.02,
+        max_cash_pct: float = 0.25,
+        max_equity_pct: float | None = None,
+        min_equity_pct: float | None = None,
+        max_fixed_income_pct: float | None = None,
+        min_fixed_income_pct: float | None = None,
+        target_volatility: float | None = None,
+        max_volatility: float | None = None,
+        max_drawdown_limit: float | None = None,
+        drift_tolerance_pct: float = 0.03,
+        base_currency: str = "EUR",
+        portfolio_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Create and initialize a persistent live managed fund or risk-profile portfolio.
+
+        Enforces European UCITS diversification rules (Directive 2009/65/EC), cash liquidity buffer,
+        asset class exposure corridors, and blended composite benchmark tracking.
+
+        Parameters:
+            name: Fund or profile name (e.g. 'Fonds Actions US' or 'Profil Équilibré 60/40').
+            strategy_type: Strategy style ('passive', 'semi_active', or 'active').
+            initial_cash: Starting capital in base currency (e.g. 100000.0).
+            target_weights: Target asset allocation dict (e.g. {'SPY': 0.2, 'VGK': 0.2, 'BND': 0.2, 'CASH': 0.4}).
+            benchmark: Single ticker string (e.g. 'SPY') or composite benchmark dict:
+                       {'name': '60/40 Benchmark', 'components': {'SPY': 0.6, 'BND': 0.4}, 'rebalance_frequency': 'monthly'}.
+            ucits_mode: Regulatory diversification mode:
+                        'etf_cis' (default: max 20% per ETF/fund),
+                        'standard_5_10_40' (max 10% per issuer, sum > 5% <= 40%),
+                        'disabled' (unconstrained).
+            min_cash_pct: Minimum liquidity cash buffer (default: 0.02 = 2%).
+            max_cash_pct: Maximum allowed cash before triggering a drag alert (default: 0.25 = 25%).
+            max_equity_pct: Optional maximum total equity exposure (e.g. 0.60 for max 60% equities).
+            min_equity_pct: Optional minimum total equity exposure.
+            max_fixed_income_pct: Optional maximum total fixed income exposure.
+            min_fixed_income_pct: Optional minimum total fixed income exposure.
+            target_volatility: Optional annual volatility target (e.g. 0.08 for 8%).
+            max_volatility: Optional volatility ceiling.
+            max_drawdown_limit: Maximum tolerated drawdown (e.g. 0.15 for 15%).
+            drift_tolerance_pct: Allocation drift corridor before triggering rebalancing alerts (default: 0.03 = 3%).
+            base_currency: Reference currency (default: 'EUR').
+            portfolio_id: Optional custom identifier.
+
+        Returns:
+            Dictionary with portfolio_id, status, initial allocation, mandate rules, and execution confirmation.
+        """
+        t0 = time.perf_counter()
+        tool_name = "create_managed_fund"
+        args = {
+            "name": name,
+            "strategy_type": strategy_type,
+            "initial_cash": initial_cash,
+            "target_weights": target_weights,
+            "benchmark": benchmark,
+            "ucits_mode": ucits_mode,
+        }
+        try:
+            check_permission(McpRole.WRITE, active_role)
+
+            from portfolio_engine.portfolio.managed import create_managed_portfolio as _create_port
+            from portfolio_engine.portfolio.mandate import MandateRules, UcitsMode
+
+            mode_enum = (
+                UcitsMode(ucits_mode.lower())
+                if ucits_mode.lower() in [m.value for m in UcitsMode]
+                else UcitsMode.ETF_CIS
+            )
+            rules = MandateRules(
+                ucits_mode=mode_enum,
+                min_cash_pct=min_cash_pct,
+                max_cash_pct=max_cash_pct,
+                max_equity_pct=max_equity_pct,
+                min_equity_pct=min_equity_pct,
+                max_fixed_income_pct=max_fixed_income_pct,
+                min_fixed_income_pct=min_fixed_income_pct,
+                target_volatility=target_volatility,
+                max_volatility=max_volatility,
+                max_drawdown_limit=max_drawdown_limit,
+                drift_tolerance_pct=drift_tolerance_pct,
+            )
+
+            port = _create_port(
+                store=data_store,
+                name=name,
+                strategy_type=strategy_type,
+                initial_cash=initial_cash,
+                target_weights=target_weights,
+                benchmark=benchmark,
+                mandate_rules=rules,
+                base_currency=base_currency,
+                portfolio_id=portfolio_id,
+                execute_initial_allocation=True,
+            )
+
+            result = {
+                "status": "SUCCESS",
+                "message": f"Fonds/Mandat '{port.name}' créé avec succès.",
+                "portfolio": port.to_dict(),
+            }
+
+            if audit:
+                audit.record(
+                    tool_name=tool_name,
+                    role=active_role.name,
+                    arguments=args,
+                    status="SUCCESS",
+                    duration_ms=(time.perf_counter() - t0) * 1000.0,
+                )
+            return result
+        except ValueError as exc:
+            return McpError(
+                code=McpErrorCode.INVALID_ARGUMENTS,
+                message=str(exc),
+                suggestion="Vérifiez les règles de conformité UCITS (max 20% par ETF) et la somme des poids.",
+            ).to_dict()
+        except McpError as exc:
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(
+                code=McpErrorCode.INTERNAL_ERROR,
+                message=f"Failed to create managed portfolio: {exc}",
+            ).to_dict()
+
+    @tool()
+    def create_managed_portfolio(
+        name: str,
+        strategy_type: str,
+        initial_cash: float,
+        target_weights: dict[str, float],
+        benchmark: dict[str, Any] | str,
+        ucits_mode: str = "etf_cis",
+        min_cash_pct: float = 0.02,
+        max_cash_pct: float = 0.25,
+        max_equity_pct: float | None = None,
+        min_equity_pct: float | None = None,
+        max_fixed_income_pct: float | None = None,
+        min_fixed_income_pct: float | None = None,
+        target_volatility: float | None = None,
+        max_volatility: float | None = None,
+        max_drawdown_limit: float | None = None,
+        drift_tolerance_pct: float = 0.03,
+        base_currency: str = "EUR",
+        portfolio_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Alias for create_managed_fund."""
+        return create_managed_fund(
+            name=name,
+            strategy_type=strategy_type,
+            initial_cash=initial_cash,
+            target_weights=target_weights,
+            benchmark=benchmark,
+            ucits_mode=ucits_mode,
+            min_cash_pct=min_cash_pct,
+            max_cash_pct=max_cash_pct,
+            max_equity_pct=max_equity_pct,
+            min_equity_pct=min_equity_pct,
+            max_fixed_income_pct=max_fixed_income_pct,
+            min_fixed_income_pct=min_fixed_income_pct,
+            target_volatility=target_volatility,
+            max_volatility=max_volatility,
+            max_drawdown_limit=max_drawdown_limit,
+            drift_tolerance_pct=drift_tolerance_pct,
+            base_currency=base_currency,
+            portfolio_id=portfolio_id,
+        )
+
+    @tool()
+    def list_managed_funds() -> dict[str, Any]:
+        """List all persistent managed funds and profile portfolios with current AUM and status."""
+        try:
+            check_permission(McpRole.READ, active_role)
+            from portfolio_engine.portfolio.managed import list_managed_portfolios as _list_ports
+
+            ports = _list_ports(data_store)
+            return {
+                "status": "SUCCESS",
+                "count": len(ports),
+                "portfolios": [p.to_dict() for p in ports],
+            }
+        except McpError as exc:
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(
+                code=McpErrorCode.INTERNAL_ERROR,
+                message=f"Failed to list managed portfolios: {exc}",
+            ).to_dict()
+
+    @tool()
+    def list_managed_portfolios() -> dict[str, Any]:
+        """Alias for list_managed_funds."""
+        return list_managed_funds()
+
+    @tool()
+    def get_fund_live_status(portfolio_id: str) -> dict[str, Any]:
+        """Retrieve live point-in-time valuation, positions, weights, drift, compliance report and alerts for a fund.
+
+        Parameters:
+            portfolio_id: Unique identifier of the managed fund/portfolio.
+
+        Returns:
+            Dictionary with NAV, cash, invested value, current holdings, target weights,
+            drift per asset (with suggested BUY/SELL action), UCITS compliance report, and active alerts.
+        """
+        try:
+            check_permission(McpRole.READ, active_role)
+            from portfolio_engine.portfolio.managed import get_portfolio_live_status as _get_status
+
+            status = _get_status(data_store, portfolio_id)
+            return {
+                "status": "SUCCESS",
+                "portfolio_id": status.portfolio_id,
+                "name": status.name,
+                "as_of_date": status.as_of_date,
+                "nav": status.nav,
+                "cash": status.cash,
+                "invested_value": status.invested_value,
+                "positions": [
+                    {
+                        "symbol": p.symbol,
+                        "quantity": p.quantity,
+                        "average_cost": p.average_cost,
+                        "current_price": p.current_price,
+                        "market_value": p.market_value,
+                        "current_weight": p.current_weight,
+                    }
+                    for p in status.positions
+                ],
+                "target_weights": status.target_weights,
+                "current_weights": status.current_weights,
+                "drifts": [
+                    {
+                        "symbol": d.symbol,
+                        "target_weight": d.target_weight,
+                        "current_weight": d.current_weight,
+                        "drift_pct": d.drift_pct,
+                        "is_exceeded": d.is_exceeded,
+                        "rebalance_direction": d.rebalance_direction,
+                    }
+                    for d in status.drifts
+                ],
+                "compliance": {
+                    "is_compliant": status.compliance.is_compliant,
+                    "has_warnings": status.compliance.has_warnings,
+                    "summary": status.compliance.summary,
+                    "breaches": [
+                        {
+                            "rule_name": b.rule_name,
+                            "current_value": b.current_value,
+                            "threshold_value": b.threshold_value,
+                            "message": b.message,
+                            "affected_symbols": list(b.affected_symbols),
+                        }
+                        for b in status.compliance.breaches
+                    ],
+                    "warnings": [
+                        {
+                            "rule_name": w.rule_name,
+                            "current_value": w.current_value,
+                            "threshold_value": w.threshold_value,
+                            "message": w.message,
+                            "affected_symbols": list(w.affected_symbols),
+                        }
+                        for w in status.compliance.warnings
+                    ],
+                },
+                "alerts": status.alerts,
+            }
+        except ValueError as exc:
+            return McpError(
+                code=McpErrorCode.PORTFOLIO_NOT_FOUND,
+                message=str(exc),
+                suggestion="Use list_managed_funds to inspect registered portfolio IDs.",
+            ).to_dict()
+        except McpError as exc:
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(
+                code=McpErrorCode.INTERNAL_ERROR,
+                message=f"Failed to get fund status: {exc}",
+            ).to_dict()
+
+    @tool()
+    def get_managed_portfolio_status(portfolio_id: str) -> dict[str, Any]:
+        """Alias for get_fund_live_status."""
+        return get_fund_live_status(portfolio_id=portfolio_id)
+
+    @tool()
+    def rebalance_managed_fund(
+        portfolio_id: str,
+        target_weights: dict[str, float],
+        rationale: str,
+        macro_context: dict[str, Any] | None = None,
+        fee_bps: float = 5.0,
+    ) -> dict[str, Any]:
+        """Execute portfolio rebalancing for a fund, checking mandate/UCITS compliance and logging the decision.
+
+        Validates all UCITS and mandate rules prior to execution. If compliant, generates SELL and BUY
+        orders to align live holdings with target weights, updates DuckDB records, and permanently logs
+        the investment thesis in the immutable decision audit trail.
+
+        Parameters:
+            portfolio_id: Identifier of the fund to rebalance.
+            target_weights: New desired target weight distribution (symbols -> weights summing to 1.0).
+            rationale: Mandatory managerial justification or macroeconomic thesis for the rebalance.
+            macro_context: Optional dictionary capturing macro regime, yield curve, or spread indicators.
+            fee_bps: Transaction fee in basis points (default: 5.0 bps).
+
+        Returns:
+            Dictionary with updated NAV, new positions, executed orders, and confirmation message.
+        """
+        t0 = time.perf_counter()
+        tool_name = "rebalance_managed_fund"
+        args = {
+            "portfolio_id": portfolio_id,
+            "target_weights": target_weights,
+            "rationale": rationale,
+            "macro_context": macro_context,
+        }
+        try:
+            check_permission(McpRole.WRITE, active_role)
+
+            if not rationale or not rationale.strip():
+                raise McpError(
+                    code=McpErrorCode.INVALID_ARGUMENTS,
+                    message="Une justification managériale ou thèse macroéconomique ('rationale') est obligatoire pour enregistrer un arbitrage.",
+                    suggestion="Fournissez un argumentaire clair justifiant le rééquilibrage.",
+                )
+
+            from portfolio_engine.portfolio.managed import (
+                execute_portfolio_rebalance as _rebalance,
+            )
+
+            status_after, orders = _rebalance(
+                store=data_store,
+                portfolio_id=portfolio_id,
+                new_target_weights=target_weights,
+                rationale=rationale,
+                author="ai_agent",
+                macro_context=macro_context,
+                fee_bps=fee_bps,
+            )
+
+            result = {
+                "status": "SUCCESS",
+                "message": f"Rééquilibrage exécuté avec succès : {len(orders)} ordre(s) passé(s).",
+                "portfolio_id": status_after.portfolio_id,
+                "nav": status_after.nav,
+                "cash": status_after.cash,
+                "orders_executed": [
+                    {
+                        "order_id": o.order_id,
+                        "symbol": o.symbol,
+                        "side": o.side,
+                        "quantity": o.quantity,
+                        "price": o.price,
+                        "fees": o.fees,
+                    }
+                    for o in orders
+                ],
+                "current_weights": status_after.current_weights,
+                "alerts": status_after.alerts,
+            }
+
+            if audit:
+                audit.record(
+                    tool_name=tool_name,
+                    role=active_role.name,
+                    arguments=args,
+                    status="SUCCESS",
+                    duration_ms=(time.perf_counter() - t0) * 1000.0,
+                )
+            return result
+        except ValueError as exc:
+            return McpError(
+                code=McpErrorCode.INVALID_ARGUMENTS,
+                message=str(exc),
+                suggestion="Vérifiez les contraintes de mandat (ex: UCITS max 20% par ETF) avant de passer les ordres.",
+            ).to_dict()
+        except McpError as exc:
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(
+                code=McpErrorCode.INTERNAL_ERROR,
+                message=f"Failed to rebalance fund: {exc}",
+            ).to_dict()
+
+    @tool()
+    def rebalance_managed_portfolio(
+        portfolio_id: str,
+        target_weights: dict[str, float],
+        rationale: str,
+        macro_context: dict[str, Any] | None = None,
+        fee_bps: float = 5.0,
+    ) -> dict[str, Any]:
+        """Alias for rebalance_managed_fund."""
+        return rebalance_managed_fund(
+            portfolio_id=portfolio_id,
+            target_weights=target_weights,
+            rationale=rationale,
+            macro_context=macro_context,
+            fee_bps=fee_bps,
+        )
+
+    @tool()
+    def get_fund_decision_logs(portfolio_id: str) -> dict[str, Any]:
+        """Retrieve chronological decision log history and macro theses for a managed fund/portfolio.
+
+        Parameters:
+            portfolio_id: Unique identifier of the managed fund.
+
+        Returns:
+            List of historical decision logs with timestamp, author, event type, summary, rationale, and macro context.
+        """
+        try:
+            check_permission(McpRole.READ, active_role)
+            from portfolio_engine.portfolio.managed import get_decision_logs as _get_logs
+
+            logs = _get_logs(data_store, portfolio_id)
+            return {
+                "status": "SUCCESS",
+                "portfolio_id": portfolio_id,
+                "count": len(logs),
+                "decision_logs": [
+                    {
+                        "log_id": l.log_id,
+                        "timestamp": l.timestamp.isoformat(),
+                        "author": l.author,
+                        "event_type": l.event_type,
+                        "summary": l.summary,
+                        "rationale": l.rationale,
+                        "macro_context": l.macro_context,
+                    }
+                    for l in logs
+                ],
+            }
+        except McpError as exc:
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(
+                code=McpErrorCode.INTERNAL_ERROR,
+                message=f"Failed to get decision logs: {exc}",
+            ).to_dict()
+
+    @tool()
+    def get_portfolio_decision_logs(portfolio_id: str) -> dict[str, Any]:
+        """Alias for get_fund_decision_logs."""
+        return get_fund_decision_logs(portfolio_id=portfolio_id)
+
     return mcp
+
