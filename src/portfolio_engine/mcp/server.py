@@ -3491,6 +3491,8 @@ def create_mcp_server(
         portfolio_id: str,
         target_weights: dict[str, float],
         rationale: str,
+        trigger_type: str = "ai_discretionary",
+        trigger_details: dict[str, Any] | None = None,
         macro_context: dict[str, Any] | None = None,
         fee_bps: float = 5.0,
     ) -> dict[str, Any]:
@@ -3498,12 +3500,14 @@ def create_mcp_server(
 
         Validates all UCITS and mandate rules prior to execution. If compliant, generates SELL and BUY
         orders to align live holdings with target weights, updates DuckDB records, and permanently logs
-        the investment thesis in the immutable decision audit trail.
+        the investment thesis in the immutable decision audit trail with its trigger classification.
 
         Parameters:
             portfolio_id: Identifier of the fund to rebalance.
             target_weights: New desired target weight distribution (symbols -> weights summing to 1.0).
-            rationale: Mandatory managerial justification or macroeconomic thesis for the rebalance.
+            rationale: Mandatory managerial justification or macroeconomic thesis for the rebalance (min 10 characters).
+            trigger_type: Trigger taxonomy ('ai_discretionary', 'strategy_scheduled', 'strategy_drift_breach', 'strategy_risk_breach', 'strategy_regime_change', 'strategy_signal').
+            trigger_details: Optional dictionary detailing the trigger (e.g. drift amplitudes, regime name).
             macro_context: Optional dictionary capturing macro regime, yield curve, or spread indicators.
             fee_bps: Transaction fee in basis points (default: 5.0 bps).
 
@@ -3516,16 +3520,17 @@ def create_mcp_server(
             "portfolio_id": portfolio_id,
             "target_weights": target_weights,
             "rationale": rationale,
+            "trigger_type": trigger_type,
             "macro_context": macro_context,
         }
         try:
             check_permission(McpRole.WRITE, active_role)
 
-            if not rationale or not rationale.strip():
+            if not rationale or len(rationale.strip()) < 10:
                 raise McpError(
                     code=McpErrorCode.INVALID_ARGUMENTS,
-                    message="Une justification managériale ou thèse macroéconomique ('rationale') est obligatoire pour enregistrer un arbitrage.",
-                    suggestion="Fournissez un argumentaire clair justifiant le rééquilibrage.",
+                    message="Une justification managériale ou thèse macroéconomique ('rationale') d'au moins 10 caractères est obligatoire pour l'audit.",
+                    suggestion="Fournissez un argumentaire clair et détaillé d'au moins 10 caractères justifiant le rééquilibrage.",
                 )
 
             from portfolio_engine.portfolio.managed import (
@@ -3538,16 +3543,19 @@ def create_mcp_server(
                 new_target_weights=target_weights,
                 rationale=rationale,
                 author="ai_agent",
+                trigger_type=trigger_type,
+                trigger_details=trigger_details,
                 macro_context=macro_context,
                 fee_bps=fee_bps,
             )
 
             result = {
                 "status": "SUCCESS",
-                "message": f"Rééquilibrage exécuté avec succès : {len(orders)} ordre(s) passé(s).",
+                "message": f"Rééquilibrage exécuté avec succès : {len(orders)} ordre(s) passé(s). Déclencheur : {trigger_type}.",
                 "portfolio_id": status_after.portfolio_id,
                 "nav": status_after.nav,
                 "cash": status_after.cash,
+                "trigger_type": trigger_type,
                 "orders_executed": [
                     {
                         "order_id": o.order_id,
@@ -3556,6 +3564,8 @@ def create_mcp_server(
                         "quantity": o.quantity,
                         "price": o.price,
                         "fees": o.fees,
+                        "trigger_type": o.trigger_type,
+                        "log_id": o.log_id,
                     }
                     for o in orders
                 ],
@@ -3591,6 +3601,8 @@ def create_mcp_server(
         portfolio_id: str,
         target_weights: dict[str, float],
         rationale: str,
+        trigger_type: str = "ai_discretionary",
+        trigger_details: dict[str, Any] | None = None,
         macro_context: dict[str, Any] | None = None,
         fee_bps: float = 5.0,
     ) -> dict[str, Any]:
@@ -3599,9 +3611,238 @@ def create_mcp_server(
             portfolio_id=portfolio_id,
             target_weights=target_weights,
             rationale=rationale,
+            trigger_type=trigger_type,
+            trigger_details=trigger_details,
             macro_context=macro_context,
             fee_bps=fee_bps,
         )
+
+    @tool()
+    def execute_fund_trade(
+        portfolio_id: str,
+        symbol: str,
+        side: str,
+        amount: float | None = None,
+        quantity: float | None = None,
+        rationale: str = "",
+        trigger_type: str = "ai_discretionary",
+        trigger_details: dict[str, Any] | None = None,
+        fee_bps: float = 5.0,
+    ) -> dict[str, Any]:
+        """Execute a single BUY or SELL trade for a managed fund with mandatory audit trail and pre-trade UCITS compliance.
+
+        Validates all UCITS and mandate rules (20% ETF limit, cash floor) before order execution.
+        Records an immutable decision log with its trigger classification and reasons.
+
+        Parameters:
+            portfolio_id: Fund identifier.
+            symbol: Ticker symbol (e.g. 'SPY', 'VGK').
+            side: Order side: 'BUY' or 'SELL'.
+            amount: Optional cash amount to trade in fund base currency.
+            quantity: Optional number of shares/units to trade.
+            rationale: Mandatory managerial or algorithmic thesis (min 10 characters).
+            trigger_type: Trigger taxonomy ('ai_discretionary', 'strategy_drift_breach', 'strategy_signal', 'strategy_scheduled').
+            trigger_details: Optional details capturing the trigger cause.
+            fee_bps: Execution fee in bps (default 5.0).
+
+        Returns:
+            Dictionary with order confirmation, fill details, updated NAV, and decision log ID.
+        """
+        t0 = time.perf_counter()
+        tool_name = "execute_fund_trade"
+        args = {
+            "portfolio_id": portfolio_id,
+            "symbol": symbol,
+            "side": side,
+            "amount": amount,
+            "quantity": quantity,
+            "trigger_type": trigger_type,
+        }
+        try:
+            check_permission(McpRole.WRITE, active_role)
+
+            if not rationale or len(rationale.strip()) < 10:
+                raise McpError(
+                    code=McpErrorCode.INVALID_ARGUMENTS,
+                    message="Une justification managériale ('rationale') d'au moins 10 caractères est obligatoire pour l'audit.",
+                    suggestion="Fournissez un argumentaire clair et détaillé d'au moins 10 caractères justifiant l'opération.",
+                )
+
+            from portfolio_engine.portfolio.managed import (
+                execute_fund_trade as _trade,
+            )
+
+            status_after, order, dec_log = _trade(
+                store=data_store,
+                portfolio_id=portfolio_id,
+                symbol=symbol,
+                side=side.upper(),  # type: ignore[arg-type]
+                amount=amount,
+                quantity=quantity,
+                rationale=rationale,
+                trigger_type=trigger_type,
+                trigger_details=trigger_details,
+                author="ai_agent",
+                fee_bps=fee_bps,
+            )
+
+            result = {
+                "status": "SUCCESS",
+                "message": f"Ordre {order.side} de {order.quantity:.2f} {order.symbol} exécuté à {order.price:.2f}.",
+                "order_id": order.order_id,
+                "log_id": dec_log.log_id,
+                "trigger_type": order.trigger_type,
+                "portfolio_id": portfolio_id,
+                "symbol": order.symbol,
+                "side": order.side,
+                "quantity": order.quantity,
+                "price": order.price,
+                "fees": order.fees,
+                "nav": status_after.nav,
+                "cash": status_after.cash,
+                "current_weights": status_after.current_weights,
+            }
+
+            if audit:
+                audit.record(
+                    tool_name=tool_name,
+                    role=active_role.name,
+                    arguments=args,
+                    status="SUCCESS",
+                    duration_ms=(time.perf_counter() - t0) * 1000.0,
+                )
+            return result
+        except ValueError as exc:
+            return McpError(
+                code=McpErrorCode.INVALID_ARGUMENTS,
+                message=str(exc),
+                suggestion="Vérifiez les règles de mandat (plafond 20% ETF, liquidité) ou le solde disponible.",
+            ).to_dict()
+        except McpError as exc:
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(
+                code=McpErrorCode.INTERNAL_ERROR,
+                message=f"Failed to execute trade: {exc}",
+            ).to_dict()
+
+    @tool()
+    def adjust_fund_cash(
+        portfolio_id: str,
+        amount: float,
+        rationale: str,
+    ) -> dict[str, Any]:
+        """Adjust fund cash via deposit (> 0) or withdrawal (< 0) with mandatory decision log.
+
+        Parameters:
+            portfolio_id: Fund identifier.
+            amount: Cash delta (> 0 for capital inflow, < 0 for redemption).
+            rationale: Mandatory managerial justification (min 10 characters).
+
+        Returns:
+            Dictionary with updated cash balance and NAV.
+        """
+        t0 = time.perf_counter()
+        tool_name = "adjust_fund_cash"
+        args = {"portfolio_id": portfolio_id, "amount": amount, "rationale": rationale}
+        try:
+            check_permission(McpRole.WRITE, active_role)
+
+            if not rationale or len(rationale.strip()) < 10:
+                raise McpError(
+                    code=McpErrorCode.INVALID_ARGUMENTS,
+                    message="Une justification managériale ('rationale') d'au moins 10 caractères est obligatoire pour l'audit.",
+                    suggestion="Expliquez la raison du flux de trésorerie (ex: souscription client, rachat, distribution).",
+                )
+
+            from portfolio_engine.portfolio.managed import (
+                adjust_fund_cash as _adjust_cash,
+            )
+
+            status_after, dec_log = _adjust_cash(
+                store=data_store,
+                portfolio_id=portfolio_id,
+                amount=amount,
+                rationale=rationale,
+                author="ai_agent",
+            )
+
+            result = {
+                "status": "SUCCESS",
+                "message": f"Flux de trésorerie de {amount:+,.2f} enregistré.",
+                "portfolio_id": portfolio_id,
+                "new_cash": status_after.cash,
+                "nav": status_after.nav,
+                "log_id": dec_log.log_id,
+            }
+
+            if audit:
+                audit.record(
+                    tool_name=tool_name,
+                    role=active_role.name,
+                    arguments=args,
+                    status="SUCCESS",
+                    duration_ms=(time.perf_counter() - t0) * 1000.0,
+                )
+            return result
+        except ValueError as exc:
+            return McpError(
+                code=McpErrorCode.INVALID_ARGUMENTS,
+                message=str(exc),
+                suggestion="Vérifiez le montant du retrait par rapport à la trésorerie disponible.",
+            ).to_dict()
+        except McpError as exc:
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(
+                code=McpErrorCode.INTERNAL_ERROR,
+                message=f"Failed to adjust cash: {exc}",
+            ).to_dict()
+
+    @tool()
+    def evaluate_rebalance_triggers(portfolio_id: str) -> dict[str, Any]:
+        """Diagnose whether a managed fund requires rebalancing due to allocation drift or mandate risk breaches.
+
+        Returns:
+            Diagnostic report indicating should_rebalance, the trigger_type, reasons, and trigger_details.
+        """
+        t0 = time.perf_counter()
+        tool_name = "evaluate_rebalance_triggers"
+        args = {"portfolio_id": portfolio_id}
+        try:
+            check_permission(McpRole.READ, active_role)
+
+            from portfolio_engine.portfolio.managed import (
+                evaluate_strategy_rebalance_trigger as _eval_trigger,
+            )
+
+            diag = _eval_trigger(store=data_store, portfolio_id=portfolio_id)
+            result = diag.to_dict()
+            result["status"] = "SUCCESS"
+            result["portfolio_id"] = portfolio_id
+
+            if audit:
+                audit.record(
+                    tool_name=tool_name,
+                    role=active_role.name,
+                    arguments=args,
+                    status="SUCCESS",
+                    duration_ms=(time.perf_counter() - t0) * 1000.0,
+                )
+            return result
+        except ValueError as exc:
+            return McpError(
+                code=McpErrorCode.PORTFOLIO_NOT_FOUND,
+                message=str(exc),
+                suggestion="Vérifiez l'identifiant du portefeuille avec list_managed_funds.",
+            ).to_dict()
+        except McpError as exc:
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(
+                code=McpErrorCode.INTERNAL_ERROR,
+                message=f"Failed to evaluate triggers: {exc}",
+            ).to_dict()
 
     @tool()
     def get_fund_decision_logs(portfolio_id: str) -> dict[str, Any]:
@@ -3628,6 +3869,8 @@ def create_mcp_server(
                         "timestamp": l.timestamp.isoformat(),
                         "author": l.author,
                         "event_type": l.event_type,
+                        "trigger_type": l.trigger_type,
+                        "trigger_details": l.trigger_details,
                         "summary": l.summary,
                         "rationale": l.rationale,
                         "macro_context": l.macro_context,
