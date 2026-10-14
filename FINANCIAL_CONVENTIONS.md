@@ -376,6 +376,24 @@ Weekly positioning from official Commodity Futures Trading Commission reports:
 - **Copper / Gold Ratio**: "Dr. Copper" global manufacturing cycle indicator vs store-of-value safe havens.
 - **Oil / Gold Ratio**: Physical energy affordability priced in ounces of gold.
 
+## Institutional Mandates, UCITS Compliance & Blended Benchmarks
+
+### 1. European UCITS (OPCVM) Diversification Rules (Directive 2009/65/EC)
+- **Fund-of-Funds / ETF Collective Investment Scheme Regime (`ETF_CIS`)**:
+  - Maximum exposure to any single ETF / CIS is strictly capped at $20\%$ ($w_i \le 20.0\%$).
+- **Transferable Securities 5/10/40 Rule (`STANDARD_5_10_40`)**:
+  - Single issuer ceiling: No single issuer may exceed $10\%$ of net asset value ($w_i \le 10.0\%$).
+  - Aggregate 40% cap: The sum of all holdings whose individual weight exceeds $5\%$ must not exceed $40\%$ ($\sum_{w_i > 5\%} w_i \le 40.0\%$).
+- **Cash Liquidity Buffer**:
+  - Mandates enforce a minimum operating cash buffer ($w_{\text{cash}} \ge 2.0\%$) to absorb management fees and execution frictions without forced liquidation.
+- **Long-Only Requirement**:
+  - Leverage and uncovered short sales are strictly forbidden unless an explicit derivative overlay is parameterized ($w_i \ge 0, \sum w = 1.0$).
+
+### 2. Blended / Composite Benchmark Total Return Formulation
+A multi-asset mandate cannot be measured against a single equity index. A composite benchmark is defined by a vector of weights $b \in \mathbb{R}^M$ with periodic rebalancing:
+$$NAV_{\text{bench}, t} = NAV_{\text{bench}, 0} \cdot \prod_{\tau=1}^t \left(1 + \sum_{i=1}^M w_{i, \tau-1} R_{i, \tau}\right)$$
+Where $R_{i, \tau}$ are daily simple returns from synchronized Total Return series (dividends and splits reinvested), eliminating look-ahead bias and tracking error distortion.
+
 
 
 
