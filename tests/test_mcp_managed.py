@@ -169,3 +169,48 @@ async def test_mcp_managed_portfolio_lifecycle(store_with_market_data: DataStore
     assert res_fs_404.structured_content["status"] == "error"
     assert res_fs_404.structured_content["error_code"] == "PORTFOLIO_NOT_FOUND"
 
+    # 11. Execute single trade via MCP
+    res_trade = await server.call_tool(
+        "execute_fund_trade",
+        {
+            "portfolio_id": "test_fund_01",
+            "symbol": "VGK",
+            "side": "SELL",
+            "quantity": 5.0,
+            "rationale": "Allègement tactique de l'exposition européenne suite aux tensions géopolitiques.",
+            "trigger_type": "strategy_signal",
+            "trigger_details": {"signal": "MACRO_SIGNAL_EUROPE", "score": -0.85},
+        },
+    )
+    assert not res_trade.is_error
+    trade_data = res_trade.structured_content
+    assert trade_data["status"] == "SUCCESS"
+    assert trade_data["side"] == "SELL"
+    assert trade_data["symbol"] == "VGK"
+    assert trade_data["trigger_type"] == "strategy_signal"
+    assert "log_id" in trade_data
+
+    # 12. Adjust cash via MCP
+    res_cash = await server.call_tool(
+        "adjust_fund_cash",
+        {
+            "portfolio_id": "test_fund_01",
+            "amount": 10_000.0,
+            "rationale": "Apport de capital supplémentaire pour renforcement des liquidités du fonds.",
+        },
+    )
+    assert not res_cash.is_error
+    assert res_cash.structured_content["status"] == "SUCCESS"
+    assert "new_cash" in res_cash.structured_content
+
+    # 13. Evaluate rebalance triggers via MCP
+    res_eval = await server.call_tool(
+        "evaluate_rebalance_triggers",
+        {"portfolio_id": "test_fund_01"},
+    )
+    assert not res_eval.is_error
+    eval_data = res_eval.structured_content
+    assert eval_data["status"] == "SUCCESS"
+    assert "should_rebalance" in eval_data
+    assert "trigger_details" in eval_data
+
