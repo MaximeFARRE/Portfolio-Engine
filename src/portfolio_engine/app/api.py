@@ -49,6 +49,8 @@ from portfolio_engine.app.schemas import (
     PortfolioCorrelationResponse,
     CreateFundRequest,
     RebalanceFundRequest,
+    ExecuteTradeRequest,
+    AdjustCashRequest,
 )
 from portfolio_engine.app.services import (
     ASSET_DATABASE,
@@ -610,8 +612,8 @@ def api_rebalance_managed_fund(portfolio_id: str, payload: RebalanceFundRequest)
     from portfolio_engine.portfolio.managed import execute_portfolio_rebalance
 
     store = get_default_datastore()
-    if not payload.rationale or not payload.rationale.strip():
-        raise HTTPException(status_code=400, detail="Rebalancing rationale is mandatory.")
+    if not payload.rationale or len(payload.rationale.strip()) < 10:
+        raise HTTPException(status_code=400, detail="Une justification managériale d'au moins 10 caractères est obligatoire.")
 
     try:
         status_after, executed_orders = execute_portfolio_rebalance(
@@ -620,21 +622,27 @@ def api_rebalance_managed_fund(portfolio_id: str, payload: RebalanceFundRequest)
             new_target_weights=payload.target_weights,
             rationale=payload.rationale.strip(),
             author=payload.author,
+            trigger_type=payload.trigger_type,
+            trigger_details=payload.trigger_details,
             macro_context=payload.macro_context,
         )
         return {
             "status": "SUCCESS",
             "portfolio_id": portfolio_id,
             "nav": status_after.nav,
+            "trigger_type": payload.trigger_type,
             "orders_count": len(executed_orders),
             "orders": [
                 {
+                    "order_id": o.order_id,
                     "symbol": o.symbol,
                     "side": o.side,
                     "quantity": o.quantity,
                     "price": o.price,
                     "fees": o.fees,
                     "rationale": o.rationale,
+                    "trigger_type": o.trigger_type,
+                    "log_id": o.log_id,
                 }
                 for o in executed_orders
             ],
@@ -645,6 +653,101 @@ def api_rebalance_managed_fund(portfolio_id: str, payload: RebalanceFundRequest)
         raise HTTPException(status_code=500, detail=f"Rebalance failed: {exc}") from exc
 
 
+@app.post("/api/funds/{portfolio_id}/orders")
+def api_execute_fund_trade(portfolio_id: str, payload: ExecuteTradeRequest) -> dict[str, Any]:
+    """Execute a single BUY or SELL order with pre-trade UCITS check and mandatory decision log."""
+    from portfolio_engine.data.store import get_default_datastore
+    from portfolio_engine.portfolio.managed import execute_fund_trade
+
+    store = get_default_datastore()
+    if not payload.rationale or len(payload.rationale.strip()) < 10:
+        raise HTTPException(status_code=400, detail="Une justification managériale d'au moins 10 caractères est obligatoire.")
+
+    try:
+        status_after, order, dec_log = execute_fund_trade(
+            store=store,
+            portfolio_id=portfolio_id,
+            symbol=payload.symbol,
+            side=payload.side,
+            amount=payload.amount,
+            quantity=payload.quantity,
+            rationale=payload.rationale.strip(),
+            trigger_type=payload.trigger_type,
+            trigger_details=payload.trigger_details,
+            author=payload.author,
+            fee_bps=payload.fee_bps,
+        )
+        return {
+            "status": "SUCCESS",
+            "portfolio_id": portfolio_id,
+            "order": {
+                "order_id": order.order_id,
+                "symbol": order.symbol,
+                "side": order.side,
+                "quantity": order.quantity,
+                "price": order.price,
+                "fees": order.fees,
+                "trigger_type": order.trigger_type,
+                "log_id": order.log_id,
+            },
+            "nav": status_after.nav,
+            "cash": status_after.cash,
+            "log_id": dec_log.log_id,
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Order execution failed: {exc}") from exc
+
+
+@app.post("/api/funds/{portfolio_id}/cash")
+def api_adjust_fund_cash(portfolio_id: str, payload: AdjustCashRequest) -> dict[str, Any]:
+    """Execute capital deposit or withdrawal with decision logging."""
+    from portfolio_engine.data.store import get_default_datastore
+    from portfolio_engine.portfolio.managed import adjust_fund_cash
+
+    store = get_default_datastore()
+    if not payload.rationale or len(payload.rationale.strip()) < 10:
+        raise HTTPException(status_code=400, detail="Une justification managériale d'au moins 10 caractères est obligatoire.")
+
+    try:
+        status_after, dec_log = adjust_fund_cash(
+            store=store,
+            portfolio_id=portfolio_id,
+            amount=payload.amount,
+            rationale=payload.rationale.strip(),
+            author=payload.author,
+        )
+        return {
+            "status": "SUCCESS",
+            "portfolio_id": portfolio_id,
+            "amount": payload.amount,
+            "new_cash": status_after.cash,
+            "nav": status_after.nav,
+            "log_id": dec_log.log_id,
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Cash adjustment failed: {exc}") from exc
+
+
+@app.get("/api/funds/{portfolio_id}/triggers")
+def api_evaluate_fund_triggers(portfolio_id: str) -> dict[str, Any]:
+    """Diagnose whether rebalancing is triggered by drift, mandate breach, or regime shift."""
+    from portfolio_engine.data.store import get_default_datastore
+    from portfolio_engine.portfolio.managed import evaluate_strategy_rebalance_trigger
+
+    store = get_default_datastore()
+    try:
+        diag = evaluate_strategy_rebalance_trigger(store, portfolio_id=portfolio_id)
+        return {"status": "SUCCESS", "portfolio_id": portfolio_id, **diag.to_dict()}
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Trigger diagnosis failed: {exc}") from exc
+
+
 @app.get("/api/funds/{portfolio_id}/decisions")
 def api_get_fund_decision_logs(portfolio_id: str, limit: int = 50) -> dict[str, Any]:
     """Retrieve decision audit trail for a managed fund."""
@@ -653,7 +756,7 @@ def api_get_fund_decision_logs(portfolio_id: str, limit: int = 50) -> dict[str, 
     store = get_default_datastore()
     rows = store._conn.execute(
         """
-        SELECT log_id, timestamp, event_type, summary, rationale, macro_context, author
+        SELECT log_id, timestamp, event_type, trigger_type, summary, rationale, macro_context, trigger_details, author
         FROM managed_portfolio_decision_logs
         WHERE portfolio_id = ?
         ORDER BY timestamp DESC
@@ -664,15 +767,18 @@ def api_get_fund_decision_logs(portfolio_id: str, limit: int = 50) -> dict[str, 
 
     logs = []
     for r in rows:
-        macro_ctx = json.loads(r[5]) if r[5] else None
+        macro_ctx = json.loads(r[6]) if r[6] else None
+        trig_det = json.loads(r[7]) if r[7] else None
         logs.append({
             "log_id": r[0],
             "timestamp": r[1].isoformat() if hasattr(r[1], "isoformat") else str(r[1]),
             "event_type": r[2],
-            "summary": r[3],
-            "rationale": r[4],
+            "trigger_type": r[3] or "ai_discretionary",
+            "summary": r[4],
+            "rationale": r[5],
             "macro_context": macro_ctx,
-            "author": r[6],
+            "trigger_details": trig_det,
+            "author": r[8],
         })
     return {"status": "SUCCESS", "portfolio_id": portfolio_id, "count": len(logs), "decision_logs": logs}
 

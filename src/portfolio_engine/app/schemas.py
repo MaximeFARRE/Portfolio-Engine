@@ -1576,6 +1576,26 @@ class CreateFundRequest(BaseModel):
 class RebalanceFundRequest(BaseModel):
     target_weights: dict[str, float]
     rationale: str
+    trigger_type: str = "ai_discretionary"
+    trigger_details: dict[str, Any] | None = None
     macro_context: dict[str, Any] | None = None
     author: str = "manager"
+
+
+class ExecuteTradeRequest(BaseModel):
+    symbol: str
+    side: Literal["BUY", "SELL"]
+    amount: float | None = None
+    quantity: float | None = None
+    rationale: str
+    trigger_type: str = "ai_discretionary"
+    trigger_details: dict[str, Any] | None = None
+    author: str = "manager"
+    fee_bps: float = 5.0
+
+
+class AdjustCashRequest(BaseModel):
+    amount: float
+    rationale: str
+    author: str = "user"
 
