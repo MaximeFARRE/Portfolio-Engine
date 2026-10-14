@@ -2476,6 +2476,12 @@
               </svg>
               <span>Actualiser</span>
             </button>
+            <button type="button" id="btn-run-eod-pipeline" class="btn-secondary" style="border-color: rgba(99, 102, 241, 0.4); color: #818cf8; background: rgba(99, 102, 241, 0.1);" title="Exécuter le fixing officiel de clôture EOD (Mark-to-Market, Dérives, Alertes, Factsheets)">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+              </svg>
+              <span>🌙 Fixing EOD Quotidien</span>
+            </button>
             <button type="button" id="btn-bootstrap-demo-funds" class="btn-secondary" title="Initialiser les profils démonstrateurs conformes UCITS">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
@@ -3046,6 +3052,7 @@
           <h4 style="font-size: 14px; margin-bottom: 8px; color: var(--text-primary); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
             <span>Positions &amp; Dérives par rapport aux Cibles</span>
             <div style="display: flex; gap: 6px; align-items: center;">
+              <button type="button" class="btn-secondary" id="mfd-btn-record-fixing" style="padding: 4px 10px; font-size: 12px; border-color: rgba(99, 102, 241, 0.4); color: #818cf8;" title="Calculer et enregistrer la NAV de clôture Mark-to-Market">🌙 Fixing NAV</button>
               <button type="button" class="btn-secondary" id="mfd-btn-check-triggers" style="padding: 4px 10px; font-size: 12px;" title="Diagnostiquer les déclencheurs automatiques de rééquilibrage">🔍 Détecter Déclencheurs</button>
               <button type="button" class="btn-secondary" id="mfd-btn-open-trade" style="padding: 4px 10px; font-size: 12px;">📈 Passer un Ordre</button>
               <button type="button" class="btn-secondary" id="mfd-btn-open-cash" style="padding: 4px 10px; font-size: 12px;">💶 Dépôt / Retrait</button>
@@ -3219,6 +3226,58 @@
     </div>
   </div>
 
-  <script src="/js/app.js?v=audit-decision-log-v1" type="module"></script>
+  <!-- ============================================================ -->
+  <!-- MODAL: FIXING QUOTIDIEN DE CLOTURE (EOD PIPELINE)            -->
+  <!-- ============================================================ -->
+  <div id="modal-eod-pipeline" class="modal-overlay hidden">
+    <div class="modal-container" style="max-width: 620px; width: 92%;">
+      <div class="modal-header">
+        <div class="modal-header-info">
+          <span class="modal-pretitle">Runner Institutionnel</span>
+          <h3 class="modal-title">🌙 Fixing Quotidien de Clôture (EOD Pipeline)</h3>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn-close-modal" id="btn-close-eod-modal" title="Fermer">✕</button>
+        </div>
+      </div>
+      <form id="form-eod-pipeline" class="modal-body" style="padding: 1.5rem; display: flex; flex-direction: column; gap: 1.25rem;">
+        <p style="font-size: 0.85rem; color: #94a3b8; line-height: 1.5; margin: 0;">
+          Cette routine institutionnelle exécute la valorisation quotidienne Mark-to-Market de l'ensemble des fonds actifs, enregistre la rentabilité continue ($R_t = \frac{NAV_t}{NAV_{t-1}} - 1$), diagnostique les dérives d'allocation, et génère les Factsheets Mensuelles en fin de mois.
+        </p>
+        <div class="form-group">
+          <label class="form-label" for="eod-as-of-date">Date de Valorisation (Fixing Date)</label>
+          <input type="date" id="eod-as-of-date" class="form-input" />
+          <span style="font-size: 0.75rem; color: #64748b;">Laisser vide pour la date du jour (UTC).</span>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 0.75rem;">
+          <label style="display: flex; align-items: center; gap: 0.6rem; font-size: 0.85rem; color: #e2e8f0; cursor: pointer;">
+            <input type="checkbox" id="eod-update-market-data" style="accent-color: #6366f1; width: 16px; height: 16px;" />
+            <span>Mettre à jour les cours de clôture (Stooq/Yahoo) avant le fixing</span>
+          </label>
+          <label style="display: flex; align-items: center; gap: 0.6rem; font-size: 0.85rem; color: #e2e8f0; cursor: pointer;">
+            <input type="checkbox" id="eod-auto-rebalance" style="accent-color: #6366f1; width: 16px; height: 16px;" />
+            <span>Rééquilibrage automatique en cas de déclencheur actif (Dérive / Risque)</span>
+          </label>
+          <label style="display: flex; align-items: center; gap: 0.6rem; font-size: 0.85rem; color: #e2e8f0; cursor: pointer;">
+            <input type="checkbox" id="eod-archive-factsheets" checked style="accent-color: #6366f1; width: 16px; height: 16px;" />
+            <span>Archiver automatiquement la Factsheet HTML en fin de mois</span>
+          </label>
+        </div>
+
+        <div id="eod-result-box" class="hidden" style="background: rgba(15, 23, 42, 0.75); border: 1px solid rgba(99, 102, 241, 0.3); border-radius: 8px; padding: 1rem; font-size: 0.82rem; color: #cbd5e1;">
+          <!-- Dynamically populated report -->
+        </div>
+
+        <div class="modal-footer-actions" style="display: flex; justify-content: flex-end; gap: 0.75rem; margin-top: 0.5rem;">
+          <button type="button" class="btn-secondary" id="btn-cancel-eod">Fermer</button>
+          <button type="submit" class="btn-primary" id="btn-submit-eod" style="background: linear-gradient(135deg, #6366f1 0%, #4f46e5 100%);">
+            <span>🌙 Lancer le Fixing EOD</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/js/app.js?v=audit-decision-log-v2" type="module"></script>
 </body>
 </html>

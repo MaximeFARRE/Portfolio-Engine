@@ -8204,6 +8204,19 @@ class PortfolioStudioApp {
     this.btnCancelFundCash = document.getElementById('btn-cancel-fund-cash');
     this.formFundCash = document.getElementById('form-fund-cash');
 
+    this.btnRunEodPipeline = document.getElementById('btn-run-eod-pipeline');
+    this.modalEodPipeline = document.getElementById('modal-eod-pipeline');
+    this.btnCloseEodModal = document.getElementById('btn-close-eod-modal');
+    this.btnCancelEod = document.getElementById('btn-cancel-eod');
+    this.formEodPipeline = document.getElementById('form-eod-pipeline');
+    this.eodAsOfDate = document.getElementById('eod-as-of-date');
+    this.eodUpdateMarketData = document.getElementById('eod-update-market-data');
+    this.eodAutoRebalance = document.getElementById('eod-auto-rebalance');
+    this.eodArchiveFactsheets = document.getElementById('eod-archive-factsheets');
+    this.eodResultBox = document.getElementById('eod-result-box');
+    this.btnSubmitEod = document.getElementById('btn-submit-eod');
+    this.mfdBtnRecordFixing = document.getElementById('mfd-btn-record-fixing');
+
     this.activeFundIdForDetails = null;
     this.activeFundIdForRebalance = null;
     this.activeFundIdForTrade = null;
@@ -8319,6 +8332,42 @@ class PortfolioStudioApp {
     }
     if (this.formFundCash) {
       this.formFundCash.addEventListener('submit', (e) => this.handleCashAdjustment(e));
+    }
+
+    // EOD Runner Modal
+    if (this.btnRunEodPipeline) {
+      this.btnRunEodPipeline.addEventListener('click', () => {
+        if (this.modalEodPipeline) {
+          if (this.eodAsOfDate && !this.eodAsOfDate.value) {
+            this.eodAsOfDate.value = new Date().toISOString().slice(0, 10);
+          }
+          if (this.eodResultBox) {
+            this.eodResultBox.classList.add('hidden');
+            this.eodResultBox.innerHTML = '';
+          }
+          this.modalEodPipeline.classList.remove('hidden');
+        }
+      });
+    }
+    if (this.btnCloseEodModal) {
+      this.btnCloseEodModal.addEventListener('click', () => {
+        if (this.modalEodPipeline) this.modalEodPipeline.classList.add('hidden');
+      });
+    }
+    if (this.btnCancelEod) {
+      this.btnCancelEod.addEventListener('click', () => {
+        if (this.modalEodPipeline) this.modalEodPipeline.classList.add('hidden');
+      });
+    }
+    if (this.formEodPipeline) {
+      this.formEodPipeline.addEventListener('submit', (e) => this.handleRunEodPipeline(e));
+    }
+    if (this.mfdBtnRecordFixing) {
+      this.mfdBtnRecordFixing.addEventListener('click', () => {
+        if (this.activeFundIdForDetails) {
+          this.recordFundFixing(this.activeFundIdForDetails);
+        }
+      });
     }
   }
 
@@ -8919,6 +8968,139 @@ class PortfolioStudioApp {
       }
     } catch (err) {
       alert(`Erreur flux liquidités : ${err.message}`);
+    }
+  }
+
+  async recordFundFixing(portfolioId) {
+    try {
+      const res = await fetch(`/api/funds/${portfolioId}/fixing`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ detail: res.statusText }));
+        throw new Error(err.detail || 'Erreur fixing NAV');
+      }
+      const data = await res.json();
+      const fix = data.fixing;
+      const retFmt = (fix.daily_return * 100).toFixed(2);
+      const retSign = fix.daily_return >= 0 ? '+' : '';
+      alert(`🌙 Fixing EOD enregistré avec succès pour ${fix.portfolio_id} !\n\nDate : ${fix.date}\nNAV : ${fix.nav.toLocaleString('fr-FR', { minimumFractionDigits: 2 })} $\nCash : ${fix.cash.toLocaleString('fr-FR', { minimumFractionDigits: 2 })} $\nRentabilité Quotidienne : ${retSign}${retFmt}%`);
+      await this.loadManagedFunds();
+      await this.showFundDetails(portfolioId);
+    } catch (err) {
+      alert(`Erreur fixing NAV : ${err.message}`);
+    }
+  }
+
+  async handleRunEodPipeline(e) {
+    e.preventDefault();
+    if (!this.btnSubmitEod) return;
+    const origBtnHtml = this.btnSubmitEod.innerHTML;
+    this.btnSubmitEod.disabled = true;
+    this.btnSubmitEod.innerHTML = `<span class="spinner" style="display:inline-block; width:14px; height:14px; margin-right:6px;"></span> Exécution en cours...`;
+
+    const asOfDate = this.eodAsOfDate?.value?.trim() || null;
+    const updateMarketData = !!this.eodUpdateMarketData?.checked;
+    const autoRebalance = !!this.eodAutoRebalance?.checked;
+    const archiveFactsheets = !!this.eodArchiveFactsheets?.checked;
+
+    try {
+      const res = await fetch('/api/funds/eod-pipeline', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          as_of_date: asOfDate,
+          update_market_data: updateMarketData,
+          auto_rebalance: autoRebalance,
+          archive_factsheets: archiveFactsheets,
+        }),
+      });
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ detail: res.statusText }));
+        throw new Error(err.detail || 'Erreur EOD Pipeline');
+      }
+
+      const data = await res.json();
+      const rep = data.report;
+
+      if (this.eodResultBox) {
+        let fixingsHtml = rep.nav_fixings.map(f => {
+          const retFmt = (f.daily_return * 100).toFixed(2);
+          const retSign = f.daily_return >= 0 ? '+' : '';
+          const retColor = f.daily_return >= 0 ? '#10b981' : '#f43f5e';
+          return `<tr>
+            <td style="padding:4px 6px; font-weight:600;">${f.portfolio_id}</td>
+            <td style="padding:4px 6px; text-align:right;">${f.nav.toLocaleString('fr-FR', {minimumFractionDigits: 2})} $</td>
+            <td style="padding:4px 6px; text-align:right; color:${retColor}; font-weight:600;">${retSign}${retFmt}%</td>
+            <td style="padding:4px 6px; text-align:right;">${f.positions_count}</td>
+          </tr>`;
+        }).join('');
+
+        let alertsHtml = rep.alerts_detected.length === 0
+          ? `<p style="margin:4px 0; color:#10b981;">✅ Aucune dérive critique détectée.</p>`
+          : rep.alerts_detected.map(a => `
+            <div style="background:rgba(239,68,68,0.15); border:1px solid rgba(239,68,68,0.3); border-radius:6px; padding:6px 8px; margin-top:4px;">
+              <strong>⚠️ ${a.fund_name} (${a.trigger_type})</strong> : ${a.reasons.join(', ')}
+            </div>
+          `).join('');
+
+        let rebHtml = rep.rebalances_executed.length === 0
+          ? `<p style="margin:4px 0; color:#94a3b8;">Aucun rééquilibrage automatique exécuté.</p>`
+          : rep.rebalances_executed.map(r => `
+            <div style="background:rgba(16,185,129,0.15); border:1px solid rgba(16,185,129,0.3); border-radius:6px; padding:6px 8px; margin-top:4px;">
+              <strong>🔄 ${r.portfolio_id}</strong> : ${r.orders_count} ordre(s) passé(s) | Nouvelle NAV : ${r.nav_after.toLocaleString('fr-FR', {minimumFractionDigits: 2})} $
+            </div>
+          `).join('');
+
+        let factsheetsHtml = rep.factsheets_archived.length === 0
+          ? ''
+          : `<div style="margin-top:8px;">
+              <strong>📄 Factsheets Archivées :</strong>
+              <ul style="margin:4px 0 0 16px; padding:0;">
+                ${rep.factsheets_archived.map(p => `<li><code>${p}</code></li>`).join('')}
+              </ul>
+            </div>`;
+
+        this.eodResultBox.innerHTML = `
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; border-bottom:1px solid rgba(255,255,255,0.1); padding-bottom:6px;">
+            <strong style="color:#818cf8; font-size:13px;">✅ Rapport Fixing EOD — ${rep.date}</strong>
+            <span style="font-size:11px; color:#94a3b8;">${rep.portfolios_processed} fonds traités | ${rep.market_bars_updated} bars de marché</span>
+          </div>
+          <table style="width:100%; font-size:11px; margin-bottom:10px; border-collapse:collapse;">
+            <thead>
+              <tr style="border-bottom:1px solid rgba(255,255,255,0.1); color:#94a3b8;">
+                <th style="text-align:left; padding:4px 6px;">Fonds</th>
+                <th style="text-align:right; padding:4px 6px;">NAV Fixing</th>
+                <th style="text-align:right; padding:4px 6px;">Rentabilité</th>
+                <th style="text-align:right; padding:4px 6px;">Positions</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${fixingsHtml}
+            </tbody>
+          </table>
+          <div style="margin-bottom:8px;">
+            <strong style="font-size:11px;">Surveillance Mandats & Dérives :</strong>
+            ${alertsHtml}
+          </div>
+          <div style="margin-bottom:8px;">
+            <strong style="font-size:11px;">Rééquilibrages Exécutés :</strong>
+            ${rebHtml}
+          </div>
+          ${factsheetsHtml}
+        `;
+        this.eodResultBox.classList.remove('hidden');
+      }
+
+      await this.loadManagedFunds();
+    } catch (err) {
+      alert(`Erreur exécution EOD Pipeline : ${err.message}`);
+    } finally {
+      this.btnSubmitEod.disabled = false;
+      this.btnSubmitEod.innerHTML = origBtnHtml;
     }
   }
 }
