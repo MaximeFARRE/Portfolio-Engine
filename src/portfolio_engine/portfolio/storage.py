@@ -24,6 +24,7 @@ if TYPE_CHECKING:
         ManagedPortfolio,
         OrderRecord,
     )
+    from portfolio_engine.strategies.publication import PublishedStrategyVersion
 
 
 @runtime_checkable
@@ -117,6 +118,42 @@ class PortfolioStorage(Protocol):
         self, symbol: str, as_of: str | date | datetime | None = None
     ) -> float:
         """Query latest market close price for an asset."""
+        ...
+
+    def save_strategy_record(
+        self, strategy_id: str, name: str, description: str | None, status: str
+    ) -> None:
+        """Save or update strategy registry record."""
+        ...
+
+    def get_strategy_record(self, strategy_id: str) -> dict[str, Any] | None:
+        """Get strategy metadata."""
+        ...
+
+    def list_strategy_records(self) -> list[dict[str, Any]]:
+        """List all strategies."""
+        ...
+
+    def save_strategy_version(self, version: PublishedStrategyVersion) -> None:
+        """Persist an immutable published strategy version."""
+        ...
+
+    def get_strategy_version(
+        self, version_id: str
+    ) -> PublishedStrategyVersion | None:
+        """Fetch a published strategy version by ID."""
+        ...
+
+    def list_strategy_versions(
+        self, strategy_id: str
+    ) -> list[PublishedStrategyVersion]:
+        """List all published versions for a strategy."""
+        ...
+
+    def link_portfolio_strategy_version(
+        self, portfolio_id: str, version_id: str
+    ) -> None:
+        """Link a managed portfolio to a specific immutable strategy version."""
         ...
 
     @contextlib.contextmanager
@@ -543,6 +580,199 @@ class DuckDBPortfolioStore(PortfolioStorage):
         if row and row[0] is not None and row[0] > 0.0:
             return float(row[0])
         return 100.0
+
+    def _ensure_strategy_schema(self) -> None:
+        self._conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS portfolio_strategies (
+                strategy_id VARCHAR PRIMARY KEY,
+                name VARCHAR NOT NULL,
+                description VARCHAR,
+                lifecycle_status VARCHAR DEFAULT 'draft',
+                created_at TIMESTAMPTZ,
+                updated_at TIMESTAMPTZ
+            );
+            CREATE TABLE IF NOT EXISTS portfolio_strategy_versions (
+                version_id VARCHAR PRIMARY KEY,
+                strategy_id VARCHAR NOT NULL,
+                version_tag VARCHAR NOT NULL,
+                git_commit_sha VARCHAR NOT NULL,
+                universe VARCHAR NOT NULL,
+                benchmark_spec VARCHAR NOT NULL,
+                parameters VARCHAR,
+                cost_assumptions VARCHAR,
+                execution_rules VARCHAR,
+                published_at TIMESTAMPTZ,
+                published_by VARCHAR,
+                is_active BOOLEAN DEFAULT FALSE,
+                UNIQUE (strategy_id, version_tag)
+            );
+            ALTER TABLE managed_portfolios ADD COLUMN IF NOT EXISTS strategy_version_id VARCHAR;
+            """
+        )
+
+    def save_strategy_record(
+        self, strategy_id: str, name: str, description: str | None, status: str
+    ) -> None:
+        self._ensure_strategy_schema()
+        now = datetime.now(UTC)
+        self._conn.execute(
+            """
+            INSERT OR REPLACE INTO portfolio_strategies (
+                strategy_id, name, description, lifecycle_status, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            [strategy_id, name, description, status, now, now],
+        )
+
+    def get_strategy_record(self, strategy_id: str) -> dict[str, Any] | None:
+        self._ensure_strategy_schema()
+        row = self._conn.execute(
+            """
+            SELECT strategy_id, name, description, lifecycle_status, created_at, updated_at
+            FROM portfolio_strategies
+            WHERE strategy_id = ?
+            """,
+            [strategy_id],
+        ).fetchone()
+        if not row:
+            return None
+        return {
+            "strategy_id": row[0],
+            "name": row[1],
+            "description": row[2],
+            "lifecycle_status": row[3],
+            "created_at": row[4],
+            "updated_at": row[5],
+        }
+
+    def list_strategy_records(self) -> list[dict[str, Any]]:
+        self._ensure_strategy_schema()
+        rows = self._conn.execute(
+            """
+            SELECT strategy_id, name, description, lifecycle_status, created_at, updated_at
+            FROM portfolio_strategies
+            ORDER BY created_at DESC
+            """
+        ).fetchall()
+        return [
+            {
+                "strategy_id": r[0],
+                "name": r[1],
+                "description": r[2],
+                "lifecycle_status": r[3],
+                "created_at": r[4],
+                "updated_at": r[5],
+            }
+            for r in rows
+        ]
+
+    def save_strategy_version(self, version: PublishedStrategyVersion) -> None:
+        self._ensure_strategy_schema()
+        self._conn.execute(
+            """
+            INSERT INTO portfolio_strategy_versions (
+                version_id, strategy_id, version_tag, git_commit_sha, universe,
+                benchmark_spec, parameters, cost_assumptions, execution_rules,
+                published_at, published_by, is_active
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            [
+                version.version_id,
+                version.strategy_id,
+                version.version_tag,
+                version.git_commit_sha,
+                json.dumps(version.universe),
+                json.dumps(version.benchmark_spec),
+                json.dumps(version.parameters),
+                json.dumps(version.cost_assumptions),
+                json.dumps(version.execution_rules),
+                version.published_at,
+                version.published_by,
+                version.is_active,
+            ],
+        )
+
+    def get_strategy_version(
+        self, version_id: str
+    ) -> PublishedStrategyVersion | None:
+        from portfolio_engine.strategies.publication import PublishedStrategyVersion
+
+        self._ensure_strategy_schema()
+        row = self._conn.execute(
+            """
+            SELECT version_id, strategy_id, version_tag, git_commit_sha, universe,
+                   benchmark_spec, parameters, cost_assumptions, execution_rules,
+                   published_at, published_by, is_active
+            FROM portfolio_strategy_versions
+            WHERE version_id = ?
+            """,
+            [version_id],
+        ).fetchone()
+        if not row:
+            return None
+        return PublishedStrategyVersion(
+            version_id=row[0],
+            strategy_id=row[1],
+            version_tag=row[2],
+            git_commit_sha=row[3],
+            universe=json.loads(row[4]) if isinstance(row[4], str) else row[4],
+            benchmark_spec=json.loads(row[5]) if isinstance(row[5], str) else row[5],
+            parameters=json.loads(row[6]) if isinstance(row[6], str) else (row[6] or {}),
+            cost_assumptions=json.loads(row[7]) if isinstance(row[7], str) else (row[7] or {}),
+            execution_rules=json.loads(row[8]) if isinstance(row[8], str) else (row[8] or {}),
+            published_at=row[9] if isinstance(row[9], datetime) else datetime.fromisoformat(str(row[9])),
+            published_by=row[10] or "system",
+            is_active=bool(row[11]),
+        )
+
+    def list_strategy_versions(
+        self, strategy_id: str
+    ) -> list[PublishedStrategyVersion]:
+        from portfolio_engine.strategies.publication import PublishedStrategyVersion
+
+        self._ensure_strategy_schema()
+        rows = self._conn.execute(
+            """
+            SELECT version_id, strategy_id, version_tag, git_commit_sha, universe,
+                   benchmark_spec, parameters, cost_assumptions, execution_rules,
+                   published_at, published_by, is_active
+            FROM portfolio_strategy_versions
+            WHERE strategy_id = ?
+            ORDER BY published_at DESC
+            """,
+            [strategy_id],
+        ).fetchall()
+        return [
+            PublishedStrategyVersion(
+                version_id=r[0],
+                strategy_id=r[1],
+                version_tag=r[2],
+                git_commit_sha=r[3],
+                universe=json.loads(r[4]) if isinstance(r[4], str) else r[4],
+                benchmark_spec=json.loads(r[5]) if isinstance(r[5], str) else r[5],
+                parameters=json.loads(r[6]) if isinstance(r[6], str) else (r[6] or {}),
+                cost_assumptions=json.loads(r[7]) if isinstance(r[7], str) else (r[7] or {}),
+                execution_rules=json.loads(r[8]) if isinstance(r[8], str) else (r[8] or {}),
+                published_at=r[9] if isinstance(r[9], datetime) else datetime.fromisoformat(str(r[9])),
+                published_by=r[10] or "system",
+                is_active=bool(r[11]),
+            )
+            for r in rows
+        ]
+
+    def link_portfolio_strategy_version(
+        self, portfolio_id: str, version_id: str
+    ) -> None:
+        self._ensure_strategy_schema()
+        self._conn.execute(
+            """
+            UPDATE managed_portfolios
+            SET strategy_version_id = ?
+            WHERE portfolio_id = ?
+            """,
+            [version_id, portfolio_id],
+        )
 
     @contextlib.contextmanager
     def transaction(self) -> Generator[None, None, None]:
@@ -1004,6 +1234,179 @@ class PostgresPortfolioStore(PortfolioStorage):
     ) -> float:
         # In cloud mode, price comes from live provider or pricing cache
         return 100.0
+
+    def save_strategy_record(
+        self, strategy_id: str, name: str, description: str | None, status: str
+    ) -> None:
+        now = datetime.now(UTC)
+        with self._conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO public.portfolio_strategies (
+                    strategy_id, name, description, lifecycle_status, created_at, updated_at
+                ) VALUES (%s, %s, %s, %s, %s, %s)
+                ON CONFLICT (strategy_id)
+                DO UPDATE SET
+                    name = EXCLUDED.name,
+                    description = EXCLUDED.description,
+                    lifecycle_status = EXCLUDED.lifecycle_status,
+                    updated_at = EXCLUDED.updated_at
+                """,
+                (strategy_id, name, description, status, now, now),
+            )
+
+    def get_strategy_record(self, strategy_id: str) -> dict[str, Any] | None:
+        with self._conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT strategy_id, name, description, lifecycle_status, created_at, updated_at
+                FROM public.portfolio_strategies
+                WHERE strategy_id = %s
+                """,
+                (strategy_id,),
+            )
+            row = cur.fetchone()
+        if not row:
+            return None
+        return {
+            "strategy_id": row[0],
+            "name": row[1],
+            "description": row[2],
+            "lifecycle_status": row[3],
+            "created_at": row[4],
+            "updated_at": row[5],
+        }
+
+    def list_strategy_records(self) -> list[dict[str, Any]]:
+        with self._conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT strategy_id, name, description, lifecycle_status, created_at, updated_at
+                FROM public.portfolio_strategies
+                ORDER BY created_at DESC
+                """
+            )
+            rows = cur.fetchall()
+        return [
+            {
+                "strategy_id": r[0],
+                "name": r[1],
+                "description": r[2],
+                "lifecycle_status": r[3],
+                "created_at": r[4],
+                "updated_at": r[5],
+            }
+            for r in rows
+        ]
+
+    def save_strategy_version(self, version: PublishedStrategyVersion) -> None:
+        with self._conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO public.portfolio_strategy_versions (
+                    version_id, strategy_id, version_tag, git_commit_sha, universe,
+                    benchmark_spec, parameters, cost_assumptions, execution_rules,
+                    published_at, published_by, is_active
+                ) VALUES (%s, %s, %s, %s, %s::jsonb, %s::jsonb, %s::jsonb, %s::jsonb, %s::jsonb, %s, %s, %s)
+                """,
+                (
+                    version.version_id,
+                    version.strategy_id,
+                    version.version_tag,
+                    version.git_commit_sha,
+                    json.dumps(version.universe),
+                    json.dumps(version.benchmark_spec),
+                    json.dumps(version.parameters),
+                    json.dumps(version.cost_assumptions),
+                    json.dumps(version.execution_rules),
+                    version.published_at,
+                    version.published_by,
+                    version.is_active,
+                ),
+            )
+
+    def get_strategy_version(
+        self, version_id: str
+    ) -> PublishedStrategyVersion | None:
+        from portfolio_engine.strategies.publication import PublishedStrategyVersion
+
+        with self._conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT version_id, strategy_id, version_tag, git_commit_sha, universe,
+                       benchmark_spec, parameters, cost_assumptions, execution_rules,
+                       published_at, published_by, is_active
+                FROM public.portfolio_strategy_versions
+                WHERE version_id = %s
+                """,
+                (version_id,),
+            )
+            row = cur.fetchone()
+        if not row:
+            return None
+        return PublishedStrategyVersion(
+            version_id=row[0],
+            strategy_id=row[1],
+            version_tag=row[2],
+            git_commit_sha=row[3],
+            universe=row[4] if isinstance(row[4], list) else json.loads(row[4]),
+            benchmark_spec=row[5] if isinstance(row[5], dict) else json.loads(row[5]),
+            parameters=row[6] if isinstance(row[6], dict) else json.loads(row[6]),
+            cost_assumptions=row[7] if isinstance(row[7], dict) else json.loads(row[7]),
+            execution_rules=row[8] if isinstance(row[8], dict) else json.loads(row[8]),
+            published_at=row[9] if isinstance(row[9], datetime) else datetime.fromisoformat(str(row[9])),
+            published_by=row[10] or "system",
+            is_active=bool(row[11]),
+        )
+
+    def list_strategy_versions(
+        self, strategy_id: str
+    ) -> list[PublishedStrategyVersion]:
+        from portfolio_engine.strategies.publication import PublishedStrategyVersion
+
+        with self._conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT version_id, strategy_id, version_tag, git_commit_sha, universe,
+                       benchmark_spec, parameters, cost_assumptions, execution_rules,
+                       published_at, published_by, is_active
+                FROM public.portfolio_strategy_versions
+                WHERE strategy_id = %s
+                ORDER BY published_at DESC
+                """,
+                (strategy_id,),
+            )
+            rows = cur.fetchall()
+        return [
+            PublishedStrategyVersion(
+                version_id=r[0],
+                strategy_id=r[1],
+                version_tag=r[2],
+                git_commit_sha=r[3],
+                universe=r[4] if isinstance(r[4], list) else json.loads(r[4]),
+                benchmark_spec=r[5] if isinstance(r[5], dict) else json.loads(r[5]),
+                parameters=r[6] if isinstance(r[6], dict) else json.loads(r[6]),
+                cost_assumptions=r[7] if isinstance(r[7], dict) else json.loads(r[7]),
+                execution_rules=r[8] if isinstance(r[8], dict) else json.loads(r[8]),
+                published_at=r[9] if isinstance(r[9], datetime) else datetime.fromisoformat(str(r[9])),
+                published_by=r[10] or "system",
+                is_active=bool(r[11]),
+            )
+            for r in rows
+        ]
+
+    def link_portfolio_strategy_version(
+        self, portfolio_id: str, version_id: str
+    ) -> None:
+        with self._conn.cursor() as cur:
+            cur.execute(
+                """
+                UPDATE public.managed_portfolios
+                SET strategy_version_id = %s
+                WHERE portfolio_id = %s
+                """,
+                (version_id, portfolio_id),
+            )
 
 
 def as_portfolio_storage(store: DataStore | PortfolioStorage) -> PortfolioStorage:
