@@ -27,11 +27,9 @@ from portfolio_engine.app.schemas import (
     RebalanceFundRequest,
     RunEodPipelineRequest,
 )
-from portfolio_engine.app.services import (
+from portfolio_engine.app.assets_data import (
     ASSET_DATABASE,
     PRESET_PORTFOLIOS,
-    get_economic_calendar_service,
-    get_fear_and_greed_service,
 )
 from portfolio_engine.portfolio.managed import (
     MandateRules,
@@ -187,7 +185,14 @@ def api_list_presets() -> list[Any]:
 def api_fear_and_greed(period: str = "1Y") -> FearAndGreedResponse:
     """CNN Fear and Greed sentiment index."""
     try:
+        from portfolio_engine.app.services import get_fear_and_greed_service
+
         return get_fear_and_greed_service(period=period)
+    except (ImportError, ModuleNotFoundError):
+        raise HTTPException(
+            status_code=501,
+            detail="Fear and Greed service requires local research dependencies (numpy/pandas).",
+        )
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -196,7 +201,14 @@ def api_fear_and_greed(period: str = "1Y") -> FearAndGreedResponse:
 def api_economic_calendar(force_refresh: bool = False) -> EconomicCalendarResponse:
     """Finnhub economic events calendar."""
     try:
+        from portfolio_engine.app.services import get_economic_calendar_service
+
         return get_economic_calendar_service(force_refresh=force_refresh)
+    except (ImportError, ModuleNotFoundError):
+        raise HTTPException(
+            status_code=501,
+            detail="Economic calendar service requires local research dependencies (numpy/pandas).",
+        )
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Economic calendar retrieval failed: {exc}") from exc
 
