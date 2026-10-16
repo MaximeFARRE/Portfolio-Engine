@@ -3,6 +3,12 @@
   "cleanUrls": true,
   "trailingSlash": false,
   "outputDirectory": "public",
+  "crons": [
+    {
+      "path": "/api/cron/daily-runner",
+      "schedule": "15 21 * * 1-5"
+    }
+  ],
   "rewrites": [
     {
       "source": "/api/(.*)",

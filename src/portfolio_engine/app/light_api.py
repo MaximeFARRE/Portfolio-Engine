@@ -9,11 +9,13 @@ from __future__ import annotations
 import logging
 import os
 import re
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
+from pydantic import BaseModel, Field
 
 from portfolio_engine.app.schemas import (
     AdjustCashRequest,
@@ -118,6 +120,37 @@ def verify_live_write_access(
     raise HTTPException(
         status_code=401,
         detail="Accès refusé : une session authentifiée ou un jeton d'autorisation est obligatoire pour modifier l'état live.",
+    )
+
+
+def verify_cron_secret(
+    authorization: str | None = Header(None),
+    x_cron_secret: str | None = Header(None),
+) -> str:
+    """Security dependency: authenticate cron trigger requests via CRON_SECRET."""
+    configured_secret = os.getenv("CRON_SECRET")
+    if not configured_secret:
+        env = os.getenv("ENVIRONMENT", "").lower()
+        if env in ("development", "local", "dev") or os.getenv("DEV_MODE") == "1":
+            return "dev_cron"
+        raise HTTPException(
+            status_code=500,
+            detail="Server configuration error: CRON_SECRET is not configured.",
+        )
+
+    # 1. Bearer token (standard Vercel Cron header)
+    if authorization and authorization.startswith("Bearer "):
+        token = authorization.split(" ", 1)[1].strip()
+        if token == configured_secret:
+            return "vercel_cron"
+
+    # 2. Direct x-cron-secret header
+    if x_cron_secret and x_cron_secret.strip() == configured_secret:
+        return "custom_cron"
+
+    raise HTTPException(
+        status_code=401,
+        detail="Unauthorized: invalid or missing cron secret.",
     )
 
 
@@ -537,6 +570,150 @@ def api_run_eod(
         return {"status": "SUCCESS", "report": report.to_dict()}
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"EOD pipeline failed: {exc}") from exc
+
+
+class DailyRunnerRequest(BaseModel):
+    """Payload for scheduled or manual live simulated runner trigger."""
+
+    portfolio_id: str | None = Field(default=None, description="Optional ID of a specific fund to run; if omitted, all active funds are processed.")
+    market_date: str | None = Field(default=None, description="Market valuation date (YYYY-MM-DD); if omitted, current date UTC.")
+    force_retry: bool = Field(default=False, description="Whether to retry execution if a previous run was FAILED. If previous run was COMPLETED, retry is refused.")
+    auto_rebalance: bool = Field(default=True, description="Whether to execute systematic drift rebalancing if triggered.")
+
+
+@app.post("/api/cron/daily-runner")
+def api_cron_daily_runner(
+    payload: DailyRunnerRequest | None = None,
+    store: PortfolioStorage = Depends(get_portfolio_store),
+    caller: str = Depends(verify_cron_secret),
+) -> dict[str, Any]:
+    """Execute scheduled simulated live EOD runner across model portfolios.
+
+    Protected by CRON_SECRET. Supports idempotency, failure resumption, and selective force retry.
+    """
+    from portfolio_engine.portfolio.runner import LiveRunnerConfig, execute_live_eod_run
+
+    req = payload or DailyRunnerRequest()
+    cfg = LiveRunnerConfig(allow_weekend_run=False)
+
+    if req.portfolio_id:
+        port = store.get_portfolio(req.portfolio_id)
+        if not port:
+            raise HTTPException(status_code=404, detail=f"Portfolio '{req.portfolio_id}' not found.")
+
+        if req.market_date:
+            existing = store.get_live_run(req.portfolio_id, req.market_date[:10])
+            if existing and existing.status == "COMPLETED" and req.force_retry:
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"Refusing to force retry run for '{req.portfolio_id}' on {req.market_date}: "
+                    "already COMPLETED. Historical live track record cannot be modified.",
+                )
+
+        res = execute_live_eod_run(
+            store=store,
+            portfolio_id=req.portfolio_id,
+            market_date=req.market_date,
+            auto_rebalance=req.auto_rebalance,
+            config=cfg,
+        )
+        return {
+            "status": "SUCCESS",
+            "caller": caller,
+            "portfolios_processed": 1,
+            "results": [res.to_dict()],
+        }
+
+    active_ports = [p for p in store.list_portfolios() if p.status == "ACTIVE"]
+    results: list[dict[str, Any]] = []
+
+    for p in active_ports:
+        if req.market_date:
+            existing = store.get_live_run(p.portfolio_id, req.market_date[:10])
+            if existing and existing.status == "COMPLETED" and req.force_retry:
+                results.append({
+                    "portfolio_id": p.portfolio_id,
+                    "status": "REFUSED_ALREADY_COMPLETED",
+                    "message": "Immutable completed run cannot be overwritten.",
+                })
+                continue
+
+        run_res = execute_live_eod_run(
+            store=store,
+            portfolio_id=p.portfolio_id,
+            market_date=req.market_date,
+            auto_rebalance=req.auto_rebalance,
+            config=cfg,
+        )
+        results.append(run_res.to_dict())
+
+    return {
+        "status": "SUCCESS",
+        "caller": caller,
+        "portfolios_processed": len(active_ports),
+        "results": results,
+    }
+
+
+@app.get("/api/cron/check-missing-runs")
+def api_cron_check_missing_runs(
+    market_date: str | None = None,
+    store: PortfolioStorage = Depends(get_portfolio_store),
+    caller: str = Depends(verify_cron_secret),
+) -> dict[str, Any]:
+    """Diagnose end-of-day operational health: detect missing, failed, or pending runs."""
+    now_utc = datetime.now(UTC)
+    if market_date:
+        target_d = datetime.strptime(market_date[:10], "%Y-%m-%d").date()
+    else:
+        target_d = now_utc.date() if now_utc.hour >= 21 else (now_utc - timedelta(days=1)).date()
+
+    date_str = target_d.strftime("%Y-%m-%d")
+    is_weekend = target_d.weekday() in (5, 6)
+
+    active_ports = [p for p in store.list_portfolios() if p.status == "ACTIVE"]
+    completed: list[str] = []
+    failed: list[dict[str, Any]] = []
+    missing: list[str] = []
+    skipped: list[str] = []
+
+    for p in active_ports:
+        run = store.get_live_run(p.portfolio_id, date_str)
+        if not run:
+            if is_weekend:
+                skipped.append(p.portfolio_id)
+            else:
+                missing.append(p.portfolio_id)
+        elif run.status == "COMPLETED":
+            completed.append(p.portfolio_id)
+        elif run.status == "SKIPPED_MARKET_CLOSED":
+            skipped.append(p.portfolio_id)
+        elif run.status == "FAILED":
+            errors = store.list_live_run_errors(p.portfolio_id, run_id=run.run_id, limit=3)
+            failed.append({
+                "portfolio_id": p.portfolio_id,
+                "run_id": run.run_id,
+                "errors": [e.message for e in errors],
+            })
+        else:
+            missing.append(p.portfolio_id)
+
+    healthy = (len(missing) == 0 and len(failed) == 0)
+    return {
+        "status": "SUCCESS",
+        "market_date": date_str,
+        "is_weekend": is_weekend,
+        "healthy": healthy,
+        "active_count": len(active_ports),
+        "completed_count": len(completed),
+        "failed_count": len(failed),
+        "missing_count": len(missing),
+        "skipped_count": len(skipped),
+        "completed": completed,
+        "failed": failed,
+        "missing": missing,
+        "skipped": skipped,
+    }
 
 
 # ============================================================================
