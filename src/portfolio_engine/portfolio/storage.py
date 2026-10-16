@@ -9,7 +9,7 @@ from __future__ import annotations
 import contextlib
 import json
 from collections.abc import Generator, Mapping
-from dataclasses import asdict
+from dataclasses import asdict, dataclass, field
 from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
@@ -25,6 +25,58 @@ if TYPE_CHECKING:
         OrderRecord,
     )
     from portfolio_engine.strategies.publication import PublishedStrategyVersion
+
+
+@dataclass(frozen=True, slots=True)
+class LiveRunRecord:
+    """Audit record for a simulated or production live execution run."""
+
+    run_id: str
+    portfolio_id: str
+    market_date: str  # YYYY-MM-DD
+    run_kind: str = "daily_eod"
+    status: str = "PENDING"  # PENDING, RUNNING, COMPLETED, FAILED
+    strategy_version_id: str | None = None
+    started_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    completed_at: datetime | None = None
+    metrics: dict[str, Any] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "run_id": self.run_id,
+            "portfolio_id": self.portfolio_id,
+            "market_date": self.market_date,
+            "run_kind": self.run_kind,
+            "status": self.status,
+            "strategy_version_id": self.strategy_version_id,
+            "started_at": self.started_at.isoformat() if hasattr(self.started_at, "isoformat") else str(self.started_at),
+            "completed_at": self.completed_at.isoformat() if self.completed_at and hasattr(self.completed_at, "isoformat") else (str(self.completed_at) if self.completed_at else None),
+            "metrics": self.metrics,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class LiveRunErrorRecord:
+    """Detailed error audit log for a failed or degraded live run."""
+
+    error_id: int | None
+    run_id: str
+    portfolio_id: str
+    error_type: str
+    message: str
+    details: dict[str, Any] = field(default_factory=dict)
+    occurred_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "error_id": self.error_id,
+            "run_id": self.run_id,
+            "portfolio_id": self.portfolio_id,
+            "error_type": self.error_type,
+            "message": self.message,
+            "details": self.details,
+            "occurred_at": self.occurred_at.isoformat() if hasattr(self.occurred_at, "isoformat") else str(self.occurred_at),
+        }
 
 
 @runtime_checkable
@@ -154,6 +206,42 @@ class PortfolioStorage(Protocol):
         self, portfolio_id: str, version_id: str
     ) -> None:
         """Link a managed portfolio to a specific immutable strategy version."""
+        ...
+
+    def create_live_run(self, run: LiveRunRecord) -> None:
+        """Create or initialize a live execution run record."""
+        ...
+
+    def get_live_run(
+        self, portfolio_id: str, market_date: str, run_kind: str = "daily_eod"
+    ) -> LiveRunRecord | None:
+        """Fetch a live run record by portfolio, market date, and run kind."""
+        ...
+
+    def update_live_run_status(
+        self,
+        run_id: str,
+        status: str,
+        completed_at: datetime | None = None,
+        metrics: dict[str, Any] | None = None,
+    ) -> None:
+        """Update status, completion timestamp, and metrics for a live run."""
+        ...
+
+    def record_live_run_error(self, error: LiveRunErrorRecord) -> None:
+        """Persist an error audit log entry for a live run."""
+        ...
+
+    def list_live_runs(
+        self, portfolio_id: str, limit: int = 50
+    ) -> list[LiveRunRecord]:
+        """List live run history for a portfolio."""
+        ...
+
+    def list_live_run_errors(
+        self, portfolio_id: str, run_id: str | None = None, limit: int = 50
+    ) -> list[LiveRunErrorRecord]:
+        """List live run errors for a portfolio or specific run."""
         ...
 
     @contextlib.contextmanager
@@ -608,6 +696,28 @@ class DuckDBPortfolioStore(PortfolioStorage):
                 UNIQUE (strategy_id, version_tag)
             );
             ALTER TABLE managed_portfolios ADD COLUMN IF NOT EXISTS strategy_version_id VARCHAR;
+            CREATE TABLE IF NOT EXISTS live_runs (
+                run_id VARCHAR PRIMARY KEY,
+                strategy_version_id VARCHAR,
+                portfolio_id VARCHAR NOT NULL,
+                market_date DATE NOT NULL,
+                run_kind VARCHAR NOT NULL DEFAULT 'daily_eod',
+                status VARCHAR NOT NULL DEFAULT 'PENDING',
+                started_at TIMESTAMPTZ NOT NULL,
+                completed_at TIMESTAMPTZ,
+                metrics VARCHAR,
+                UNIQUE (portfolio_id, market_date, run_kind)
+            );
+            CREATE TABLE IF NOT EXISTS live_run_errors (
+                error_id BIGINT PRIMARY KEY,
+                run_id VARCHAR NOT NULL,
+                portfolio_id VARCHAR NOT NULL,
+                error_type VARCHAR NOT NULL,
+                message VARCHAR NOT NULL,
+                details VARCHAR,
+                occurred_at TIMESTAMPTZ NOT NULL
+            );
+            CREATE SEQUENCE IF NOT EXISTS seq_live_run_errors START 1;
             """
         )
 
@@ -774,6 +884,191 @@ class DuckDBPortfolioStore(PortfolioStorage):
             [version_id, portfolio_id],
         )
 
+    def create_live_run(self, run: LiveRunRecord) -> None:
+        self._ensure_strategy_schema()
+        if isinstance(run.market_date, str):
+            mdate = datetime.strptime(run.market_date[:10], "%Y-%m-%d").date()
+        else:
+            mdate = run.market_date
+        metrics_json = json.dumps(run.metrics) if run.metrics else "{}"
+        self._conn.execute(
+            """
+            INSERT INTO live_runs (
+                run_id, strategy_version_id, portfolio_id, market_date,
+                run_kind, status, started_at, completed_at, metrics
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            [
+                run.run_id,
+                run.strategy_version_id,
+                run.portfolio_id,
+                mdate,
+                run.run_kind,
+                run.status,
+                run.started_at,
+                run.completed_at,
+                metrics_json,
+            ],
+        )
+
+    def get_live_run(
+        self, portfolio_id: str, market_date: str, run_kind: str = "daily_eod"
+    ) -> LiveRunRecord | None:
+        self._ensure_strategy_schema()
+        mdate = datetime.strptime(market_date[:10], "%Y-%m-%d").date() if isinstance(market_date, str) else market_date
+        row = self._conn.execute(
+            """
+            SELECT run_id, strategy_version_id, portfolio_id, market_date,
+                   run_kind, status, started_at, completed_at, metrics
+            FROM live_runs
+            WHERE portfolio_id = ? AND market_date = ? AND run_kind = ?
+            """,
+            [portfolio_id, mdate, run_kind],
+        ).fetchone()
+        if not row:
+            return None
+        metrics = json.loads(row[8]) if row[8] else {}
+        started_at = row[6] if isinstance(row[6], datetime) else datetime.fromisoformat(str(row[6]))
+        completed_at = row[7] if isinstance(row[7], datetime) or row[7] is None else datetime.fromisoformat(str(row[7]))
+        mdate_str = row[3].strftime("%Y-%m-%d") if hasattr(row[3], "strftime") else str(row[3])[:10]
+        return LiveRunRecord(
+            run_id=row[0],
+            strategy_version_id=row[1],
+            portfolio_id=row[2],
+            market_date=mdate_str,
+            run_kind=row[4],
+            status=row[5],
+            started_at=started_at,
+            completed_at=completed_at,
+            metrics=metrics,
+        )
+
+    def update_live_run_status(
+        self,
+        run_id: str,
+        status: str,
+        completed_at: datetime | None = None,
+        metrics: dict[str, Any] | None = None,
+    ) -> None:
+        self._ensure_strategy_schema()
+        if metrics is not None:
+            metrics_json = json.dumps(metrics)
+            self._conn.execute(
+                """
+                UPDATE live_runs
+                SET status = ?, completed_at = ?, metrics = ?
+                WHERE run_id = ?
+                """,
+                [status, completed_at, metrics_json, run_id],
+            )
+        else:
+            self._conn.execute(
+                """
+                UPDATE live_runs
+                SET status = ?, completed_at = ?
+                WHERE run_id = ?
+                """,
+                [status, completed_at, run_id],
+            )
+
+    def record_live_run_error(self, error: LiveRunErrorRecord) -> None:
+        self._ensure_strategy_schema()
+        details_json = json.dumps(error.details) if error.details else "{}"
+        self._conn.execute(
+            """
+            INSERT INTO live_run_errors (
+                error_id, run_id, portfolio_id, error_type, message, details, occurred_at
+            ) VALUES (nextval('seq_live_run_errors'), ?, ?, ?, ?, ?, ?)
+            """,
+            [
+                error.run_id,
+                error.portfolio_id,
+                error.error_type,
+                error.message,
+                details_json,
+                error.occurred_at,
+            ],
+        )
+
+    def list_live_runs(
+        self, portfolio_id: str, limit: int = 50
+    ) -> list[LiveRunRecord]:
+        self._ensure_strategy_schema()
+        rows = self._conn.execute(
+            """
+            SELECT run_id, strategy_version_id, portfolio_id, market_date,
+                   run_kind, status, started_at, completed_at, metrics
+            FROM live_runs
+            WHERE portfolio_id = ?
+            ORDER BY started_at DESC
+            LIMIT ?
+            """,
+            [portfolio_id, limit],
+        ).fetchall()
+        runs: list[LiveRunRecord] = []
+        for row in rows:
+            metrics = json.loads(row[8]) if row[8] else {}
+            started_at = row[6] if isinstance(row[6], datetime) else datetime.fromisoformat(str(row[6]))
+            completed_at = row[7] if isinstance(row[7], datetime) or row[7] is None else datetime.fromisoformat(str(row[7]))
+            mdate_str = row[3].strftime("%Y-%m-%d") if hasattr(row[3], "strftime") else str(row[3])[:10]
+            runs.append(
+                LiveRunRecord(
+                    run_id=row[0],
+                    strategy_version_id=row[1],
+                    portfolio_id=row[2],
+                    market_date=mdate_str,
+                    run_kind=row[4],
+                    status=row[5],
+                    started_at=started_at,
+                    completed_at=completed_at,
+                    metrics=metrics,
+                )
+            )
+        return runs
+
+    def list_live_run_errors(
+        self, portfolio_id: str, run_id: str | None = None, limit: int = 50
+    ) -> list[LiveRunErrorRecord]:
+        self._ensure_strategy_schema()
+        if run_id:
+            rows = self._conn.execute(
+                """
+                SELECT error_id, run_id, portfolio_id, error_type, message, details, occurred_at
+                FROM live_run_errors
+                WHERE portfolio_id = ? AND run_id = ?
+                ORDER BY occurred_at DESC
+                LIMIT ?
+                """,
+                [portfolio_id, run_id, limit],
+            ).fetchall()
+        else:
+            rows = self._conn.execute(
+                """
+                SELECT error_id, run_id, portfolio_id, error_type, message, details, occurred_at
+                FROM live_run_errors
+                WHERE portfolio_id = ?
+                ORDER BY occurred_at DESC
+                LIMIT ?
+                """,
+                [portfolio_id, limit],
+            ).fetchall()
+        errs: list[LiveRunErrorRecord] = []
+        for row in rows:
+            details = json.loads(row[5]) if row[5] else {}
+            occurred_at = row[6] if isinstance(row[6], datetime) else datetime.fromisoformat(str(row[6]))
+            errs.append(
+                LiveRunErrorRecord(
+                    error_id=row[0],
+                    run_id=row[1],
+                    portfolio_id=row[2],
+                    error_type=row[3],
+                    message=row[4],
+                    details=details,
+                    occurred_at=occurred_at,
+                )
+            )
+        return errs
+
     @contextlib.contextmanager
     def transaction(self) -> Generator[None, None, None]:
         # DuckDB handles transactions via BEGIN / COMMIT
@@ -800,12 +1095,17 @@ class PostgresPortfolioStore(PortfolioStorage):
     def __init__(self, connection_or_url: str | psycopg.Connection[Any]) -> None:
         import psycopg
 
+        self._price_cache: dict[str, float] = {}
         if isinstance(connection_or_url, str):
             self._conn = psycopg.connect(connection_or_url, autocommit=True)
             self._owns_connection = True
         else:
             self._conn = connection_or_url
             self._owns_connection = False
+
+    def set_price(self, symbol: str, price: float) -> None:
+        """Register or update an in-memory market price for cloud evaluation."""
+        self._price_cache[symbol.strip().upper()] = float(price)
 
     def close(self) -> None:
         if self._owns_connection and not self._conn.closed:
@@ -1232,7 +1532,9 @@ class PostgresPortfolioStore(PortfolioStorage):
     def get_latest_price(
         self, symbol: str, as_of: str | date | datetime | None = None
     ) -> float:
-        # In cloud mode, price comes from live provider or pricing cache
+        clean_sym = symbol.strip().upper()
+        if clean_sym in self._price_cache:
+            return self._price_cache[clean_sym]
         return 100.0
 
     def save_strategy_record(
@@ -1407,6 +1709,191 @@ class PostgresPortfolioStore(PortfolioStorage):
                 """,
                 (version_id, portfolio_id),
             )
+
+    def create_live_run(self, run: LiveRunRecord) -> None:
+        if isinstance(run.market_date, str):
+            mdate = datetime.strptime(run.market_date[:10], "%Y-%m-%d").date()
+        else:
+            mdate = run.market_date
+        with self._conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO public.live_runs (
+                    run_id, strategy_version_id, portfolio_id, market_date,
+                    run_kind, status, started_at, completed_at, metrics
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb)
+                """,
+                (
+                    run.run_id,
+                    run.strategy_version_id,
+                    run.portfolio_id,
+                    mdate,
+                    run.run_kind,
+                    run.status,
+                    run.started_at,
+                    run.completed_at,
+                    json.dumps(run.metrics) if run.metrics else "{}",
+                ),
+            )
+
+    def get_live_run(
+        self, portfolio_id: str, market_date: str, run_kind: str = "daily_eod"
+    ) -> LiveRunRecord | None:
+        mdate = datetime.strptime(market_date[:10], "%Y-%m-%d").date() if isinstance(market_date, str) else market_date
+        with self._conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT run_id, strategy_version_id, portfolio_id, market_date,
+                       run_kind, status, started_at, completed_at, metrics
+                FROM public.live_runs
+                WHERE portfolio_id = %s AND market_date = %s AND run_kind = %s
+                """,
+                (portfolio_id, mdate, run_kind),
+            )
+            row = cur.fetchone()
+        if not row:
+            return None
+        metrics = row[8] if isinstance(row[8], dict) else (json.loads(row[8]) if row[8] else {})
+        started_at = row[6] if isinstance(row[6], datetime) else datetime.fromisoformat(str(row[6]))
+        completed_at = row[7] if isinstance(row[7], datetime) or row[7] is None else datetime.fromisoformat(str(row[7]))
+        mdate_str = row[3].strftime("%Y-%m-%d") if hasattr(row[3], "strftime") else str(row[3])[:10]
+        return LiveRunRecord(
+            run_id=row[0],
+            strategy_version_id=row[1],
+            portfolio_id=row[2],
+            market_date=mdate_str,
+            run_kind=row[4],
+            status=row[5],
+            started_at=started_at,
+            completed_at=completed_at,
+            metrics=metrics,
+        )
+
+    def update_live_run_status(
+        self,
+        run_id: str,
+        status: str,
+        completed_at: datetime | None = None,
+        metrics: dict[str, Any] | None = None,
+    ) -> None:
+        with self._conn.cursor() as cur:
+            if metrics is not None:
+                cur.execute(
+                    """
+                    UPDATE public.live_runs
+                    SET status = %s, completed_at = %s, metrics = %s::jsonb
+                    WHERE run_id = %s
+                    """,
+                    (status, completed_at, json.dumps(metrics), run_id),
+                )
+            else:
+                cur.execute(
+                    """
+                    UPDATE public.live_runs
+                    SET status = %s, completed_at = %s
+                    WHERE run_id = %s
+                    """,
+                    (status, completed_at, run_id),
+                )
+
+    def record_live_run_error(self, error: LiveRunErrorRecord) -> None:
+        with self._conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO public.live_run_errors (
+                    run_id, portfolio_id, error_type, message, details, occurred_at
+                ) VALUES (%s, %s, %s, %s, %s::jsonb, %s)
+                """,
+                (
+                    error.run_id,
+                    error.portfolio_id,
+                    error.error_type,
+                    error.message,
+                    json.dumps(error.details) if error.details else "{}",
+                    error.occurred_at,
+                ),
+            )
+
+    def list_live_runs(
+        self, portfolio_id: str, limit: int = 50
+    ) -> list[LiveRunRecord]:
+        with self._conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT run_id, strategy_version_id, portfolio_id, market_date,
+                       run_kind, status, started_at, completed_at, metrics
+                FROM public.live_runs
+                WHERE portfolio_id = %s
+                ORDER BY started_at DESC
+                LIMIT %s
+                """,
+                (portfolio_id, limit),
+            )
+            rows = cur.fetchall()
+        runs: list[LiveRunRecord] = []
+        for row in rows:
+            metrics = row[8] if isinstance(row[8], dict) else (json.loads(row[8]) if row[8] else {})
+            started_at = row[6] if isinstance(row[6], datetime) else datetime.fromisoformat(str(row[6]))
+            completed_at = row[7] if isinstance(row[7], datetime) or row[7] is None else datetime.fromisoformat(str(row[7]))
+            mdate_str = row[3].strftime("%Y-%m-%d") if hasattr(row[3], "strftime") else str(row[3])[:10]
+            runs.append(
+                LiveRunRecord(
+                    run_id=row[0],
+                    strategy_version_id=row[1],
+                    portfolio_id=row[2],
+                    market_date=mdate_str,
+                    run_kind=row[4],
+                    status=row[5],
+                    started_at=started_at,
+                    completed_at=completed_at,
+                    metrics=metrics,
+                )
+            )
+        return runs
+
+    def list_live_run_errors(
+        self, portfolio_id: str, run_id: str | None = None, limit: int = 50
+    ) -> list[LiveRunErrorRecord]:
+        with self._conn.cursor() as cur:
+            if run_id:
+                cur.execute(
+                    """
+                    SELECT error_id, run_id, portfolio_id, error_type, message, details, occurred_at
+                    FROM public.live_run_errors
+                    WHERE portfolio_id = %s AND run_id = %s
+                    ORDER BY occurred_at DESC
+                    LIMIT %s
+                    """,
+                    (portfolio_id, run_id, limit),
+                )
+            else:
+                cur.execute(
+                    """
+                    SELECT error_id, run_id, portfolio_id, error_type, message, details, occurred_at
+                    FROM public.live_run_errors
+                    WHERE portfolio_id = %s
+                    ORDER BY occurred_at DESC
+                    LIMIT %s
+                    """,
+                    (portfolio_id, limit),
+                )
+            rows = cur.fetchall()
+        errs: list[LiveRunErrorRecord] = []
+        for row in rows:
+            details = row[5] if isinstance(row[5], dict) else (json.loads(row[5]) if row[5] else {})
+            occurred_at = row[6] if isinstance(row[6], datetime) else datetime.fromisoformat(str(row[6]))
+            errs.append(
+                LiveRunErrorRecord(
+                    error_id=row[0],
+                    run_id=row[1],
+                    portfolio_id=row[2],
+                    error_type=row[3],
+                    message=row[4],
+                    details=details,
+                    occurred_at=occurred_at,
+                )
+            )
+        return errs
 
 
 def as_portfolio_storage(store: DataStore | PortfolioStorage) -> PortfolioStorage:
