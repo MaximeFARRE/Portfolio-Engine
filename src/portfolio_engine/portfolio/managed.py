@@ -17,8 +17,10 @@ from typing import TYPE_CHECKING, Any, Literal
 
 if TYPE_CHECKING:
     from portfolio_engine.data.store import DataStore
+    from portfolio_engine.portfolio.storage import PortfolioStorage
 else:
     DataStore = Any
+    PortfolioStorage = Any
 from portfolio_engine.portfolio.benchmark import CompositeBenchmarkSpec
 from portfolio_engine.portfolio.mandate import (
     ComplianceReport,
@@ -28,6 +30,8 @@ from portfolio_engine.portfolio.mandate import (
     check_mandate_compliance,
     compute_portfolio_drift,
 )
+from portfolio_engine.portfolio.storage import as_portfolio_storage
+
 
 
 @dataclass(frozen=True, slots=True)
@@ -157,7 +161,7 @@ def _rules_from_dict(d: dict[str, Any]) -> MandateRules:
 
 
 def create_managed_portfolio(
-    store: DataStore,
+    store: DataStore | PortfolioStorage,
     name: str,
     strategy_type: str,
     initial_cash: float,
@@ -169,10 +173,10 @@ def create_managed_portfolio(
     execute_initial_allocation: bool = True,
     as_of_date: str | None = None,
 ) -> ManagedPortfolio:
-    """Create and persist a new fund or profile portfolio in DuckDB.
+    """Create and persist a new fund or profile portfolio in storage.
 
     Parameters:
-        store: Target DataStore instance.
+        store: Target DataStore or PortfolioStorage instance.
         name: Fund or mandate name (e.g. 'Fonds Actions US' or 'Profil Équilibré 60/40').
         strategy_type: 'passive', 'semi_active', or 'active'.
         initial_cash: Initial funding capital (e.g. 100_000.0).
@@ -214,28 +218,6 @@ def create_managed_portfolio(
 
     now = datetime.now(UTC)
 
-    store._conn.execute(
-        """
-        INSERT INTO managed_portfolios (
-            portfolio_id, name, strategy_type, base_currency, initial_cash, current_cash,
-            benchmark_spec, mandate_rules, target_weights, created_at, status
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """,
-        [
-            pid,
-            name,
-            strategy_type,
-            base_currency.upper(),
-            float(initial_cash),
-            float(initial_cash),
-            json.dumps(bench_spec.to_dict()),
-            json.dumps(asdict(rules)),
-            json.dumps(clean_targets),
-            now,
-            "ACTIVE",
-        ],
-    )
-
     port = ManagedPortfolio(
         portfolio_id=pid,
         name=name,
@@ -250,9 +232,12 @@ def create_managed_portfolio(
         status="ACTIVE",
     )
 
+    storage = as_portfolio_storage(store)
+    storage.create_portfolio(port)
+
     # Initial decision log
     record_decision_log(
-        store=store,
+        store=storage,
         portfolio_id=pid,
         event_type="creation",
         summary=f"Création du portefeuille {name} avec un capital initial de {initial_cash:,.2f} {base_currency}.",
@@ -261,18 +246,18 @@ def create_managed_portfolio(
     )
 
     # Initial NAV entry
-    store._conn.execute(
-        """
-        INSERT INTO managed_portfolio_nav_history (
-            portfolio_id, timestamp, nav, cash, invested_value, daily_return
-        ) VALUES (?, ?, ?, ?, ?, ?)
-        """,
-        [pid, now, float(initial_cash), float(initial_cash), 0.0, 0.0],
+    storage.record_nav(
+        portfolio_id=pid,
+        timestamp=now,
+        nav=float(initial_cash),
+        cash=float(initial_cash),
+        invested_value=0.0,
+        daily_return=0.0,
     )
 
     if execute_initial_allocation:
         execute_portfolio_rebalance(
-            store=store,
+            store=storage,
             portfolio_id=pid,
             new_target_weights=clean_targets,
             rationale="Mise en place de l'allocation stratégique initiale.",
@@ -283,76 +268,20 @@ def create_managed_portfolio(
     return port
 
 
-def get_managed_portfolio(store: DataStore, portfolio_id: str) -> ManagedPortfolio | None:
+def get_managed_portfolio(store: DataStore | PortfolioStorage, portfolio_id: str) -> ManagedPortfolio | None:
     """Retrieve managed portfolio record from store."""
-    row = store._conn.execute(
-        """
-        SELECT portfolio_id, name, strategy_type, base_currency, initial_cash, current_cash,
-               benchmark_spec, mandate_rules, target_weights, created_at, status
-        FROM managed_portfolios
-        WHERE portfolio_id = ?
-        """,
-        [portfolio_id],
-    ).fetchone()
-
-    if not row:
-        return None
-
-    bench_dict = json.loads(row[6])
-    rules_dict = json.loads(row[7])
-    target_weights = json.loads(row[8])
-
-    return ManagedPortfolio(
-        portfolio_id=row[0],
-        name=row[1],
-        strategy_type=row[2],
-        base_currency=row[3],
-        initial_cash=float(row[4]),
-        current_cash=float(row[5]),
-        benchmark_spec=CompositeBenchmarkSpec.from_dict(bench_dict),
-        mandate_rules=_rules_from_dict(rules_dict),
-        target_weights=target_weights,
-        created_at=row[9],
-        status=row[10],
-    )
+    storage = as_portfolio_storage(store)
+    return storage.get_portfolio(portfolio_id)
 
 
-def list_managed_portfolios(store: DataStore) -> list[ManagedPortfolio]:
+def list_managed_portfolios(store: DataStore | PortfolioStorage) -> list[ManagedPortfolio]:
     """List all registered managed portfolios."""
-    rows = store._conn.execute(
-        """
-        SELECT portfolio_id, name, strategy_type, base_currency, initial_cash, current_cash,
-               benchmark_spec, mandate_rules, target_weights, created_at, status
-        FROM managed_portfolios
-        ORDER BY created_at DESC
-        """
-    ).fetchall()
-
-    ports: list[ManagedPortfolio] = []
-    for r in rows:
-        bench_dict = json.loads(r[6])
-        rules_dict = json.loads(r[7])
-        target_weights = json.loads(r[8])
-        ports.append(
-            ManagedPortfolio(
-                portfolio_id=r[0],
-                name=r[1],
-                strategy_type=r[2],
-                base_currency=r[3],
-                initial_cash=float(r[4]),
-                current_cash=float(r[5]),
-                benchmark_spec=CompositeBenchmarkSpec.from_dict(bench_dict),
-                mandate_rules=_rules_from_dict(rules_dict),
-                target_weights=target_weights,
-                created_at=r[9],
-                status=r[10],
-            )
-        )
-    return ports
+    storage = as_portfolio_storage(store)
+    return storage.list_portfolios()
 
 
 def record_decision_log(
-    store: DataStore,
+    store: DataStore | PortfolioStorage,
     portfolio_id: str,
     event_type: str,
     summary: str,
@@ -372,20 +301,9 @@ def record_decision_log(
 
     lid = log_id or f"log_{uuid.uuid4().hex[:12]}"
     now = datetime.now(UTC)
-    ctx_json = json.dumps(macro_context or {})
     trig_str = str(trigger_type)
-    trig_details_json = json.dumps(trigger_details or {})
 
-    store._conn.execute(
-        """
-        INSERT INTO managed_portfolio_decision_logs (
-            log_id, portfolio_id, timestamp, author, event_type, trigger_type, summary, rationale, macro_context, trigger_details
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """,
-        [lid, portfolio_id, now, author, event_type, trig_str, summary, clean_rationale, ctx_json, trig_details_json],
-    )
-
-    return DecisionLogRecord(
+    record = DecisionLogRecord(
         log_id=lid,
         portfolio_id=portfolio_id,
         timestamp=now,
@@ -398,90 +316,46 @@ def record_decision_log(
         macro_context=macro_context or {},
     )
 
+    storage = as_portfolio_storage(store)
+    storage.record_decision_log(record)
+    return record
 
-def get_decision_logs(store: DataStore, portfolio_id: str) -> list[DecisionLogRecord]:
+
+def get_decision_logs(store: DataStore | PortfolioStorage, portfolio_id: str, limit: int = 50) -> list[DecisionLogRecord]:
     """Retrieve chronological decision log history for a portfolio."""
-    rows = store._conn.execute(
-        """
-        SELECT log_id, portfolio_id, timestamp, author, event_type, trigger_type, summary, rationale, macro_context, trigger_details
-        FROM managed_portfolio_decision_logs
-        WHERE portfolio_id = ?
-        ORDER BY timestamp DESC
-        """,
-        [portfolio_id],
-    ).fetchall()
-
-    return [
-        DecisionLogRecord(
-            log_id=r[0],
-            portfolio_id=r[1],
-            timestamp=r[2],
-            author=r[3],
-            event_type=r[4],
-            trigger_type=r[5] or DecisionTrigger.AI_DISCRETIONARY,
-            summary=r[6],
-            rationale=r[7] or "",
-            macro_context=json.loads(r[8]) if r[8] else {},
-            trigger_details=json.loads(r[9]) if r[9] else {},
-        )
-        for r in rows
-    ]
+    storage = as_portfolio_storage(store)
+    return storage.get_decision_logs(portfolio_id, limit=limit)
 
 
-def _get_latest_price(store: DataStore, symbol: str, as_of: str | None = None) -> float:
-    """Helper to query latest available price from market_bars in store."""
-    clean_sym = symbol.strip().upper()
-    if as_of:
-        row = store._conn.execute(
-            """
-            SELECT close FROM market_bars
-            WHERE symbol = ? AND timestamp <= ?
-            ORDER BY timestamp DESC LIMIT 1
-            """,
-            [clean_sym, as_of],
-        ).fetchone()
-    else:
-        row = store._conn.execute(
-            """
-            SELECT close FROM market_bars
-            WHERE symbol = ?
-            ORDER BY timestamp DESC LIMIT 1
-            """,
-            [clean_sym],
-        ).fetchone()
-
-    if row and row[0] is not None and row[0] > 0.0:
-        return float(row[0])
-    return 100.0  # fallback unit price if offline mock
+def _get_latest_price(store: DataStore | PortfolioStorage, symbol: str, as_of: str | None = None) -> float:
+    """Helper to query latest available price from store."""
+    storage = as_portfolio_storage(store)
+    return storage.get_latest_price(symbol, as_of=as_of)
 
 
 def get_portfolio_live_status(
-    store: DataStore,
+    store: DataStore | PortfolioStorage,
     portfolio_id: str,
     as_of_date: str | None = None,
 ) -> PortfolioStatus:
     """Compute live point-in-time valuation, holdings, drift, and mandate compliance."""
-    port = get_managed_portfolio(store, portfolio_id)
+    storage = as_portfolio_storage(store)
+    port = storage.get_portfolio(portfolio_id)
     if not port:
         raise ValueError(f"Managed portfolio '{portfolio_id}' not found.")
 
     # 1. Fetch raw positions
-    rows = store._conn.execute(
-        """
-        SELECT symbol, quantity, average_cost FROM managed_portfolio_positions
-        WHERE portfolio_id = ? AND quantity > 0
-        """,
-        [portfolio_id],
-    ).fetchall()
-
+    raw_positions = storage.get_positions(portfolio_id)
     holdings: list[ManagedPosition] = []
     invested_value = 0.0
 
-    for r in rows:
-        sym = r[0]
-        qty = float(r[1])
-        avg_cost = float(r[2])
-        px = _get_latest_price(store, sym, as_of=as_of_date)
+    for pos in raw_positions:
+        if pos.quantity <= 0:
+            continue
+        sym = pos.symbol
+        qty = float(pos.quantity)
+        avg_cost = float(pos.average_cost)
+        px = storage.get_latest_price(sym, as_of=as_of_date)
         mkt_val = qty * px
         invested_value += mkt_val
         holdings.append(
@@ -555,7 +429,7 @@ def get_portfolio_live_status(
 
 
 def execute_portfolio_rebalance(
-    store: DataStore,
+    store: DataStore | PortfolioStorage,
     portfolio_id: str,
     new_target_weights: Mapping[str, float],
     rationale: str,
@@ -569,7 +443,7 @@ def execute_portfolio_rebalance(
     """Execute allocation rebalancing: creates orders, updates positions, and logs rationale.
 
     Parameters:
-        store: Target DataStore instance.
+        store: Target DataStore or PortfolioStorage instance.
         portfolio_id: Portfolio identifier.
         new_target_weights: Desired target weight distribution.
         rationale: Mandatory managerial or macro reasoning for the trade (min 10 characters).
@@ -589,7 +463,8 @@ def execute_portfolio_rebalance(
             "Un motif d'opération (rationale) d'au moins 10 caractères est obligatoire pour l'audit réglementaire et la traçabilité des décisions."
         )
 
-    port = get_managed_portfolio(store, portfolio_id)
+    storage = as_portfolio_storage(store)
+    port = get_managed_portfolio(storage, portfolio_id)
     if not port:
         raise ValueError(f"Managed portfolio '{portfolio_id}' not found.")
 
@@ -602,7 +477,7 @@ def execute_portfolio_rebalance(
         raise ValueError(f"Ordre rejeté : nouvelle allocation non conforme aux règles de mandat : {breach_msgs}")
 
     # Current status & NAV
-    status_before = get_portfolio_live_status(store, portfolio_id, as_of_date=as_of_date)
+    status_before = get_portfolio_live_status(storage, portfolio_id, as_of_date=as_of_date)
     current_nav = status_before.nav
     if current_nav <= 0.0:
         raise ValueError("Cannot rebalance a portfolio with zero or negative NAV.")
@@ -621,7 +496,7 @@ def execute_portfolio_rebalance(
     for sym in risky_symbols:
         tgt_w = clean_targets.get(sym, 0.0)
         tgt_val = current_nav * tgt_w
-        px = _get_latest_price(store, sym, as_of=as_of_date)
+        px = _get_latest_price(storage, sym, as_of=as_of_date)
         cur_pos = current_positions.get(sym)
         cur_qty = cur_pos.quantity if cur_pos else 0.0
         cur_val = cur_qty * px
@@ -655,39 +530,25 @@ def execute_portfolio_rebalance(
             executed_orders.append(order)
 
             # Record order in store
-            store._conn.execute(
-                """
-                INSERT INTO managed_portfolio_orders (
-                    order_id, portfolio_id, timestamp, symbol, side, quantity, price, fees, rationale, trigger_type, log_id
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                [order_id, portfolio_id, now, sym, "SELL", sell_qty, px, fee, clean_rationale, str(trigger_type), rebal_log_id],
-            )
+            storage.record_order(order)
 
             # Update position
             if new_qty > 1e-6:
-                store._conn.execute(
-                    """
-                    INSERT OR REPLACE INTO managed_portfolio_positions (
-                        portfolio_id, symbol, quantity, average_cost, updated_at
-                    ) VALUES (?, ?, ?, ?, ?)
-                    """,
-                    [portfolio_id, sym, new_qty, cur_pos.average_cost if cur_pos else px, now],
+                storage.set_position(
+                    portfolio_id=portfolio_id,
+                    symbol=sym,
+                    quantity=new_qty,
+                    average_cost=cur_pos.average_cost if cur_pos else px,
+                    updated_at=now,
                 )
             else:
-                store._conn.execute(
-                    """
-                    DELETE FROM managed_portfolio_positions
-                    WHERE portfolio_id = ? AND symbol = ?
-                    """,
-                    [portfolio_id, sym],
-                )
+                storage.delete_position(portfolio_id=portfolio_id, symbol=sym)
 
     # Second pass: Execute BUYS with available cash
     for sym in risky_symbols:
         tgt_w = clean_targets.get(sym, 0.0)
         tgt_val = current_nav * tgt_w
-        px = _get_latest_price(store, sym, as_of=as_of_date)
+        px = _get_latest_price(storage, sym, as_of=as_of_date)
         cur_pos = current_positions.get(sym)
         cur_qty = cur_pos.quantity if cur_pos else 0.0
         cur_val = cur_qty * px
@@ -723,37 +584,26 @@ def execute_portfolio_rebalance(
                 )
                 executed_orders.append(order)
 
-                store._conn.execute(
-                    """
-                    INSERT INTO managed_portfolio_orders (
-                        order_id, portfolio_id, timestamp, symbol, side, quantity, price, fees, rationale, trigger_type, log_id
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    [order_id, portfolio_id, now, sym, "BUY", buy_qty, px, fee, clean_rationale, str(trigger_type), rebal_log_id],
-                )
+                storage.record_order(order)
 
                 old_qty = cur_pos.quantity if cur_pos else 0.0
                 old_cost = cur_pos.average_cost if cur_pos else px
                 new_qty = old_qty + buy_qty
                 new_avg_cost = ((old_qty * old_cost) + (buy_qty * px)) / new_qty if new_qty > 0 else px
 
-                store._conn.execute(
-                    """
-                    INSERT OR REPLACE INTO managed_portfolio_positions (
-                        portfolio_id, symbol, quantity, average_cost, updated_at
-                    ) VALUES (?, ?, ?, ?, ?)
-                    """,
-                    [portfolio_id, sym, new_qty, new_avg_cost, now],
+                storage.set_position(
+                    portfolio_id=portfolio_id,
+                    symbol=sym,
+                    quantity=new_qty,
+                    average_cost=new_avg_cost,
+                    updated_at=now,
                 )
 
-    # Update portfolio target weights & cash in DuckDB
-    store._conn.execute(
-        """
-        UPDATE managed_portfolios
-        SET current_cash = ?, target_weights = ?
-        WHERE portfolio_id = ?
-        """,
-        [float(current_cash), json.dumps(clean_targets), portfolio_id],
+    # Update portfolio target weights & cash in store
+    storage.update_portfolio(
+        portfolio_id=portfolio_id,
+        current_cash=float(current_cash),
+        target_weights=clean_targets,
     )
 
     # Log the decision
@@ -765,7 +615,7 @@ def execute_portfolio_rebalance(
     )
 
     record_decision_log(
-        store=store,
+        store=storage,
         portfolio_id=portfolio_id,
         event_type="rebalance",
         summary=summary_text,
@@ -778,30 +628,23 @@ def execute_portfolio_rebalance(
     )
 
     # New status after rebalance
-    status_after = get_portfolio_live_status(store, portfolio_id, as_of_date=as_of_date)
+    status_after = get_portfolio_live_status(storage, portfolio_id, as_of_date=as_of_date)
 
     # Append NAV entry
-    store._conn.execute(
-        """
-        INSERT OR REPLACE INTO managed_portfolio_nav_history (
-            portfolio_id, timestamp, nav, cash, invested_value, daily_return
-        ) VALUES (?, ?, ?, ?, ?, ?)
-        """,
-        [
-            portfolio_id,
-            now,
-            status_after.nav,
-            status_after.cash,
-            status_after.invested_value,
-            0.0,
-        ],
+    storage.record_nav(
+        portfolio_id=portfolio_id,
+        timestamp=now,
+        nav=status_after.nav,
+        cash=status_after.cash,
+        invested_value=status_after.invested_value,
+        daily_return=0.0,
     )
 
     return status_after, executed_orders
 
 
 def execute_fund_trade(
-    store: DataStore,
+    store: DataStore | PortfolioStorage,
     portfolio_id: str,
     symbol: str,
     side: Literal["BUY", "SELL"],
@@ -817,7 +660,7 @@ def execute_fund_trade(
     """Execute a single BUY or SELL order with pre-trade UCITS mandate check and decision logging.
 
     Parameters:
-        store: Target DataStore instance.
+        store: Target DataStore or PortfolioStorage instance.
         portfolio_id: Portfolio identifier.
         symbol: Ticker symbol to trade.
         side: "BUY" or "SELL".
@@ -839,7 +682,8 @@ def execute_fund_trade(
             "Un motif d'opération (rationale) d'au moins 10 caractères est obligatoire pour l'audit réglementaire et la traçabilité des décisions."
         )
 
-    port = get_managed_portfolio(store, portfolio_id)
+    storage = as_portfolio_storage(store)
+    port = get_managed_portfolio(storage, portfolio_id)
     if not port:
         raise ValueError(f"Managed portfolio '{portfolio_id}' not found.")
 
@@ -847,8 +691,8 @@ def execute_fund_trade(
     if clean_sym in {"CASH", "USD", "EUR"}:
         raise ValueError("Cannot trade cash via market order. Use adjust_fund_cash for cash flows.")
 
-    status_before = get_portfolio_live_status(store, portfolio_id, as_of_date=as_of_date)
-    px = _get_latest_price(store, clean_sym, as_of=as_of_date)
+    status_before = get_portfolio_live_status(storage, portfolio_id, as_of_date=as_of_date)
+    px = _get_latest_price(storage, clean_sym, as_of=as_of_date)
     if px <= 0:
         raise ValueError(f"Invalid price {px} for symbol {clean_sym}")
 
@@ -882,7 +726,7 @@ def execute_fund_trade(
         new_cash = current_cash - total_required
 
         # Pre-trade simulated mandate compliance
-        sim_pos_val = {p.symbol: p.quantity * _get_latest_price(store, p.symbol, as_of=as_of_date) for p in status_before.positions}
+        sim_pos_val = {p.symbol: p.quantity * _get_latest_price(storage, p.symbol, as_of=as_of_date) for p in status_before.positions}
         sim_pos_val[clean_sym] = new_qty * px
         sim_nav = sum(sim_pos_val.values()) + new_cash
         sim_weights = {s: v / sim_nav for s, v in sim_pos_val.items()}
@@ -897,13 +741,12 @@ def execute_fund_trade(
         old_cost = cur_pos.average_cost if cur_pos else px
         new_avg_cost = ((cur_qty * old_cost) + (trade_qty * px)) / new_qty
 
-        store._conn.execute(
-            """
-            INSERT OR REPLACE INTO managed_portfolio_positions (
-                portfolio_id, symbol, quantity, average_cost, updated_at
-            ) VALUES (?, ?, ?, ?, ?)
-            """,
-            [portfolio_id, clean_sym, new_qty, new_avg_cost, now],
+        storage.set_position(
+            portfolio_id=portfolio_id,
+            symbol=clean_sym,
+            quantity=new_qty,
+            average_cost=new_avg_cost,
+            updated_at=now,
         )
 
     elif side.upper() == "SELL":
@@ -920,7 +763,7 @@ def execute_fund_trade(
         new_cash = current_cash + net_proceeds
 
         # Pre-trade simulated compliance check
-        sim_pos_val = {p.symbol: p.quantity * _get_latest_price(store, p.symbol, as_of=as_of_date) for p in status_before.positions}
+        sim_pos_val = {p.symbol: p.quantity * _get_latest_price(storage, p.symbol, as_of=as_of_date) for p in status_before.positions}
         if new_qty > 1e-6:
             sim_pos_val[clean_sym] = new_qty * px
         else:
@@ -936,33 +779,22 @@ def execute_fund_trade(
 
         # Execute SELL
         if new_qty > 1e-6:
-            store._conn.execute(
-                """
-                INSERT OR REPLACE INTO managed_portfolio_positions (
-                    portfolio_id, symbol, quantity, average_cost, updated_at
-                ) VALUES (?, ?, ?, ?, ?)
-                """,
-                [portfolio_id, clean_sym, new_qty, cur_pos.average_cost if cur_pos else px, now],
+            storage.set_position(
+                portfolio_id=portfolio_id,
+                symbol=clean_sym,
+                quantity=new_qty,
+                average_cost=cur_pos.average_cost if cur_pos else px,
+                updated_at=now,
             )
         else:
-            store._conn.execute(
-                """
-                DELETE FROM managed_portfolio_positions
-                WHERE portfolio_id = ? AND symbol = ?
-                """,
-                [portfolio_id, clean_sym],
-            )
+            storage.delete_position(portfolio_id=portfolio_id, symbol=clean_sym)
     else:
         raise ValueError(f"Invalid side: {side}. Must be 'BUY' or 'SELL'.")
 
     # Update cash
-    store._conn.execute(
-        """
-        UPDATE managed_portfolios
-        SET current_cash = ?
-        WHERE portfolio_id = ?
-        """,
-        [float(new_cash), portfolio_id],
+    storage.update_portfolio(
+        portfolio_id=portfolio_id,
+        current_cash=float(new_cash),
     )
 
     # Insert order
@@ -979,19 +811,12 @@ def execute_fund_trade(
         trigger_type=str(trigger_type),
         log_id=log_id,
     )
-    store._conn.execute(
-        """
-        INSERT INTO managed_portfolio_orders (
-            order_id, portfolio_id, timestamp, symbol, side, quantity, price, fees, rationale, trigger_type, log_id
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """,
-        [order_id, portfolio_id, now, clean_sym, side.upper(), trade_qty, px, fees, clean_rationale, str(trigger_type), log_id],
-    )
+    storage.record_order(order)
 
     # Insert decision log
     summary_text = f"Ordre {side.upper()} de {trade_qty:.2f} {clean_sym} à {px:.2f} {port.base_currency} ({trade_amt:,.2f} {port.base_currency})."
     dec_log = record_decision_log(
-        store=store,
+        store=storage,
         portfolio_id=portfolio_id,
         event_type="trade",
         summary=summary_text,
@@ -1003,21 +828,21 @@ def execute_fund_trade(
     )
 
     # Refresh live status and NAV
-    status_after = get_portfolio_live_status(store, portfolio_id, as_of_date=as_of_date)
-    store._conn.execute(
-        """
-        INSERT OR REPLACE INTO managed_portfolio_nav_history (
-            portfolio_id, timestamp, nav, cash, invested_value, daily_return
-        ) VALUES (?, ?, ?, ?, ?, ?)
-        """,
-        [portfolio_id, now, status_after.nav, status_after.cash, status_after.invested_value, 0.0],
+    status_after = get_portfolio_live_status(storage, portfolio_id, as_of_date=as_of_date)
+    storage.record_nav(
+        portfolio_id=portfolio_id,
+        timestamp=now,
+        nav=status_after.nav,
+        cash=status_after.cash,
+        invested_value=status_after.invested_value,
+        daily_return=0.0,
     )
 
     return status_after, order, dec_log
 
 
 def adjust_fund_cash(
-    store: DataStore,
+    store: DataStore | PortfolioStorage,
     portfolio_id: str,
     amount: float,
     rationale: str,
@@ -1031,14 +856,15 @@ def adjust_fund_cash(
             "Un motif d'opération (rationale) d'au moins 10 caractères est obligatoire pour l'audit réglementaire et la traçabilité des décisions."
         )
 
-    port = get_managed_portfolio(store, portfolio_id)
+    storage = as_portfolio_storage(store)
+    port = get_managed_portfolio(storage, portfolio_id)
     if not port:
         raise ValueError(f"Managed portfolio '{portfolio_id}' not found.")
 
     if abs(amount) < 1e-4:
         raise ValueError("Cash adjustment amount must be non-zero.")
 
-    status_before = get_portfolio_live_status(store, portfolio_id, as_of_date=as_of_date)
+    status_before = get_portfolio_live_status(storage, portfolio_id, as_of_date=as_of_date)
     new_cash = status_before.cash + amount
     if new_cash < 0:
         raise ValueError(
@@ -1047,20 +873,16 @@ def adjust_fund_cash(
         )
 
     now = datetime.now(UTC)
-    store._conn.execute(
-        """
-        UPDATE managed_portfolios
-        SET current_cash = ?
-        WHERE portfolio_id = ?
-        """,
-        [float(new_cash), portfolio_id],
+    storage.update_portfolio(
+        portfolio_id=portfolio_id,
+        current_cash=float(new_cash),
     )
 
     action_type = "Apport de liquidités" if amount > 0 else "Retrait de liquidités"
     summary_text = f"{action_type} de {abs(amount):,.2f} {port.base_currency} (Trésorerie résultante : {new_cash:,.2f} {port.base_currency})."
 
     dec_log = record_decision_log(
-        store=store,
+        store=storage,
         portfolio_id=portfolio_id,
         event_type="cash_adjustment",
         summary=summary_text,
@@ -1070,14 +892,14 @@ def adjust_fund_cash(
         trigger_details={"cash_delta": amount, "previous_cash": status_before.cash, "new_cash": new_cash},
     )
 
-    status_after = get_portfolio_live_status(store, portfolio_id, as_of_date=as_of_date)
-    store._conn.execute(
-        """
-        INSERT OR REPLACE INTO managed_portfolio_nav_history (
-            portfolio_id, timestamp, nav, cash, invested_value, daily_return
-        ) VALUES (?, ?, ?, ?, ?, ?)
-        """,
-        [portfolio_id, now, status_after.nav, status_after.cash, status_after.invested_value, 0.0],
+    status_after = get_portfolio_live_status(storage, portfolio_id, as_of_date=as_of_date)
+    storage.record_nav(
+        portfolio_id=portfolio_id,
+        timestamp=now,
+        nav=status_after.nav,
+        cash=status_after.cash,
+        invested_value=status_after.invested_value,
+        daily_return=0.0,
     )
 
     return status_after, dec_log
@@ -1102,7 +924,7 @@ class TriggerEvaluation:
 
 
 def evaluate_strategy_rebalance_trigger(
-    store: DataStore,
+    store: DataStore | PortfolioStorage,
     portfolio_id: str,
     as_of_date: str | None = None,
 ) -> TriggerEvaluation:
@@ -1181,7 +1003,7 @@ class DailyNavFixingRecord:
 
 
 def record_daily_nav_fixing(
-    store: DataStore,
+    store: DataStore | PortfolioStorage,
     portfolio_id: str,
     as_of_date: str | date | datetime | None = None,
 ) -> DailyNavFixingRecord:
@@ -1189,9 +1011,10 @@ def record_daily_nav_fixing(
 
     Calculates current market value of all held positions using latest available prices
     up to as_of_date, adds cash, computes daily percentage change vs previous NAV entry,
-    and idempotently records the fixing in managed_portfolio_nav_history.
+    and idempotently records the fixing in storage.
     """
-    port = get_managed_portfolio(store, portfolio_id)
+    storage = as_portfolio_storage(store)
+    port = storage.get_portfolio(portfolio_id)
     if not port:
         raise ValueError(f"Managed portfolio '{portfolio_id}' not found.")
 
@@ -1213,35 +1036,27 @@ def record_daily_nav_fixing(
         raise ValueError(f"Invalid as_of_date type: {type(as_of_date)}")
 
     # Compute status and market value of positions at this date
-    status = get_portfolio_live_status(store, portfolio_id, as_of_date=date_str)
+    status = get_portfolio_live_status(storage, portfolio_id, as_of_date=date_str)
     nav = float(status.nav)
     cash = float(status.cash)
     invested_val = float(status.invested_value)
 
     # Find previous NAV entry strictly before this fixing timestamp
-    prev_row = store._conn.execute(
-        """
-        SELECT nav FROM managed_portfolio_nav_history
-        WHERE portfolio_id = ? AND timestamp < ?
-        ORDER BY timestamp DESC LIMIT 1
-        """,
-        [portfolio_id, fixing_ts],
-    ).fetchone()
-
-    if prev_row and prev_row[0] is not None and float(prev_row[0]) > 0.0:
-        prev_nav = float(prev_row[0])
+    prev_rec = storage.get_latest_nav(portfolio_id, before_timestamp=fixing_ts)
+    if prev_rec and prev_rec.get("nav") is not None and float(prev_rec["nav"]) > 0.0:
+        prev_nav = float(prev_rec["nav"])
         daily_ret = (nav / prev_nav) - 1.0
     else:
         daily_ret = 0.0
 
-    # Idempotent write to DuckDB
-    store._conn.execute(
-        """
-        INSERT OR REPLACE INTO managed_portfolio_nav_history (
-            portfolio_id, timestamp, nav, cash, invested_value, daily_return
-        ) VALUES (?, ?, ?, ?, ?, ?)
-        """,
-        [portfolio_id, fixing_ts, nav, cash, invested_val, daily_ret],
+    # Idempotent write to storage
+    storage.record_nav(
+        portfolio_id=portfolio_id,
+        timestamp=fixing_ts,
+        nav=nav,
+        cash=cash,
+        invested_value=invested_val,
+        daily_return=daily_ret,
     )
 
     return DailyNavFixingRecord(
@@ -1257,7 +1072,7 @@ def record_daily_nav_fixing(
 
 
 def record_all_funds_daily_nav_fixing(
-    store: DataStore,
+    store: DataStore | PortfolioStorage,
     as_of_date: str | date | datetime | None = None,
 ) -> list[DailyNavFixingRecord]:
     """Execute end-of-day NAV mark-to-market fixing for all active managed funds."""
@@ -1268,5 +1083,6 @@ def record_all_funds_daily_nav_fixing(
         rec = record_daily_nav_fixing(store, p.portfolio_id, as_of_date=as_of_date)
         records.append(rec)
     return records
+
 
 

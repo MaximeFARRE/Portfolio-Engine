@@ -1898,6 +1898,7 @@ class PostgresPortfolioStore(PortfolioStorage):
 
 def as_portfolio_storage(store: DataStore | PortfolioStorage) -> PortfolioStorage:
     """Normalize a DataStore or PortfolioStorage into a uniform PortfolioStorage contract."""
-    if isinstance(store, PortfolioStorage):
+    if isinstance(store, PortfolioStorage) or (hasattr(store, "get_portfolio") and hasattr(store, "list_portfolios")):
         return store
     return DuckDBPortfolioStore(store)
+
