@@ -147,3 +147,80 @@ L'agent est responsable de l'implémentation technique, des tests et de la docum
 **Tests :** lancement local, build Vercel de preview, authentification, accès interdit sans session, parcours de lecture d'un portefeuille live.
 
 **Acceptation :** l'UI conserve son apparence et affiche un portefeuille live depuis Supabase, sans DuckDB persistant dans Vercel.
+
+### Lot 5 — Runner daily simulated live
+
+**Objectif :** automatiser une stratégie simple alors que le Mac est éteint.
+
+**Travail de l'agent :**
+
+- implémenter un runner court : fraîcheur des données, signal, contrôle du mandat, transactions virtuelles, calcul NAV et journalisation ;
+- définir précisément les dates : observation, publication/disponibilité, décision, exécution et valorisation ;
+- mettre en place une table de runs et un verrou transactionnel ;
+- rendre le runner idempotent et capable de reprendre un échec sans doubler une transaction ;
+- prévoir les jours non ouvrés, les données absentes, les révisions macro et les prix indisponibles ;
+- fixer une limite de durée et instrumenter durée, source de données et erreurs.
+
+**Tests :** double déclenchement, interruption avant/après ordre, marché fermé, données périmées, prix manquant, transaction non conforme et cas de coût explicite.
+
+**Acceptation :** un run peut être rejoué sans doublon et son résultat est totalement traçable.
+
+### Lot 6 — Ordonnancement et reprise
+
+**Objectif :** déclencher le runner avec un mécanisme unique et contrôlé.
+
+**Décision technique :**
+
+- Vercel Cron Hobby est acceptable uniquement pour un run quotidien tolérant une fenêtre d'environ une heure ;
+- si une heure précise ou plusieurs tentatives quotidiennes sont nécessaires, Supabase Cron déclenche un endpoint Vercel interne protégé ;
+- un seul planificateur est activé par stratégie et environnement.
+
+**Travail de l'agent :**
+
+- implémenter l'endpoint interne protégé par secret ;
+- créer une politique de relance explicite, jamais une répétition aveugle ;
+- produire un contrôle de fin de journée qui détecte l'absence de run attendu ;
+- documenter les limites Free et la procédure de reprise manuelle.
+
+**Tests :** requête cron sans secret refusée, exécution dupliquée refusée, relance d'un échec autorisée selon l'état, run manquant détecté.
+
+**Acceptation :** aucun run ne dépend du Mac et un incident est visible puis récupérable.
+
+### Lot 7 — Pilotage, reporting et sauvegardes
+
+**Objectif :** transformer les données live en outil de gestion et en track record présentable.
+
+**Travail de l'agent :**
+
+- afficher statut, fraîcheur, expositions, risques, NAV, ordres et historique de runs ;
+- distinguer sans ambiguïté backtest, hors-échantillon et simulated live ;
+- stocker les factsheets générées dans Supabase Storage avec leurs métadonnées et leur version ;
+- planifier des exports/restaurations de test de la base et des fichiers critiques ;
+- ajouter des alertes applicatives pour données manquantes, échec de run et limites de risque.
+
+**Tests :** factsheet reliée à une version précise, téléchargement autorisé seulement à l'utilisateur concerné, restauration testée, alertes correctement déclenchées.
+
+**Acceptation :** un portefeuille modèle possède un historique mensuel vérifiable, exportable et récupérable.
+
+## Décisions produit à obtenir avant le lot 5
+
+1. Premier portefeuille modèle, univers et benchmark.
+2. Devise de référence et capital initial virtuel.
+3. Horaire de décision, calendrier de marché et règle de prix d'exécution.
+4. Hypothèses de coûts, spreads, taxes et frais de gestion.
+5. Seuils initiaux de risque et conditions de suspension.
+6. Niveau de précision requis : run quotidien tolérant une fenêtre horaire ou horaire strict.
+
+## Définition de réussite du premier pilote
+
+Le pilote est réussi lorsque :
+
+- l'UI actuelle est accessible sur Vercel et protégée par authentification ;
+- le Mac peut être éteint ;
+- une stratégie explicitement publiée s'exécute au moins quotidiennement ;
+- chaque exécution possède sa version, ses données, ses horodatages et son résultat ;
+- aucune transaction virtuelle ne peut être dupliquée ;
+- les positions, la NAV et les alertes sont consultables ;
+- l'historique ne peut pas être réécrit lors d'une mise à jour de stratégie ;
+- un échec et une restauration sont démontrés sur un environnement de test ;
+- aucune clé sensible n'est présente dans le navigateur ou dans le dépôt.
