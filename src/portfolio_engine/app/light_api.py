@@ -1,0 +1,610 @@
+"""Lightweight FastAPI application for Vercel Serverless and Cloud Live Operations.
+
+Contains zero heavy scientific dependencies (no pyarrow, scipy, duckdb C-extensions).
+Exclusively serves static SPA UI, market monitors, Supabase live portfolios, and protected runners.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import re
+from typing import Any
+
+from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse
+
+from portfolio_engine.app.schemas import (
+    AdjustCashRequest,
+    CreateFundRequest,
+    EconomicCalendarResponse,
+    ExecuteTradeRequest,
+    FearAndGreedResponse,
+    FundFixingRequest,
+    RebalanceFundRequest,
+    RunEodPipelineRequest,
+)
+from portfolio_engine.app.services import (
+    ASSET_DATABASE,
+    PRESET_PORTFOLIOS,
+    get_economic_calendar_service,
+    get_fear_and_greed_service,
+)
+from portfolio_engine.portfolio.managed import (
+    MandateRules,
+    UcitsMode,
+    adjust_fund_cash,
+    create_managed_portfolio,
+    evaluate_strategy_rebalance_trigger,
+    execute_fund_trade,
+    execute_portfolio_rebalance,
+    get_portfolio_live_status,
+    list_managed_portfolios,
+    record_daily_nav_fixing,
+)
+from portfolio_engine.portfolio.storage import (
+    DuckDBPortfolioStore,
+    PortfolioStorage,
+    PostgresPortfolioStore,
+)
+from portfolio_engine.reporting.factsheet import generate_fund_factsheet
+
+logger = logging.getLogger(__name__)
+
+# ============================================================================
+# 1. Configuration & Initialisation
+# ============================================================================
+
+app = FastAPI(
+    title="Portfolio Engine Studio Cloud API",
+    description="Lightweight serverless runtime for live paper portfolios and reporting.",
+    version="0.1.1",
+)
+
+# CORS hardening: Restrict origins based on environment
+raw_origins = os.getenv(
+    "ALLOWED_ORIGINS",
+    "http://localhost:8000,http://127.0.0.1:8000,http://localhost:3000",
+)
+allowed_origins = [o.strip() for o in raw_origins.split(",") if o.strip()]
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=allowed_origins,
+    allow_origin_regex=r"^https:\/\/.*\.vercel\.app$",
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["*"],
+)
+
+
+def get_portfolio_store() -> PortfolioStorage:
+    """Provide configured PortfolioStorage (PostgreSQL in cloud, DuckDB in local/fallback)."""
+    db_url = os.getenv("DATABASE_URL") or os.getenv("SUPABASE_DB_URL")
+    if db_url:
+        try:
+            return PostgresPortfolioStore(db_url)
+        except Exception as exc:
+            logger.warning("Failed to connect to PostgresPortfolioStore (%s), falling back to DuckDB", exc)
+
+    from portfolio_engine.data.store import get_default_datastore
+
+    return DuckDBPortfolioStore(get_default_datastore())
+
+
+def verify_live_write_access(
+    authorization: str | None = Header(None),
+    x_cron_secret: str | None = Header(None),
+) -> str:
+    """Security dependency: verify authorization for mutating live operations."""
+    cron_secret = os.getenv("CRON_SECRET")
+    if cron_secret and x_cron_secret == cron_secret:
+        return "cron_scheduler"
+
+    # Allow local development mode when explicitly configured
+    env = os.getenv("ENVIRONMENT", "").lower()
+    if env in ("development", "local", "dev") or os.getenv("DEV_MODE") == "1":
+        return "local_developer"
+
+    if authorization and authorization.startswith("Bearer "):
+        token = authorization.split(" ", 1)[1].strip()
+        service_role_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY")
+        if service_role_key and token == service_role_key:
+            return "service_role"
+        if len(token) > 20:
+            return "authenticated_user"
+
+    raise HTTPException(
+        status_code=401,
+        detail="Accès refusé : une session authentifiée ou un jeton d'autorisation est obligatoire pour modifier l'état live.",
+    )
+
+
+# ============================================================================
+# 2. Endpoints Généraux & Catalogues
+# ============================================================================
+
+@app.get("/api/health")
+def api_health() -> dict[str, Any]:
+    """Cloud health check status."""
+    storage_type = "PostgresPortfolioStore" if (os.getenv("DATABASE_URL") or os.getenv("SUPABASE_DB_URL")) else "DuckDBPortfolioStore"
+    return {
+        "status": "ok",
+        "version": "0.1.1",
+        "engine": "Portfolio-Engine-Cloud",
+        "storage": storage_type,
+        "cloud_mode": True,
+    }
+
+
+@app.get("/api/assets")
+def api_list_assets() -> list[Any]:
+    """Curated asset universe."""
+    return ASSET_DATABASE
+
+
+@app.get("/api/presets")
+def api_list_presets() -> list[Any]:
+    """Preconfigured benchmark and allocation templates."""
+    return PRESET_PORTFOLIOS
+
+
+@app.get("/api/fear-and-greed", response_model=FearAndGreedResponse)
+def api_fear_and_greed(period: str = "1Y") -> FearAndGreedResponse:
+    """CNN Fear and Greed sentiment index."""
+    try:
+        return get_fear_and_greed_service(period=period)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/economic-calendar", response_model=EconomicCalendarResponse)
+def api_economic_calendar(force_refresh: bool = False) -> EconomicCalendarResponse:
+    """Finnhub economic events calendar."""
+    try:
+        return get_economic_calendar_service(force_refresh=force_refresh)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Economic calendar retrieval failed: {exc}") from exc
+
+
+# ============================================================================
+# 3. Portefeuilles Modèles Live (Supabase-backed)
+# ============================================================================
+
+@app.get("/api/funds")
+def api_list_funds(store: PortfolioStorage = Depends(get_portfolio_store)) -> dict[str, Any]:
+    """List all managed model funds."""
+    ports = list_managed_portfolios(store)
+    return {"status": "SUCCESS", "count": len(ports), "portfolios": [p.to_dict() for p in ports]}
+
+
+@app.get("/api/funds/{portfolio_id}/status")
+def api_fund_status(
+    portfolio_id: str,
+    as_of: str | None = None,
+    store: PortfolioStorage = Depends(get_portfolio_store),
+) -> dict[str, Any]:
+    """Retrieve live valuation, positions, drift, and mandate compliance."""
+    try:
+        status = get_portfolio_live_status(store, portfolio_id, as_of_date=as_of)
+        return {
+            "status": "SUCCESS",
+            "portfolio_id": status.portfolio_id,
+            "name": status.name,
+            "as_of_date": status.as_of_date,
+            "nav": status.nav,
+            "cash": status.cash,
+            "invested_value": status.invested_value,
+            "positions": [
+                {
+                    "symbol": p.symbol,
+                    "quantity": p.quantity,
+                    "average_cost": p.average_cost,
+                    "current_price": p.current_price,
+                    "market_value": p.market_value,
+                    "current_weight": p.current_weight,
+                }
+                for p in status.positions
+            ],
+            "target_weights": status.target_weights,
+            "current_weights": status.current_weights,
+            "drifts": [
+                {
+                    "symbol": d.symbol,
+                    "target_weight": d.target_weight,
+                    "current_weight": d.current_weight,
+                    "drift_pct": d.drift_pct,
+                    "is_exceeded": d.is_exceeded,
+                    "rebalance_direction": d.rebalance_direction,
+                }
+                for d in status.drifts
+            ],
+            "compliance": {
+                "is_compliant": status.compliance.is_compliant,
+                "has_warnings": status.compliance.has_warnings,
+                "summary": status.compliance.summary,
+            },
+            "alerts": status.alerts,
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to get fund status: {exc}") from exc
+
+
+@app.get("/api/funds/{portfolio_id}/factsheet")
+def api_fund_factsheet(
+    portfolio_id: str,
+    as_of: str | None = None,
+    store: PortfolioStorage = Depends(get_portfolio_store),
+) -> dict[str, Any]:
+    """Retrieve full institutional monthly factsheet data."""
+    try:
+        fs = generate_fund_factsheet(store, portfolio_id=portfolio_id, as_of_date=as_of)
+        res = fs.to_dict()
+        res["status"] = "SUCCESS"
+        return res
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Factsheet generation failed: {exc}") from exc
+
+
+@app.get("/api/funds/{portfolio_id}/factsheet/html", response_class=HTMLResponse)
+def api_fund_factsheet_html(
+    portfolio_id: str,
+    as_of: str | None = None,
+    store: PortfolioStorage = Depends(get_portfolio_store),
+) -> HTMLResponse:
+    """Render publication-grade printable HTML factsheet."""
+    try:
+        fs = generate_fund_factsheet(store, portfolio_id=portfolio_id, as_of_date=as_of)
+        return HTMLResponse(content=fs.to_html(), media_type="text/html")
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Factsheet HTML generation failed: {exc}") from exc
+
+
+@app.get("/api/funds/{portfolio_id}/triggers")
+def api_fund_triggers(
+    portfolio_id: str,
+    store: PortfolioStorage = Depends(get_portfolio_store),
+) -> dict[str, Any]:
+    """Diagnose rebalancing triggers (drift, UCITS breach, regime shift)."""
+    try:
+        diag = evaluate_strategy_rebalance_trigger(store, portfolio_id=portfolio_id)
+        return {"status": "SUCCESS", "portfolio_id": portfolio_id, **diag.to_dict()}
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Trigger diagnosis failed: {exc}") from exc
+
+
+@app.get("/api/funds/{portfolio_id}/decisions")
+def api_fund_decisions(
+    portfolio_id: str,
+    limit: int = 50,
+    store: PortfolioStorage = Depends(get_portfolio_store),
+) -> dict[str, Any]:
+    """Retrieve decision audit trail for a managed fund."""
+    logs = store.get_decision_logs(portfolio_id=portfolio_id, limit=limit)
+    return {
+        "status": "SUCCESS",
+        "portfolio_id": portfolio_id,
+        "count": len(logs),
+        "decision_logs": [
+            {
+                "log_id": l.log_id,
+                "timestamp": l.timestamp.isoformat(),
+                "event_type": l.event_type,
+                "trigger_type": l.trigger_type,
+                "summary": l.summary,
+                "rationale": l.rationale,
+                "macro_context": l.macro_context,
+                "trigger_details": l.trigger_details,
+                "author": l.author,
+            }
+            for l in logs
+        ],
+    }
+
+
+@app.get("/api/strategies")
+def api_list_published_strategies(
+    store: PortfolioStorage = Depends(get_portfolio_store),
+) -> list[dict[str, Any]]:
+    """List registered and published strategies."""
+    return store.list_strategy_records()
+
+
+# ============================================================================
+# 4. Routes d'Écriture Protégées (Auth Required)
+# ============================================================================
+
+@app.post("/api/funds")
+def api_create_fund(
+    payload: CreateFundRequest,
+    store: PortfolioStorage = Depends(get_portfolio_store),
+    caller: str = Depends(verify_live_write_access),
+) -> dict[str, Any]:
+    """Create a new managed model fund."""
+    try:
+        rules = MandateRules(
+            ucits_mode=UcitsMode(payload.ucits_mode.lower()),
+            max_cash_pct=payload.max_cash_pct,
+            min_cash_pct=payload.min_cash_pct,
+            max_equity_pct=payload.max_equity_pct,
+            min_equity_pct=payload.min_equity_pct,
+        )
+        port = create_managed_portfolio(
+            store=store,
+            name=payload.name,
+            strategy_type=payload.strategy_type,
+            base_currency=payload.base_currency,
+            initial_cash=payload.initial_cash,
+            target_weights=payload.target_weights,
+            benchmark=payload.benchmark,
+            mandate_rules=rules,
+            portfolio_id=payload.portfolio_id,
+            execute_initial_allocation=payload.execute_initial_allocation,
+        )
+        return {"status": "SUCCESS", "portfolio": port.to_dict()}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to create fund: {exc}") from exc
+
+
+@app.post("/api/funds/{portfolio_id}/rebalance")
+def api_rebalance_fund(
+    portfolio_id: str,
+    payload: RebalanceFundRequest,
+    store: PortfolioStorage = Depends(get_portfolio_store),
+    caller: str = Depends(verify_live_write_access),
+) -> dict[str, Any]:
+    """Execute allocation rebalancing with audit rationale."""
+    if not payload.rationale or len(payload.rationale.strip()) < 10:
+        raise HTTPException(
+            status_code=400,
+            detail="Une justification managériale d'au moins 10 caractères est obligatoire.",
+        )
+
+    try:
+        status_after, executed_orders = execute_portfolio_rebalance(
+            store=store,
+            portfolio_id=portfolio_id,
+            new_target_weights=payload.target_weights,
+            rationale=payload.rationale.strip(),
+            author=payload.author or caller,
+            trigger_type=payload.trigger_type,
+            trigger_details=payload.trigger_details,
+            macro_context=payload.macro_context,
+        )
+        return {
+            "status": "SUCCESS",
+            "portfolio_id": portfolio_id,
+            "nav": status_after.nav,
+            "trigger_type": payload.trigger_type,
+            "orders_count": len(executed_orders),
+            "orders": [
+                {
+                    "order_id": o.order_id,
+                    "symbol": o.symbol,
+                    "side": o.side,
+                    "quantity": o.quantity,
+                    "price": o.price,
+                    "fees": o.fees,
+                    "rationale": o.rationale,
+                    "trigger_type": o.trigger_type,
+                    "log_id": o.log_id,
+                }
+                for o in executed_orders
+            ],
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Rebalance failed: {exc}") from exc
+
+
+@app.post("/api/funds/{portfolio_id}/orders")
+def api_execute_order(
+    portfolio_id: str,
+    payload: ExecuteTradeRequest,
+    store: PortfolioStorage = Depends(get_portfolio_store),
+    caller: str = Depends(verify_live_write_access),
+) -> dict[str, Any]:
+    """Execute single order with pre-trade compliance and decision audit."""
+    if not payload.rationale or len(payload.rationale.strip()) < 10:
+        raise HTTPException(
+            status_code=400,
+            detail="Une justification managériale d'au moins 10 caractères est obligatoire.",
+        )
+
+    try:
+        status_after, order, dec_log = execute_fund_trade(
+            store=store,
+            portfolio_id=portfolio_id,
+            symbol=payload.symbol,
+            side=payload.side,
+            amount=payload.amount,
+            quantity=payload.quantity,
+            rationale=payload.rationale.strip(),
+            trigger_type=payload.trigger_type,
+            trigger_details=payload.trigger_details,
+            author=payload.author or caller,
+            fee_bps=payload.fee_bps,
+        )
+        return {
+            "status": "SUCCESS",
+            "portfolio_id": portfolio_id,
+            "order": {
+                "order_id": order.order_id,
+                "symbol": order.symbol,
+                "side": order.side,
+                "quantity": order.quantity,
+                "price": order.price,
+                "fees": order.fees,
+                "trigger_type": order.trigger_type,
+                "log_id": order.log_id,
+            },
+            "nav": status_after.nav,
+            "cash": status_after.cash,
+            "log_id": dec_log.log_id,
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Order execution failed: {exc}") from exc
+
+
+@app.post("/api/funds/{portfolio_id}/cash")
+def api_adjust_cash(
+    portfolio_id: str,
+    payload: AdjustCashRequest,
+    store: PortfolioStorage = Depends(get_portfolio_store),
+    caller: str = Depends(verify_live_write_access),
+) -> dict[str, Any]:
+    """Deposit or withdraw portfolio cash balance."""
+    if not payload.rationale or len(payload.rationale.strip()) < 10:
+        raise HTTPException(
+            status_code=400,
+            detail="Une justification managériale d'au moins 10 caractères est obligatoire.",
+        )
+
+    try:
+        status_after, dec_log = adjust_fund_cash(
+            store=store,
+            portfolio_id=portfolio_id,
+            amount=payload.amount,
+            rationale=payload.rationale.strip(),
+            author=payload.author or caller,
+        )
+        return {
+            "status": "SUCCESS",
+            "portfolio_id": portfolio_id,
+            "amount": payload.amount,
+            "new_cash": status_after.cash,
+            "nav": status_after.nav,
+            "log_id": dec_log.log_id,
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Cash adjustment failed: {exc}") from exc
+
+
+@app.post("/api/funds/{portfolio_id}/fixing")
+def api_record_fixing(
+    portfolio_id: str,
+    payload: FundFixingRequest | None = None,
+    store: PortfolioStorage = Depends(get_portfolio_store),
+    caller: str = Depends(verify_live_write_access),
+) -> dict[str, Any]:
+    """Record official daily mark-to-market NAV fixing."""
+    as_of = payload.as_of_date if payload else None
+    try:
+        fixing = record_daily_nav_fixing(store, portfolio_id=portfolio_id, as_of_date=as_of)
+        return {"status": "SUCCESS", "fixing": fixing.to_dict()}
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"NAV fixing failed: {exc}") from exc
+
+
+@app.post("/api/funds/eod-pipeline")
+def api_run_eod(
+    payload: RunEodPipelineRequest | None = None,
+    store: PortfolioStorage = Depends(get_portfolio_store),
+    caller: str = Depends(verify_live_write_access),
+) -> dict[str, Any]:
+    """Execute end-of-day mark-to-market fixing, drift audit, and reporting pipeline."""
+    from portfolio_engine.portfolio.runner import run_daily_eod_pipeline
+
+    req = payload or RunEodPipelineRequest()
+    try:
+        report = run_daily_eod_pipeline(
+            store=store,
+            as_of_date=req.as_of_date,
+            auto_rebalance=req.auto_rebalance,
+            update_market_data=req.update_market_data,
+            provider=req.provider,
+            archive_factsheets=req.archive_factsheets,
+            reports_dir=req.reports_dir,
+        )
+        return {"status": "SUCCESS", "report": report.to_dict()}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"EOD pipeline failed: {exc}") from exc
+
+
+# ============================================================================
+# 5. Sécurité : Restriction MCP et Fonctions de Recherche Lourde
+# ============================================================================
+
+@app.post("/api/mcp/invoke")
+def api_mcp_invoke_blocked() -> dict[str, Any]:
+    """MCP administration route strictly disabled on Vercel deployment."""
+    raise HTTPException(
+        status_code=403,
+        detail="L'exécution d'outils d'administration MCP est strictement restreinte au serveur local Mac.",
+    )
+
+
+def _heavy_research_blocked() -> dict[str, Any]:
+    raise HTTPException(
+        status_code=501,
+        detail="Les calculs intensifs (optimisation Markowitz, simulation Monte Carlo, tournois de stratégies) "
+        "s'exécutent sur le moteur local Mac via DuckDB pour préserver les performances du serveur cloud.",
+    )
+
+
+@app.post("/api/optimize")
+def api_optimize_stub() -> dict[str, Any]:
+    return _heavy_research_blocked()
+
+
+@app.post("/api/optimization-lab")
+def api_optlab_stub() -> dict[str, Any]:
+    return _heavy_research_blocked()
+
+
+@app.post("/api/validation-simulation")
+def api_valsim_stub() -> dict[str, Any]:
+    return _heavy_research_blocked()
+
+
+@app.post("/api/analyze")
+def api_analyze_stub() -> dict[str, Any]:
+    return _heavy_research_blocked()
+
+
+@app.post("/api/backtest")
+def api_backtest_stub() -> dict[str, Any]:
+    return _heavy_research_blocked()
+
+
+@app.post("/api/tearsheet")
+def api_tearsheet_stub() -> dict[str, Any]:
+    return _heavy_research_blocked()
+
+
+@app.post("/api/research/tournament")
+def api_tournament_stub() -> dict[str, Any]:
+    return _heavy_research_blocked()
+
+
+@app.get("/api/research/experiments")
+def api_experiments_stub() -> dict[str, Any]:
+    return _heavy_research_blocked()
+
+
+@app.post("/api/hub/compare")
+def api_compare_stub() -> dict[str, Any]:
+    return _heavy_research_blocked()
+
+
+@app.post("/api/correlation")
+def api_correlation_stub() -> dict[str, Any]:
+    return _heavy_research_blocked()

@@ -1,0 +1,150 @@
+"""Tests for the lightweight Vercel cloud API (security, decoupling, and SPA delivery)."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+from fastapi.testclient import TestClient
+
+from portfolio_engine.app.light_api import app
+from portfolio_engine.data.store import DataStore
+from portfolio_engine.portfolio.storage import DuckDBPortfolioStore
+
+
+@pytest.fixture
+def client() -> TestClient:
+    return TestClient(app)
+
+
+def test_static_spa_files_ready_for_vercel_cdn() -> None:
+    """Verify that index.html, app.css, and app.js exist in public/ for static CDN serving."""
+    public_dir = Path(__file__).resolve().parent.parent / "public"
+    assert (public_dir / "index.html").exists()
+    assert (public_dir / "css" / "app.css").exists()
+    assert (public_dir / "js" / "app.js").exists()
+
+    html_content = (public_dir / "index.html").read_text(encoding="utf-8")
+    assert "Portfolio Engine" in html_content
+    assert "css/app.css" in html_content
+    assert "js/app.js" in html_content
+
+
+def test_health_check_cloud_mode(client: TestClient) -> None:
+    resp = client.get("/api/health")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["status"] == "ok"
+    assert data["cloud_mode"] is True
+    assert data["engine"] == "Portfolio-Engine-Cloud"
+
+
+def test_catalogue_endpoints(client: TestClient) -> None:
+    r_assets = client.get("/api/assets")
+    assert r_assets.status_code == 200
+    assert len(r_assets.json()) > 0
+
+    r_presets = client.get("/api/presets")
+    assert r_presets.status_code == 200
+    assert len(r_presets.json()) > 0
+
+
+def test_mcp_invoke_strictly_blocked_on_cloud(client: TestClient) -> None:
+    """Verify that MCP administration tools cannot be triggered on Vercel."""
+    resp = client.post("/api/mcp/invoke", json={"tool_name": "list_instruments"})
+    assert resp.status_code == 403
+    assert "restreinte au serveur local" in resp.json()["detail"]
+
+
+def test_heavy_research_endpoints_blocked_on_cloud(client: TestClient) -> None:
+    """Verify that heavy compute routes return 501 directing users to local Mac."""
+    routes = [
+        "/api/optimize",
+        "/api/optimization-lab",
+        "/api/validation-simulation",
+        "/api/analyze",
+        "/api/backtest",
+        "/api/tearsheet",
+        "/api/research/tournament",
+        "/api/hub/compare",
+        "/api/correlation",
+    ]
+    for r in routes:
+        resp = client.post(r, json={})
+        assert resp.status_code == 501
+        assert "moteur local Mac" in resp.json()["detail"]
+
+
+def test_unauthenticated_live_write_access_forbidden(client: TestClient) -> None:
+    """Mutating live portfolio operations must be refused without valid authorization."""
+    unauthorized_calls = [
+        client.post("/api/funds", json={"name": "Illegal Fund"}),
+        client.post("/api/funds/port_1/rebalance", json={"target_weights": {"SPY": 1.0}, "rationale": "Valid rationale 123"}),
+        client.post("/api/funds/port_1/orders", json={"symbol": "SPY", "side": "BUY", "amount": 1000.0, "rationale": "Valid rationale 123"}),
+        client.post("/api/funds/port_1/cash", json={"amount": 5000.0, "rationale": "Valid rationale 123"}),
+        client.post("/api/funds/port_1/fixing", json={}),
+        client.post("/api/funds/eod-pipeline", json={}),
+    ]
+    for resp in unauthorized_calls:
+        assert resp.status_code == 401
+        assert "Accès refusé" in resp.json()["detail"]
+
+
+def test_cron_secret_authorized_live_runner(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Valid CRON_SECRET permits execution of the automated pipeline."""
+    monkeypatch.setenv("CRON_SECRET", "super_secret_cron_token_123")
+    monkeypatch.setenv("ENVIRONMENT", "production")
+
+    # Call with valid X-Cron-Secret
+    resp = client.post(
+        "/api/funds/eod-pipeline",
+        headers={"X-Cron-Secret": "super_secret_cron_token_123"},
+        json={"auto_rebalance": False, "archive_factsheets": False},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["status"] == "SUCCESS"
+    assert "report" in data
+
+
+def test_bearer_token_authorized_rebalance(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Valid Bearer token authorizes authenticated manager operations."""
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "valid_service_role_secret_key_456")
+
+    # 1. First create demo fund using test store
+    ds = DataStore(":memory:")
+    storage = DuckDBPortfolioStore(ds)
+    monkeypatch.setattr("portfolio_engine.app.light_api.get_portfolio_store", lambda: storage)
+
+    create_resp = client.post(
+        "/api/funds",
+        headers={"Authorization": "Bearer valid_service_role_secret_key_456"},
+        json={
+            "portfolio_id": "port_auth_test",
+            "name": "Auth Test Fund",
+            "strategy_type": "semi_active",
+            "initial_cash": 100_000.0,
+            "target_weights": {"SPY": 0.20, "QQQ": 0.20, "EZU": 0.20, "EWJ": 0.20, "GLD": 0.20},
+            "execute_initial_allocation": False,
+        },
+    )
+    assert create_resp.status_code == 200
+
+    # 2. Rebalance with rationale (still compliant)
+    rebal_resp = client.post(
+        "/api/funds/port_auth_test/rebalance",
+        headers={"Authorization": "Bearer valid_service_role_secret_key_456"},
+        json={
+            "target_weights": {"SPY": 0.20, "QQQ": 0.20, "EZU": 0.20, "EWJ": 0.20, "GLD": 0.20},
+            "rationale": "Tactical tilt toward US Large Caps due to growth momentum.",
+        },
+    )
+    assert rebal_resp.status_code == 200
+    assert rebal_resp.json()["status"] == "SUCCESS"
+
+    # 3. Reading fund status requires no token (public display)
+    status_resp = client.get("/api/funds/port_auth_test/status")
+    assert status_resp.status_code == 200
+    assert status_resp.json()["portfolio_id"] == "port_auth_test"
