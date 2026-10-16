@@ -1,9 +1,14 @@
 """Data storage, ingestion providers, and total return calculation."""
 
-from portfolio_engine.data.loaders import (
-    load_yahoo_adjusted_close,
-    load_yahoo_close,
-)
+try:
+    from portfolio_engine.data.loaders import (
+        load_yahoo_adjusted_close,
+        load_yahoo_close,
+    )
+except (ImportError, ModuleNotFoundError):
+    load_yahoo_adjusted_close = None  # type: ignore[assignment]
+    load_yahoo_close = None  # type: ignore[assignment]
+
 from portfolio_engine.data.providers import (
     AlfredProvider,
     BaseDataProvider,
@@ -20,8 +25,16 @@ from portfolio_engine.data.resolver import (
     ResolvedListing,
     validate_isin,
 )
-from portfolio_engine.data.store import DataStore, get_default_datastore
-from portfolio_engine.data.total_return import compute_total_return_series
+try:
+    from portfolio_engine.data.store import DataStore, get_default_datastore
+except (ImportError, ModuleNotFoundError):
+    DataStore = None  # type: ignore[assignment]
+    get_default_datastore = None  # type: ignore[assignment]
+
+try:
+    from portfolio_engine.data.total_return import compute_total_return_series
+except (ImportError, ModuleNotFoundError):
+    compute_total_return_series = None  # type: ignore[assignment]
 from portfolio_engine.data.types import (
     AssetClass,
     CorporateAction,
