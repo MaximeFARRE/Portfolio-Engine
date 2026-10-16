@@ -287,7 +287,7 @@ def execute_live_eod_run(
             prices[sym] = float(px)
 
             # Check staleness if DuckDB store with market_bars table
-            if hasattr(store, "_conn"):
+            if hasattr(store, "_conn") and hasattr(store._conn, "execute") and type(store).__name__ in ("DataStore", "DuckDBPortfolioStore"):
                 try:
                     row_bar = store._conn.execute(
                         "SELECT max(timestamp) FROM market_bars WHERE symbol = ? AND timestamp <= ?",
@@ -304,6 +304,7 @@ def execute_live_eod_run(
                     raise
                 except Exception:
                     pass
+
 
         # 6. Current portfolio valuation before trade simulation
         current_holdings = {pos.symbol: pos for pos in holdings}
