@@ -13,11 +13,12 @@ from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, date, datetime
 from enum import StrEnum
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
-import pandas as pd
-
-from portfolio_engine.data.store import DataStore
+if TYPE_CHECKING:
+    from portfolio_engine.data.store import DataStore
+else:
+    DataStore = Any
 from portfolio_engine.portfolio.benchmark import CompositeBenchmarkSpec
 from portfolio_engine.portfolio.mandate import (
     ComplianceReport,

@@ -48,7 +48,6 @@ from portfolio_engine.portfolio.storage import (
     PortfolioStorage,
     PostgresPortfolioStore,
 )
-from portfolio_engine.reporting.factsheet import generate_fund_factsheet
 
 logger = logging.getLogger(__name__)
 
@@ -286,10 +285,19 @@ def api_fund_factsheet(
 ) -> dict[str, Any]:
     """Retrieve full institutional monthly factsheet data."""
     try:
+        try:
+            from portfolio_engine.reporting.factsheet import generate_fund_factsheet
+        except (ImportError, ModuleNotFoundError):
+            raise HTTPException(
+                status_code=501,
+                detail="Factsheet generation requires local research dependencies (numpy/pandas).",
+            )
         fs = generate_fund_factsheet(store, portfolio_id=portfolio_id, as_of_date=as_of)
         res = fs.to_dict()
         res["status"] = "SUCCESS"
         return res
+    except HTTPException:
+        raise
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except Exception as exc:
@@ -304,8 +312,17 @@ def api_fund_factsheet_html(
 ) -> HTMLResponse:
     """Render publication-grade printable HTML factsheet."""
     try:
+        try:
+            from portfolio_engine.reporting.factsheet import generate_fund_factsheet
+        except (ImportError, ModuleNotFoundError):
+            raise HTTPException(
+                status_code=501,
+                detail="Factsheet HTML generation requires local research dependencies (numpy/pandas).",
+            )
         fs = generate_fund_factsheet(store, portfolio_id=portfolio_id, as_of_date=as_of)
         return HTMLResponse(content=fs.to_html(), media_type="text/html")
+    except HTTPException:
+        raise
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except Exception as exc:

@@ -12,17 +12,20 @@ from dataclasses import dataclass, field
 from math import isclose, isfinite, sqrt
 from typing import Any, Literal
 
-import numpy as np
-import pandas as pd
+try:
+    import numpy as np
+    import pandas as pd
 
-from portfolio_engine.analytics.returns import (
-    annualized_volatility,
-    cagr,
-    maximum_drawdown,
-    sharpe_ratio,
-    simple_returns,
-)
-from portfolio_engine.factors.models import capm_regression
+    from portfolio_engine.analytics.returns import (
+        annualized_volatility,
+        cagr,
+        maximum_drawdown,
+        sharpe_ratio,
+        simple_returns,
+    )
+    from portfolio_engine.factors.models import capm_regression
+except (ImportError, ModuleNotFoundError):
+    pass
 
 PERIODS_PER_YEAR = 252.0
 

@@ -17,8 +17,11 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
-from portfolio_engine.data.providers import BaseDataProvider, StooqProvider, YahooProvider
-from portfolio_engine.data.store import DataStore
+try:
+    from portfolio_engine.data.store import DataStore
+except (ImportError, ModuleNotFoundError):
+    class DataStore:  # type: ignore[no-redef]
+        pass
 from portfolio_engine.portfolio.mandate import check_mandate_compliance
 from portfolio_engine.portfolio.managed import (
     DailyNavFixingRecord,
@@ -39,7 +42,10 @@ from portfolio_engine.portfolio.storage import (
     PortfolioStorage,
     as_portfolio_storage,
 )
-from portfolio_engine.reporting.factsheet import generate_fund_factsheet
+try:
+    from portfolio_engine.reporting.factsheet import generate_fund_factsheet
+except (ImportError, ModuleNotFoundError):
+    generate_fund_factsheet = None  # type: ignore[assignment]
 
 logger = logging.getLogger(__name__)
 

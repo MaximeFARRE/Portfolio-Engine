@@ -6,13 +6,20 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from portfolio_engine.strategies.composite import SystematicStrategy
-from portfolio_engine.strategies.strategy import (
-    CovarianceMethod,
-    OptimizationStrategy,
-    PortfolioStrategy,
-    StrategyMethod,
-)
+try:
+    from portfolio_engine.strategies.composite import SystematicStrategy
+    from portfolio_engine.strategies.strategy import (
+        CovarianceMethod,
+        OptimizationStrategy,
+        PortfolioStrategy,
+        StrategyMethod,
+    )
+except (ImportError, ModuleNotFoundError):
+    SystematicStrategy = Any  # type: ignore[assignment]
+    OptimizationStrategy = Any  # type: ignore[assignment]
+    PortfolioStrategy = Any  # type: ignore[assignment]
+    StrategyMethod = str  # type: ignore[assignment]
+    CovarianceMethod = str  # type: ignore[assignment]
 
 METHOD_ALIASES: dict[str, StrategyMethod] = {
     "equal_weight": "equal_weight",
