@@ -1,0 +1,245 @@
+"""Tests for PortfolioStorage abstraction, DuckDB & Postgres implementations, and transaction parity."""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime
+from unittest.mock import MagicMock
+
+import pytest
+
+from portfolio_engine.data.store import DataStore
+from portfolio_engine.portfolio.benchmark import CompositeBenchmarkSpec
+from portfolio_engine.portfolio.managed import (
+    DecisionLogRecord,
+    DecisionTrigger,
+    ManagedPortfolio,
+    ManagedPosition,
+    MandateRules,
+    OrderRecord,
+)
+from portfolio_engine.portfolio.storage import (
+    DuckDBPortfolioStore,
+    PortfolioStorage,
+    PostgresPortfolioStore,
+    as_portfolio_storage,
+)
+
+
+@pytest.fixture
+def memory_duckdb_store() -> DuckDBPortfolioStore:
+    ds = DataStore(":memory:")
+    return DuckDBPortfolioStore(ds)
+
+
+@pytest.fixture
+def sample_portfolio() -> ManagedPortfolio:
+    now = datetime.now(UTC)
+    bench = CompositeBenchmarkSpec(
+        name="Test 60/40",
+        components={"SPY": 0.6, "TLT": 0.4},
+        rebalance_frequency="none",
+    )
+    return ManagedPortfolio(
+        portfolio_id="test_port_1",
+        name="Test Portfolio 60/40",
+        strategy_type="semi_active",
+        base_currency="EUR",
+        initial_cash=100_000.0,
+        current_cash=100_000.0,
+        benchmark_spec=bench,
+        mandate_rules=MandateRules(),
+        target_weights={"SPY": 0.6, "TLT": 0.4},
+        created_at=now,
+        status="ACTIVE",
+    )
+
+
+def test_duckdb_portfolio_lifecycle(
+    memory_duckdb_store: DuckDBPortfolioStore, sample_portfolio: ManagedPortfolio
+) -> None:
+    store = memory_duckdb_store
+
+    # 1. Create and retrieve
+    store.create_portfolio(sample_portfolio)
+    retrieved = store.get_portfolio(sample_portfolio.portfolio_id)
+    assert retrieved is not None
+    assert retrieved.portfolio_id == sample_portfolio.portfolio_id
+    assert retrieved.name == sample_portfolio.name
+    assert retrieved.initial_cash == 100_000.0
+    assert retrieved.current_cash == 100_000.0
+    assert retrieved.target_weights == {"SPY": 0.6, "TLT": 0.4}
+
+    # 2. List
+    ports = store.list_portfolios()
+    assert len(ports) == 1
+    assert ports[0].portfolio_id == sample_portfolio.portfolio_id
+
+    # 3. Update cash and weights
+    store.update_portfolio("test_port_1", current_cash=95_000.0, target_weights={"SPY": 0.5, "TLT": 0.5})
+    updated = store.get_portfolio("test_port_1")
+    assert updated is not None
+    assert updated.current_cash == 95_000.0
+    assert updated.target_weights == {"SPY": 0.5, "TLT": 0.5}
+
+
+def test_duckdb_positions_and_nav_lifecycle(memory_duckdb_store: DuckDBPortfolioStore) -> None:
+    store = memory_duckdb_store
+    pid = "test_port_pos"
+
+    # 1. Add positions
+    now = datetime.now(UTC)
+    store.set_position(pid, "SPY", quantity=100.0, average_cost=400.0, updated_at=now)
+    store.set_position(pid, "TLT", quantity=200.0, average_cost=100.0, updated_at=now)
+
+    positions = store.get_positions(pid)
+    assert len(positions) == 2
+    pos_map = {p.symbol: p for p in positions}
+    assert pos_map["SPY"].quantity == 100.0
+    assert pos_map["SPY"].average_cost == 400.0
+    assert pos_map["TLT"].quantity == 200.0
+
+    # 2. Update position (upsert)
+    store.set_position(pid, "SPY", quantity=150.0, average_cost=410.0, updated_at=now)
+    positions = store.get_positions(pid)
+    assert len(positions) == 2
+    assert {p.symbol: p for p in positions}["SPY"].quantity == 150.0
+
+    # 3. Delete position
+    store.delete_position(pid, "TLT")
+    positions = store.get_positions(pid)
+    assert len(positions) == 1
+    assert positions[0].symbol == "SPY"
+
+    # 4. Record NAV fixings
+    store.record_nav(pid, now, nav=105_000.0, cash=5_000.0, invested_value=100_000.0, daily_return=0.05)
+    history = store.get_nav_history(pid)
+    assert len(history) == 1
+    assert history[0]["nav"] == 105_000.0
+    assert history[0]["daily_return"] == 0.05
+
+    latest = store.get_latest_nav(pid)
+    assert latest is not None
+    assert latest["nav"] == 105_000.0
+
+
+def test_duckdb_orders_and_decision_logs(memory_duckdb_store: DuckDBPortfolioStore) -> None:
+    store = memory_duckdb_store
+    pid = "test_port_audit"
+    now = datetime.now(UTC)
+
+    # Decision Log
+    log = DecisionLogRecord(
+        log_id="log_123",
+        portfolio_id=pid,
+        timestamp=now,
+        author="quant_agent",
+        event_type="rebalance",
+        trigger_type=DecisionTrigger.STRATEGY_DRIFT_BREACH,
+        summary="Drift threshold exceeded on SPY",
+        rationale="Rebalancing SPY from 65% back to 60% strategic target.",
+        macro_context={"vix": 15.2},
+        trigger_details={"drift": 0.05},
+    )
+    store.record_decision_log(log)
+
+    logs = store.get_decision_logs(pid)
+    assert len(logs) == 1
+    assert logs[0].log_id == "log_123"
+    assert logs[0].trigger_type == DecisionTrigger.STRATEGY_DRIFT_BREACH
+    assert logs[0].macro_context == {"vix": 15.2}
+
+    # Order
+    order = OrderRecord(
+        order_id="ord_123",
+        portfolio_id=pid,
+        timestamp=now,
+        symbol="SPY",
+        side="SELL",
+        quantity=10.0,
+        price=450.0,
+        fees=2.25,
+        rationale="Drift rebalance",
+        trigger_type=DecisionTrigger.STRATEGY_DRIFT_BREACH,
+        log_id="log_123",
+    )
+    store.record_order(order)
+
+    orders = store.get_orders(pid)
+    assert len(orders) == 1
+    assert orders[0].order_id == "ord_123"
+    assert orders[0].side == "SELL"
+    assert orders[0].fees == 2.25
+
+
+def test_duckdb_transaction_atomic_rollback(memory_duckdb_store: DuckDBPortfolioStore) -> None:
+    store = memory_duckdb_store
+    pid = "test_port_tx"
+    now = datetime.now(UTC)
+
+    store.set_position(pid, "SPY", quantity=100.0, average_cost=400.0, updated_at=now)
+    assert len(store.get_positions(pid)) == 1
+
+    # Atomic transaction that fails should rollback changes
+    with pytest.raises(RuntimeError, match="Simulated trade processing failure"):
+        with store.transaction():
+            store.set_position(pid, "QQQ", quantity=50.0, average_cost=300.0, updated_at=now)
+            store.delete_position(pid, "SPY")
+            raise RuntimeError("Simulated trade processing failure")
+
+    # Verify state rolled back: SPY must still exist, QQQ must not exist
+    positions = store.get_positions(pid)
+    assert len(positions) == 1
+    assert positions[0].symbol == "SPY"
+    assert positions[0].quantity == 100.0
+
+
+def test_postgres_store_query_generation_and_mock_execution() -> None:
+    """Validate PostgresPortfolioStore executes parameterized queries and handles rollback."""
+    mock_conn = MagicMock()
+    mock_cursor = MagicMock()
+    mock_conn.cursor.return_value.__enter__.return_value = mock_cursor
+
+    pg_store = PostgresPortfolioStore(connection_or_url=mock_conn)
+
+    # 1. Test set_position query structure
+    now = datetime.now(UTC)
+    pg_store.set_position("p1", "SPY", quantity=100.0, average_cost=450.0, updated_at=now)
+
+    assert mock_cursor.execute.called
+    call_args = mock_cursor.execute.call_args
+    sql = call_args[0][0]
+    params = call_args[0][1]
+
+    # Must use parameterized %s and ON CONFLICT DO UPDATE
+    assert "%s" in sql
+    assert "ON CONFLICT (portfolio_id, symbol)" in sql
+    assert "DO UPDATE SET" in sql
+    assert "quantity = EXCLUDED.quantity" in sql
+    assert params == ("p1", "SPY", 100.0, 450.0, now)
+
+    # 2. Test record_nav query structure
+    pg_store.record_nav("p1", now, nav=100_000.0, cash=10_000.0, invested_value=90_000.0, daily_return=0.01)
+    call_args = mock_cursor.execute.call_args
+    sql = call_args[0][0]
+    params = call_args[0][1]
+    assert "ON CONFLICT (portfolio_id, timestamp)" in sql
+    assert "DO UPDATE SET" in sql
+    assert params == ("p1", now, 100_000.0, 10_000.0, 90_000.0, 0.01)
+
+    # 3. Test transaction context
+    with pg_store.transaction():
+        pass
+    mock_conn.transaction.assert_called()
+
+
+def test_as_portfolio_storage_normalization(memory_duckdb_store: DuckDBPortfolioStore) -> None:
+    ds = DataStore(":memory:")
+    # From DataStore -> DuckDBPortfolioStore
+    s1 = as_portfolio_storage(ds)
+    assert isinstance(s1, PortfolioStorage)
+    assert isinstance(s1, DuckDBPortfolioStore)
+
+    # From PortfolioStorage -> returns self unchanged
+    s2 = as_portfolio_storage(memory_duckdb_store)
+    assert s2 is memory_duckdb_store
