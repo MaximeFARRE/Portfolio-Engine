@@ -243,3 +243,63 @@ def test_as_portfolio_storage_normalization(memory_duckdb_store: DuckDBPortfolio
     # From PortfolioStorage -> returns self unchanged
     s2 = as_portfolio_storage(memory_duckdb_store)
     assert s2 is memory_duckdb_store
+
+
+def test_managed_portfolio_helpers_with_portfolio_storage(
+    memory_duckdb_store: DuckDBPortfolioStore,
+) -> None:
+    """Validate that all high-level managed.py functions operate directly on PortfolioStorage instances."""
+    from portfolio_engine.portfolio.managed import (
+        create_managed_portfolio,
+        execute_portfolio_rebalance,
+        get_managed_portfolio,
+        get_portfolio_live_status,
+        list_managed_portfolios,
+        record_daily_nav_fixing,
+    )
+
+    store = memory_duckdb_store
+    pid = "storage_test_fund"
+
+    # 1. create_managed_portfolio on PortfolioStorage
+    targets = {"SPY": 0.2, "TLT": 0.2, "GLD": 0.2, "VGK": 0.2, "EWJ": 0.2}
+    port = create_managed_portfolio(
+        store=store,
+        name="Storage Mandate Fund",
+        strategy_type="semi_active",
+        initial_cash=50_000.0,
+        target_weights=targets,
+        benchmark="SPY",
+        portfolio_id=pid,
+        execute_initial_allocation=False,
+    )
+    assert port.portfolio_id == pid
+
+    # 2. get_managed_portfolio & list_managed_portfolios
+    fetched = get_managed_portfolio(store, pid)
+    assert fetched is not None
+    assert fetched.name == "Storage Mandate Fund"
+
+    all_ports = list_managed_portfolios(store)
+    assert any(p.portfolio_id == pid for p in all_ports)
+
+    # 3. get_portfolio_live_status
+    status = get_portfolio_live_status(store, pid)
+    assert status.nav == 50_000.0
+    assert status.cash == 50_000.0
+
+    # 4. execute_portfolio_rebalance
+    status_rebal, orders = execute_portfolio_rebalance(
+        store=store,
+        portfolio_id=pid,
+        new_target_weights={"SPY": 0.2, "TLT": 0.2, "GLD": 0.2, "VGK": 0.2, "EWJ": 0.2},
+        rationale="Strategic tilt executed via PortfolioStorage protocol",
+    )
+    assert status_rebal.portfolio_id == pid
+
+
+    # 5. record_daily_nav_fixing
+    fixing = record_daily_nav_fixing(store, pid, as_of_date="2026-10-15")
+    assert fixing.portfolio_id == pid
+    assert fixing.nav > 0.0
+
