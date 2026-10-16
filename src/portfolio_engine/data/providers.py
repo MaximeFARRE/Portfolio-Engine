@@ -395,9 +395,7 @@ class FinnhubProvider(BaseDataProvider):
     """Finnhub provider for market metrics, company fundamentals, and economic releases."""
 
     def __init__(self, api_key: str | None = None) -> None:
-        self._api_key = api_key or os.getenv(
-            "FINNHUB_API_KEY", "db5v5hpr01qmd5lfseg0db5v5hpr01qmd5lfsegg"
-        )
+        self._api_key = api_key or os.getenv("FINNHUB_API_KEY")
 
     @property
     def name(self) -> str:
