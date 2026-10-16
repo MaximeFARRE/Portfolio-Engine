@@ -344,6 +344,60 @@ def api_fund_decisions(
     }
 
 
+@app.get("/api/funds/{portfolio_id}/runs")
+def api_fund_runs(
+    portfolio_id: str,
+    limit: int = 50,
+    store: PortfolioStorage = Depends(get_portfolio_store),
+) -> dict[str, Any]:
+    """Retrieve simulated live execution run audit trail for a managed fund."""
+    runs = store.list_live_runs(portfolio_id=portfolio_id, limit=limit)
+    errors = store.list_live_run_errors(portfolio_id=portfolio_id, limit=limit)
+    return {
+        "status": "SUCCESS",
+        "portfolio_id": portfolio_id,
+        "count": len(runs),
+        "runs": [r.to_dict() for r in runs],
+        "errors": [e.to_dict() for e in errors],
+    }
+
+
+@app.get("/api/funds/{portfolio_id}/export")
+def api_export_fund_bundle(
+    portfolio_id: str,
+    store: PortfolioStorage = Depends(get_portfolio_store),
+    caller: str = Depends(verify_live_write_access),
+) -> dict[str, Any]:
+    """Export complete self-contained backup bundle for a portfolio."""
+    from portfolio_engine.data.backup import export_portfolio_bundle
+
+    try:
+        bundle = export_portfolio_bundle(store, portfolio_id=portfolio_id)
+        return bundle
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Backup export failed: {exc}") from exc
+
+
+@app.post("/api/funds/restore")
+def api_restore_fund_bundle(
+    payload: dict[str, Any],
+    store: PortfolioStorage = Depends(get_portfolio_store),
+    caller: str = Depends(verify_live_write_access),
+) -> dict[str, Any]:
+    """Restore a portfolio backup bundle atomically with SHA-256 integrity verification."""
+    from portfolio_engine.data.backup import restore_portfolio_bundle
+
+    try:
+        counts = restore_portfolio_bundle(store, bundle=payload)
+        return {"status": "SUCCESS", "counts": counts}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Backup restoration failed: {exc}") from exc
+
+
 @app.get("/api/strategies")
 def api_list_published_strategies(
     store: PortfolioStorage = Depends(get_portfolio_store),

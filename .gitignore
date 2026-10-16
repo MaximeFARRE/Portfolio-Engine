@@ -9,6 +9,7 @@ dist/
 build/
 *.html
 !src/portfolio_engine/app/static/index.html
+!public/index.html
 /data/
 *.duckdb
 tmp/

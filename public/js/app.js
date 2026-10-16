@@ -8603,9 +8603,10 @@ class PortfolioStudioApp {
     if (decContainer) decContainer.innerHTML = '<p style="color: var(--text-muted); font-size: 12px;">Chargement des décisions...</p>';
 
     try {
-      const [statusRes, decRes] = await Promise.all([
+      const [statusRes, decRes, runsRes] = await Promise.all([
         fetch(`/api/funds/${portfolioId}/status`),
         fetch(`/api/funds/${portfolioId}/decisions`),
+        fetch(`/api/funds/${portfolioId}/runs`),
       ]);
 
       if (statusRes.ok) {
@@ -8619,6 +8620,23 @@ class PortfolioStudioApp {
           mfdCompliance.style.color = comp ? '#10b981' : '#ef4444';
         }
         if (mfdDate) mfdDate.textContent = st.as_of_date || '—';
+
+        // Render operational alerts if any
+        const alertsSection = document.getElementById('mfd-alerts-section');
+        const alertsContainer = document.getElementById('mfd-alerts-container');
+        if (alertsSection && alertsContainer) {
+          const alerts = st.alerts || [];
+          if (alerts.length > 0) {
+            alertsSection.classList.remove('hidden');
+            alertsContainer.innerHTML = alerts.map((al) => `
+              <div style="background: rgba(245, 158, 11, 0.1); border-left: 3px solid #f59e0b; padding: 8px 12px; border-radius: 4px; font-size: 12px; color: #fbbf24;">
+                ${al}
+              </div>
+            `).join('');
+          } else {
+            alertsSection.classList.add('hidden');
+          }
+        }
 
         // Populate positions table
         if (tbody) {
@@ -8692,6 +8710,53 @@ class PortfolioStudioApp {
                   </div>
                   <div class="decision-log-summary">${log.summary}</div>
                   ${log.rationale ? `<div class="decision-log-rationale">« ${log.rationale} »</div>` : ''}
+                </div>
+              `;
+            }).join('');
+          }
+        }
+      }
+
+      if (runsRes && runsRes.ok) {
+        const runsData = await runsRes.json();
+        const runsContainer = document.getElementById('mfd-runs-container');
+        if (runsContainer) {
+          const runs = runsData.runs || [];
+          if (runs.length === 0) {
+            runsContainer.innerHTML = '<p style="color: var(--text-muted); font-size: 12px;">Aucun run d\'exécution cloud enregistré pour ce portefeuille.</p>';
+          } else {
+            runsContainer.innerHTML = runs.slice(0, 10).map((r) => {
+              let statusColor = '#10b981';
+              let statusBg = 'rgba(16, 185, 129, 0.12)';
+              if (r.status === 'FAILED') {
+                statusColor = '#ef4444';
+                statusBg = 'rgba(239, 68, 68, 0.12)';
+              } else if (r.status === 'SKIPPED_MARKET_CLOSED') {
+                statusColor = '#f59e0b';
+                statusBg = 'rgba(245, 158, 11, 0.12)';
+              } else if (r.status === 'RUNNING') {
+                statusColor = '#3b82f6';
+                statusBg = 'rgba(59, 130, 246, 0.12)';
+              }
+
+              const dur = r.metrics && r.metrics.duration_seconds ? `${(r.metrics.duration_seconds * 1000).toFixed(0)} ms` : '—';
+              const ordersCount = r.metrics && r.metrics.orders_count !== undefined ? r.metrics.orders_count : 0;
+              const retPct = r.metrics && r.metrics.daily_return !== undefined ? `${(r.metrics.daily_return * 100).toFixed(2)}%` : '—';
+
+              return `
+                <div style="display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: rgba(255,255,255,0.02); border: 1px solid var(--border-color); border-radius: 6px; font-size: 12px;">
+                  <div style="display: flex; align-items: center; gap: 10px;">
+                    <span style="font-weight: 700; color: ${statusColor}; background: ${statusBg}; padding: 2px 7px; border-radius: 4px; font-size: 10px; text-transform: uppercase;">
+                      ${r.status}
+                    </span>
+                    <span style="font-weight: 600; font-family: var(--font-mono); color: var(--text-primary);">${r.market_date}</span>
+                    <span style="color: var(--text-muted); font-size: 11px;">(${r.run_kind})</span>
+                  </div>
+                  <div style="display: flex; gap: 14px; font-family: var(--font-mono); font-size: 11px; color: var(--text-secondary);">
+                    <span>Ordres: <strong>${ordersCount}</strong></span>
+                    <span>Rendement: <strong>${retPct}</strong></span>
+                    <span style="color: var(--text-muted);">Durée: ${dur}</span>
+                  </div>
                 </div>
               `;
             }).join('');

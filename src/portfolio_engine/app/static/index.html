@@ -3013,7 +3013,10 @@
       <div class="modal-header">
         <div class="modal-header-info">
           <span class="modal-pretitle" id="mfd-fund-id">Mandat</span>
-          <h3 class="modal-title" id="mfd-fund-name">Détails du Portefeuille</h3>
+          <h3 class="modal-title" style="display: flex; align-items: center; flex-wrap: wrap; gap: 8px;">
+            <span id="mfd-fund-name">Détails du Portefeuille</span>
+            <span id="mfd-track-record-badge" style="font-size: 10px; padding: 2px 7px; border-radius: 4px; font-weight: 700; background: rgba(16, 185, 129, 0.15); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.3); text-transform: uppercase; letter-spacing: 0.5px;">SIMULATED LIVE (PAPER)</span>
+          </h3>
         </div>
         <div class="modal-actions" style="display: flex; gap: 8px; align-items: center;">
           <button type="button" class="btn-primary" id="mfd-btn-open-factsheet" title="Ouvrir la Factsheet Imprimable">
@@ -3084,6 +3087,25 @@
         <div>
           <h4 style="font-size: 14px; margin-bottom: 8px; color: var(--text-primary);">Journal d'Audit des Décisions Managériales &amp; IA</h4>
           <div id="mfd-decisions-container" style="display: flex; flex-direction: column; gap: 10px;">
+            <!-- Dynamically populated -->
+          </div>
+        </div>
+
+        <!-- ACTIVE APPLICATION ALERTS & SURVEILLANCE -->
+        <div id="mfd-alerts-section" class="hidden">
+          <h4 style="font-size: 14px; margin-bottom: 8px; color: #f59e0b; display: flex; align-items: center; gap: 6px;">
+            <span>⚠️ Alertes Opérationnelles Actives</span>
+          </h4>
+          <div id="mfd-alerts-container" style="display: flex; flex-direction: column; gap: 8px;"></div>
+        </div>
+
+        <!-- SIMULATED LIVE EXECUTION RUNS HISTORY -->
+        <div>
+          <h4 style="font-size: 14px; margin-bottom: 8px; color: var(--text-primary); display: flex; justify-content: space-between; align-items: center;">
+            <span>Historique des Exécutions Quotidiennes Cloud (Live Runs)</span>
+            <span style="font-size: 11px; color: var(--text-muted); font-weight: 500;">Idempotence &amp; Verrou Transactionnel</span>
+          </h4>
+          <div id="mfd-runs-container" style="display: flex; flex-direction: column; gap: 8px;">
             <!-- Dynamically populated -->
           </div>
         </div>
