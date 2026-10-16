@@ -1,0 +1,41 @@
+# Files and directories to ignore for Vercel deployment
+# Keep bundle lightweight (< 20 MB)
+
+# Heavy data stores and DuckDB caches
+data/
+*.duckdb
+*.duckdb.wal
+*.parquet
+*.arrow
+*.csv
+*.tsv
+*.jsonl
+
+# Research docs and notes
+docs/
+scratch/
+logs/
+supabase/
+
+# Local tests
+tests/
+test/
+
+# Python / IDE caches and environments
+uv.lock
+pyproject.toml
+.venv/
+venv/
+ENV/
+.env*
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Operating system junk
+.DS_Store
+Thumbs.db
