@@ -22,6 +22,11 @@ try:
 except (ImportError, ModuleNotFoundError):
     class DataStore:  # type: ignore[no-redef]
         pass
+from portfolio_engine.data.fx import (
+    MissingFxRateError,
+    get_fx_rate,
+    get_instrument_currency,
+)
 from portfolio_engine.portfolio.mandate import check_mandate_compliance
 from portfolio_engine.portfolio.managed import (
     DailyNavFixingRecord,
@@ -158,6 +163,17 @@ def _is_month_end(target_date: date) -> bool:
     return next_day.month != target_date.month
 
 
+def count_business_days(start_date: date, end_date: date) -> int:
+    """Count business days strictly between (start_date, end_date]."""
+    cur = start_date + timedelta(days=1)
+    b_days = 0
+    while cur <= end_date:
+        if cur.weekday() < 5:
+            b_days += 1
+        cur += timedelta(days=1)
+    return b_days
+
+
 def execute_live_eod_run(
     store: PortfolioStorage | DataStore,
     portfolio_id: str,
@@ -279,36 +295,30 @@ def execute_live_eod_run(
         universe_symbols.discard("EUR")
         universe_symbols.discard("USD")
 
+        base_currency = getattr(port, "base_currency", "EUR") or "EUR"
         prices: dict[str, float] = {}
+        fx_rates: dict[str, float] = {}
         for sym in universe_symbols:
             px = storage.get_latest_price(sym, as_of=fixing_ts)
             if px is None or px <= 0.0:
                 raise MissingPriceError(f"Missing or invalid closing price for instrument '{sym}' on {date_str}")
             prices[sym] = float(px)
 
-            # Check staleness if DuckDB store with market_bars table
-            if hasattr(store, "_conn") and hasattr(store._conn, "execute") and type(store).__name__ in ("DataStore", "DuckDBPortfolioStore"):
-                try:
-                    row_bar = store._conn.execute(
-                        "SELECT max(timestamp) FROM market_bars WHERE symbol = ? AND timestamp <= ?",
-                        [sym, fixing_ts.isoformat()],
-                    ).fetchone()
-                    if row_bar and row_bar[0]:
-                        bar_ts = row_bar[0] if isinstance(row_bar[0], datetime) else datetime.fromisoformat(str(row_bar[0]))
-                        staleness_days = (target_d - bar_ts.date()).days
-                        if staleness_days > cfg.max_staleness_days:
-                            raise DataStalenessError(
-                                f"Market bar for '{sym}' on {date_str} is stale: {staleness_days} days old (max allowed {cfg.max_staleness_days})"
-                            )
-                except (DataStalenessError, MissingPriceError):
-                    raise
-                except Exception:
-                    pass
+            inst_curr = get_instrument_currency(sym, store=storage)
+            fx_rates[sym] = get_fx_rate(from_currency=inst_curr, to_currency=base_currency, as_of=fixing_ts, store=storage)
 
+            # Unified market business day staleness check (DuckDB & PostgreSQL / Supabase)
+            bar_d = storage.get_latest_market_bar_date(sym, as_of=fixing_ts)
+            if bar_d is not None:
+                b_days = count_business_days(bar_d, target_d)
+                if b_days > cfg.max_staleness_days:
+                    raise DataStalenessError(
+                        f"Market bar for '{sym}' on {date_str} is stale: {b_days} business days old (max allowed {cfg.max_staleness_days})"
+                    )
 
         # 6. Current portfolio valuation before trade simulation
         current_holdings = {pos.symbol: pos for pos in holdings}
-        invested_val = sum(pos.quantity * prices[pos.symbol] for pos in holdings if pos.symbol in prices)
+        invested_val = sum(pos.quantity * prices[pos.symbol] * fx_rates.get(pos.symbol, 1.0) for pos in holdings if pos.symbol in prices)
         nav_pre = port.current_cash + invested_val
         if nav_pre <= 0.0:
             nav_pre = port.initial_cash
@@ -318,7 +328,7 @@ def execute_live_eod_run(
         for sym in universe_symbols:
             pos = current_holdings.get(sym)
             if pos and sym in prices:
-                current_weights[sym] = (pos.quantity * prices[sym]) / nav_pre
+                current_weights[sym] = (pos.quantity * prices[sym] * fx_rates.get(sym, 1.0)) / nav_pre
             else:
                 current_weights[sym] = 0.0
         current_weights["CASH"] = max(0.0, port.current_cash / nav_pre)
@@ -386,29 +396,30 @@ def execute_live_eod_run(
                 )
 
                 # Order candidates
-                order_candidates: list[tuple[str, str, float, float]] = []  # (symbol, side, shares, price)
+                order_candidates: list[tuple[str, str, float, float, float]] = []  # (symbol, side, shares, price, fx_rate)
                 for sym, tgt_w in port.target_weights.items():
                     if sym in ("CASH", "EUR", "USD"):
                         continue
                     px = prices[sym]
+                    fx = fx_rates.get(sym, 1.0)
                     target_notional = tgt_w * nav_pre
                     curr_pos = new_positions.get(sym)
                     curr_qty = curr_pos.quantity if curr_pos else 0.0
-                    curr_notional = curr_qty * px
+                    curr_notional = curr_qty * px * fx
                     delta_notional = target_notional - curr_notional
 
                     if abs(delta_notional) > 10.0:  # Ignore trivial roundings
                         if delta_notional > 0:
-                            shares_to_buy = delta_notional / px
-                            order_candidates.append((sym, "BUY", shares_to_buy, px))
+                            shares_to_buy = delta_notional / (px * fx)
+                            order_candidates.append((sym, "BUY", shares_to_buy, px, fx))
                         else:
-                            shares_to_sell = abs(delta_notional) / px
-                            order_candidates.append((sym, "SELL", min(curr_qty, shares_to_sell), px))
+                            shares_to_sell = abs(delta_notional) / (px * fx)
+                            order_candidates.append((sym, "SELL", min(curr_qty, shares_to_sell), px, fx))
 
                 # Handle liquidation for holdings no longer in target weights
                 for sym, pos in list(new_positions.items()):
                     if sym not in port.target_weights and sym not in ("CASH", "EUR", "USD") and pos.quantity > 0:
-                        order_candidates.append((sym, "SELL", pos.quantity, prices[sym]))
+                        order_candidates.append((sym, "SELL", pos.quantity, prices[sym], fx_rates.get(sym, 1.0)))
 
                 # Sort: SELLS first to release cash, BUYS second
                 sells = [o for o in order_candidates if o[1] == "SELL"]
@@ -417,8 +428,8 @@ def execute_live_eod_run(
 
                 slippage_factor = cfg.transaction_cost_bps / 10000.0
 
-                for sym, side, qty, px in sorted_orders:
-                    notional = qty * px
+                for sym, side, qty, px, fx in sorted_orders:
+                    notional = qty * px * fx
                     fee = cfg.fixed_fee_per_order
                     slippage = notional * slippage_factor
                     total_cost = fee + slippage
@@ -452,8 +463,8 @@ def execute_live_eod_run(
                                     f"Insufficient cash for buy order on {sym}: have {new_cash:.2f}, need {cost_required:.2f}"
                                 )
                             avail_for_trade = max(0.0, new_cash - fee)
-                            qty = avail_for_trade / (px * (1.0 + slippage_factor))
-                            notional = qty * px
+                            qty = avail_for_trade / (px * fx * (1.0 + slippage_factor))
+                            notional = qty * px * fx
                             total_cost = fee + (notional * slippage_factor)
                             cost_required = notional + total_cost
 
@@ -464,7 +475,7 @@ def execute_live_eod_run(
                             new_avg_cost = ((curr_pos.quantity * curr_pos.average_cost) + notional) / new_qty
                         else:
                             new_qty = qty
-                            new_avg_cost = px
+                            new_avg_cost = notional / new_qty if new_qty > 0 else (px * fx)
 
                         storage.set_position(
                             portfolio_id=portfolio_id,
@@ -506,7 +517,7 @@ def execute_live_eod_run(
                 storage.update_portfolio(portfolio_id, current_cash=new_cash)
 
             # 9. Official daily Mark-to-Market NAV fixing
-            final_invested = sum(pos.quantity * prices[pos.symbol] for pos in new_positions.values() if pos.symbol in prices)
+            final_invested = sum(pos.quantity * prices[pos.symbol] * fx_rates.get(pos.symbol, 1.0) for pos in new_positions.values() if pos.symbol in prices)
             final_nav = new_cash + final_invested
 
             prev_nav_rec = storage.get_latest_nav(portfolio_id, before_timestamp=fixing_ts)

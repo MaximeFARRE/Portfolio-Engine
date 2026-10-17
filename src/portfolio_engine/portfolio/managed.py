@@ -11,7 +11,7 @@ import json
 import uuid
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -21,6 +21,11 @@ if TYPE_CHECKING:
 else:
     DataStore = Any
     PortfolioStorage = Any
+from portfolio_engine.data.fx import (
+    MissingFxRateError,
+    get_fx_rate,
+    get_instrument_currency,
+)
 from portfolio_engine.portfolio.benchmark import CompositeBenchmarkSpec
 from portfolio_engine.portfolio.mandate import (
     ComplianceReport,
@@ -44,6 +49,8 @@ class ManagedPosition:
     current_price: float = 0.0
     market_value: float = 0.0
     current_weight: float = 0.0
+    currency: str = "EUR"
+    fx_rate: float = 1.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -356,7 +363,9 @@ def get_portfolio_live_status(
         qty = float(pos.quantity)
         avg_cost = float(pos.average_cost)
         px = storage.get_latest_price(sym, as_of=as_of_date)
-        mkt_val = qty * px
+        asset_curr = get_instrument_currency(sym, storage)
+        fx = get_fx_rate(from_currency=asset_curr, to_currency=port.base_currency, as_of=as_of_date, store=storage)
+        mkt_val = qty * px * fx
         invested_value += mkt_val
         holdings.append(
             ManagedPosition(
@@ -365,6 +374,8 @@ def get_portfolio_live_status(
                 average_cost=avg_cost,
                 current_price=px,
                 market_value=mkt_val,
+                currency=asset_curr,
+                fx_rate=fx,
             )
         )
 
@@ -381,6 +392,8 @@ def get_portfolio_live_status(
                 current_price=pos.current_price,
                 market_value=pos.market_value,
                 current_weight=w,
+                currency=pos.currency,
+                fx_rate=pos.fx_rate,
             )
             current_weights[pos.symbol] = w
         current_weights["CASH"] = port.current_cash / nav
@@ -410,7 +423,20 @@ def get_portfolio_live_status(
     for w in compliance.warnings:
         alerts.append(f"AVERTISSEMENT : {w.message}")
 
-    today_str = as_of_date or datetime.now(UTC).strftime("%Y-%m-%d")
+    today_str = as_of_date if isinstance(as_of_date, str) else (as_of_date.strftime("%Y-%m-%d") if as_of_date else datetime.now(UTC).strftime("%Y-%m-%d"))
+    as_of_d = datetime.strptime(today_str[:10], "%Y-%m-%d").date()
+
+    for pos in holdings:
+        bar_d = storage.get_latest_market_bar_date(pos.symbol, as_of=as_of_date)
+        if bar_d is not None:
+            cur_d = bar_d + timedelta(days=1)
+            b_days = 0
+            while cur_d <= as_of_d:
+                if cur_d.weekday() < 5:
+                    b_days += 1
+                cur_d += timedelta(days=1)
+            if b_days > 4:
+                alerts.append(f"DONNÉE PÉRIMÉE : Le cours de {pos.symbol} date du {bar_d} ({b_days} jours ouvrés de retard).")
 
     return PortfolioStatus(
         portfolio_id=port.portfolio_id,
@@ -482,6 +508,13 @@ def execute_portfolio_rebalance(
     if current_nav <= 0.0:
         raise ValueError("Cannot rebalance a portfolio with zero or negative NAV.")
 
+    stale_alerts = [a for a in status_before.alerts if a.startswith("DONNÉE PÉRIMÉE :")]
+    if stale_alerts:
+        raise ValueError(
+            f"Arbitrage virtuel impossible : {stale_alerts[0]} "
+            "Conformément aux règles de gestion du risque, aucune réallocation virtuelle ne peut être exécutée sur des données de marché périmées."
+        )
+
     now = datetime.now(UTC)
     rebal_log_id = f"log_{uuid.uuid4().hex[:12]}"
     current_positions = {p.symbol: p for p in status_before.positions}
@@ -497,16 +530,19 @@ def execute_portfolio_rebalance(
         tgt_w = clean_targets.get(sym, 0.0)
         tgt_val = current_nav * tgt_w
         px = _get_latest_price(storage, sym, as_of=as_of_date)
+        asset_curr = get_instrument_currency(sym, storage)
+        fx = get_fx_rate(from_currency=asset_curr, to_currency=port.base_currency, as_of=as_of_date, store=storage)
+        px_base = px * fx
         cur_pos = current_positions.get(sym)
         cur_qty = cur_pos.quantity if cur_pos else 0.0
-        cur_val = cur_qty * px
+        cur_val = cur_qty * px_base
 
         diff_val = tgt_val - cur_val
 
         if diff_val < -1.0:  # Sell needed
-            sell_qty = abs(diff_val) / px
+            sell_qty = abs(diff_val) / px_base
             sell_qty = min(sell_qty, cur_qty)
-            gross_proceeds = sell_qty * px
+            gross_proceeds = sell_qty * px_base
             fee = gross_proceeds * (fee_bps / 10_000.0)
             net_proceeds = gross_proceeds - fee
 
@@ -549,9 +585,12 @@ def execute_portfolio_rebalance(
         tgt_w = clean_targets.get(sym, 0.0)
         tgt_val = current_nav * tgt_w
         px = _get_latest_price(storage, sym, as_of=as_of_date)
+        asset_curr = get_instrument_currency(sym, storage)
+        fx = get_fx_rate(from_currency=asset_curr, to_currency=port.base_currency, as_of=as_of_date, store=storage)
+        px_base = px * fx
         cur_pos = current_positions.get(sym)
         cur_qty = cur_pos.quantity if cur_pos else 0.0
-        cur_val = cur_qty * px
+        cur_val = cur_qty * px_base
 
         diff_val = tgt_val - cur_val
 
@@ -565,7 +604,7 @@ def execute_portfolio_rebalance(
                 fee = gross_buy * (fee_bps / 10_000.0)
 
             if gross_buy > 1.0:
-                buy_qty = gross_buy / px
+                buy_qty = gross_buy / px_base
                 current_cash -= (gross_buy + fee)
 
                 order_id = f"ord_{uuid.uuid4().hex[:10]}"
@@ -692,20 +731,30 @@ def execute_fund_trade(
         raise ValueError("Cannot trade cash via market order. Use adjust_fund_cash for cash flows.")
 
     status_before = get_portfolio_live_status(storage, portfolio_id, as_of_date=as_of_date)
+    stale_alerts = [a for a in status_before.alerts if a.startswith("DONNÉE PÉRIMÉE :") and clean_sym in a]
+    if stale_alerts:
+        raise ValueError(
+            f"Ordre virtuel impossible : {stale_alerts[0]} "
+            "Conformément aux règles de gestion du risque, aucune transaction virtuelle ne peut être exécutée sur des cours périmés."
+        )
     px = _get_latest_price(storage, clean_sym, as_of=as_of_date)
     if px <= 0:
         raise ValueError(f"Invalid price {px} for symbol {clean_sym}")
 
+    asset_curr = get_instrument_currency(clean_sym, storage)
+    fx = get_fx_rate(from_currency=asset_curr, to_currency=port.base_currency, as_of=as_of_date, store=storage)
+    px_base = px * fx
+
     if quantity is not None and quantity > 0:
         trade_qty = float(quantity)
-        trade_amt = trade_qty * px
+        trade_amt_base = trade_qty * px_base
     elif amount is not None and amount > 0:
-        trade_amt = float(amount)
-        trade_qty = trade_amt / px
+        trade_amt_base = float(amount)
+        trade_qty = trade_amt_base / px_base
     else:
         raise ValueError("Either amount or quantity must be strictly positive.")
 
-    fees = trade_amt * (fee_bps / 10_000.0)
+    fees = trade_amt_base * (fee_bps / 10_000.0)
     current_cash = status_before.cash
     current_positions = {p.symbol: p for p in status_before.positions}
     cur_pos = current_positions.get(clean_sym)
@@ -716,7 +765,7 @@ def execute_fund_trade(
     order_id = f"ord_{uuid.uuid4().hex[:10]}"
 
     if side.upper() == "BUY":
-        total_required = trade_amt + fees
+        total_required = trade_amt_base + fees
         if total_required > current_cash:
             raise ValueError(
                 f"Fonds insuffisants en trésorerie : besoin de {total_required:,.2f} {port.base_currency} "
@@ -726,8 +775,12 @@ def execute_fund_trade(
         new_cash = current_cash - total_required
 
         # Pre-trade simulated mandate compliance
-        sim_pos_val = {p.symbol: p.quantity * _get_latest_price(storage, p.symbol, as_of=as_of_date) for p in status_before.positions}
-        sim_pos_val[clean_sym] = new_qty * px
+        sim_pos_val = {}
+        for p in status_before.positions:
+            p_curr = get_instrument_currency(p.symbol, storage)
+            p_fx = get_fx_rate(p_curr, port.base_currency, as_of=as_of_date, store=storage)
+            sim_pos_val[p.symbol] = p.quantity * _get_latest_price(storage, p.symbol, as_of=as_of_date) * p_fx
+        sim_pos_val[clean_sym] = new_qty * px_base
         sim_nav = sum(sim_pos_val.values()) + new_cash
         sim_weights = {s: v / sim_nav for s, v in sim_pos_val.items()}
         sim_weights["CASH"] = new_cash / sim_nav
@@ -756,16 +809,20 @@ def execute_fund_trade(
                 f"(position actuelle = {cur_qty:.4f})."
             )
         trade_qty = min(trade_qty, cur_qty)
-        trade_amt = trade_qty * px
-        fees = trade_amt * (fee_bps / 10_000.0)
-        net_proceeds = trade_amt - fees
+        trade_amt_base = trade_qty * px_base
+        fees = trade_amt_base * (fee_bps / 10_000.0)
+        net_proceeds = trade_amt_base - fees
         new_qty = cur_qty - trade_qty
         new_cash = current_cash + net_proceeds
 
         # Pre-trade simulated compliance check
-        sim_pos_val = {p.symbol: p.quantity * _get_latest_price(storage, p.symbol, as_of=as_of_date) for p in status_before.positions}
+        sim_pos_val = {}
+        for p in status_before.positions:
+            p_curr = get_instrument_currency(p.symbol, storage)
+            p_fx = get_fx_rate(p_curr, port.base_currency, as_of=as_of_date, store=storage)
+            sim_pos_val[p.symbol] = p.quantity * _get_latest_price(storage, p.symbol, as_of=as_of_date) * p_fx
         if new_qty > 1e-6:
-            sim_pos_val[clean_sym] = new_qty * px
+            sim_pos_val[clean_sym] = new_qty * px_base
         else:
             sim_pos_val.pop(clean_sym, None)
         sim_nav = sum(sim_pos_val.values()) + new_cash
@@ -814,7 +871,7 @@ def execute_fund_trade(
     storage.record_order(order)
 
     # Insert decision log
-    summary_text = f"Ordre {side.upper()} de {trade_qty:.2f} {clean_sym} à {px:.2f} {port.base_currency} ({trade_amt:,.2f} {port.base_currency})."
+    summary_text = f"Ordre {side.upper()} de {trade_qty:.2f} {clean_sym} à {px:.2f} {asset_curr} (équiv. {trade_amt_base:,.2f} {port.base_currency})."
     dec_log = record_decision_log(
         store=storage,
         portfolio_id=portfolio_id,
@@ -823,7 +880,7 @@ def execute_fund_trade(
         rationale=clean_rationale,
         author=author,
         trigger_type=trigger_type,
-        trigger_details=trigger_details or {"symbol": clean_sym, "side": side.upper(), "quantity": trade_qty, "price": px},
+        trigger_details=trigger_details or {"symbol": clean_sym, "side": side.upper(), "quantity": trade_qty, "price": px, "currency": asset_curr, "fx_rate": fx},
         log_id=log_id,
     )
 
