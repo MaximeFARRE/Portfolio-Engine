@@ -41,6 +41,7 @@ def runner_store(tmp_path) -> DataStore:
         bars.append(MarketBar(symbol="SPY", timestamp=ts, open=400.0, high=405.0, low=395.0, close=400.0 + i, volume=1000.0, provider="test"))
         bars.append(MarketBar(symbol="EZU", timestamp=ts, open=50.0, high=52.0, low=48.0, close=50.0 + (i * 0.2), volume=1000.0, provider="test"))
         bars.append(MarketBar(symbol="GLD", timestamp=ts, open=180.0, high=182.0, low=178.0, close=180.0 + (i * 0.5), volume=1000.0, provider="test"))
+        bars.append(MarketBar(symbol="EURUSD=X", timestamp=ts, open=1.085, high=1.085, low=1.085, close=1.085, volume=0.0, provider="test"))
     store.insert_market_bars(bars)
     return store
 

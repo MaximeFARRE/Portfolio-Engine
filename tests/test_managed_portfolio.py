@@ -42,6 +42,7 @@ def store_with_prices() -> DataStore:
         bars.append(MarketBar(symbol="SPY", timestamp=ts, open=400.0, high=402.0, low=398.0, close=400.0 + i, volume=1000.0, provider="test"))
         bars.append(MarketBar(symbol="VGK", timestamp=ts, open=60.0, high=61.0, low=59.0, close=60.0 + (i * 0.2), volume=1000.0, provider="test"))
         bars.append(MarketBar(symbol="BND", timestamp=ts, open=75.0, high=76.0, low=74.0, close=75.0 - (i * 0.1), volume=1000.0, provider="test"))
+        bars.append(MarketBar(symbol="EURUSD=X", timestamp=ts, open=1.085, high=1.086, low=1.084, close=1.085, volume=1000.0, provider="test"))
     store.insert_market_bars(bars)
     return store
 

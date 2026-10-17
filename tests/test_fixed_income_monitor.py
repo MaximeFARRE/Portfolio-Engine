@@ -15,9 +15,11 @@ from portfolio_engine.data.store import DataStore
 
 
 @pytest.fixture
-def mem_store() -> DataStore:
-    """In-memory DataStore fixture."""
-    return DataStore(":memory:")
+def mem_store(monkeypatch: pytest.MonkeyPatch) -> DataStore:
+    """In-memory DataStore fixture with external network ingestion mocked."""
+    store = DataStore(":memory:")
+    monkeypatch.setattr(store, "ensure_macro_series", lambda *a, **kw: None)
+    return store
 
 
 def test_fixed_income_statistics_no_look_ahead() -> None:

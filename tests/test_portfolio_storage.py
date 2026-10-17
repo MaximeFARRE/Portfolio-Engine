@@ -29,7 +29,9 @@ from portfolio_engine.portfolio.storage import (
 @pytest.fixture
 def memory_duckdb_store() -> DuckDBPortfolioStore:
     ds = DataStore(":memory:")
-    return DuckDBPortfolioStore(ds)
+    store = DuckDBPortfolioStore(ds)
+    store.save_market_bar("EURUSD=X", market_date="2026-10-15", close=1.085)
+    return store
 
 
 @pytest.fixture

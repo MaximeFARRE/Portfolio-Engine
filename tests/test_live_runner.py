@@ -340,6 +340,7 @@ def test_postgres_live_runs_contract_mocked():
     """Verify PostgresPortfolioStore adheres to the exact same live run protocol contract."""
     mock_conn = MagicMock()
     mock_cursor = MagicMock()
+    mock_cursor.fetchone.return_value = None
     mock_conn.cursor.return_value.__enter__.return_value = mock_cursor
 
     pg_store = PostgresPortfolioStore(mock_conn)
