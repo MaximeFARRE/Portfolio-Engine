@@ -411,3 +411,102 @@ def test_send_test_notification(
     assert deliv.status == DeliveryStatus.SENT
     assert len(mock_email.sent_emails) == 1
     assert "[TEST]" in deliv.subject
+
+
+# ==============================================================================
+# 6. RESEND EMAIL PROVIDER UNIT TESTS
+# ==============================================================================
+
+def test_resend_email_provider_success():
+    from unittest.mock import MagicMock, patch
+    from portfolio_engine.notifications.email_provider import ResendEmailProvider
+
+    provider = ResendEmailProvider(api_key="re_test_key_123", from_email="Acme <onboarding@resend.dev>")
+    mock_resp = MagicMock()
+    mock_resp.status_code = 200
+    mock_resp.json.return_value = {"id": "resend_msg_abc123"}
+
+    with patch("httpx.Client.post", return_value=mock_resp) as mock_post:
+        result = provider.send_email(
+            to=["investor@fonds.fr"],
+            subject="Test Subject",
+            html_content="<p>Test</p>",
+            text_content="Test",
+        )
+        assert result["success"] is True
+        assert result["provider"] == "resend"
+        assert result["provider_message_id"] == "resend_msg_abc123"
+        assert result["error"] is None
+
+        mock_post.assert_called_once()
+        _, kwargs = mock_post.call_args
+        assert kwargs["json"]["from"] == "Acme <onboarding@resend.dev>"
+        assert kwargs["json"]["to"] == ["investor@fonds.fr"]
+        assert kwargs["headers"]["Authorization"] == "Bearer re_test_key_123"
+
+
+def test_resend_email_provider_api_error():
+    from unittest.mock import MagicMock, patch
+    from portfolio_engine.notifications.email_provider import ResendEmailProvider
+
+    provider = ResendEmailProvider(api_key="re_invalid_key")
+    mock_resp = MagicMock()
+    mock_resp.status_code = 403
+    mock_resp.text = '{"name": "validation_error", "message": "Domain not verified"}'
+
+    with patch("httpx.Client.post", return_value=mock_resp):
+        result = provider.send_email(
+            to=["investor@fonds.fr"],
+            subject="Test Subject",
+            html_content="<p>Test</p>",
+        )
+        assert result["success"] is False
+        assert result["provider"] == "resend"
+        assert "HTTP 403" in result["error"]
+
+
+def test_resend_email_provider_network_error():
+    from unittest.mock import patch
+    import httpx
+    from portfolio_engine.notifications.email_provider import ResendEmailProvider
+
+    provider = ResendEmailProvider(api_key="re_valid_key")
+    with patch("httpx.Client.post", side_effect=httpx.ConnectError("Connection refused")):
+        result = provider.send_email(
+            to=["investor@fonds.fr"],
+            subject="Test",
+            html_content="<p>Test</p>",
+        )
+        assert result["success"] is False
+        assert "Network error" in result["error"]
+
+
+def test_resend_email_provider_missing_key():
+    from portfolio_engine.notifications.email_provider import ResendEmailProvider
+
+    provider = ResendEmailProvider(api_key="")
+    result = provider.send_email(
+        to=["investor@fonds.fr"],
+        subject="Test",
+        html_content="<p>Test</p>",
+    )
+    assert result["success"] is False
+    assert "RESEND_API_KEY is not configured" in result["error"]
+
+
+def test_get_default_email_provider_selection(monkeypatch):
+    from portfolio_engine.notifications.email_provider import (
+        ConsoleMockEmailProvider,
+        ResendEmailProvider,
+        get_default_email_provider,
+    )
+
+    monkeypatch.delenv("RESEND_API_KEY", raising=False)
+    p_mock = get_default_email_provider()
+    assert isinstance(p_mock, ConsoleMockEmailProvider)
+
+    monkeypatch.setenv("RESEND_API_KEY", "re_12345")
+    p_resend = get_default_email_provider()
+    assert isinstance(p_resend, ResendEmailProvider)
+    assert p_resend.api_key == "re_12345"
+
