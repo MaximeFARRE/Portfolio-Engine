@@ -9,22 +9,39 @@ except (ImportError, ModuleNotFoundError):
     load_yahoo_adjusted_close = None  # type: ignore[assignment]
     load_yahoo_close = None  # type: ignore[assignment]
 
-from portfolio_engine.data.providers import (
-    AlfredProvider,
-    BaseDataProvider,
-    CFTCProvider,
-    FinnhubProvider,
-    FredProvider,
-    ShillerProvider,
-    StooqProvider,
-    TradingViewCalendarProvider,
-    YahooProvider,
-)
-from portfolio_engine.data.resolver import (
-    InstrumentResolver,
-    ResolvedListing,
-    validate_isin,
-)
+try:
+    from portfolio_engine.data.providers import (
+        AlfredProvider,
+        BaseDataProvider,
+        CFTCProvider,
+        FinnhubProvider,
+        FredProvider,
+        ShillerProvider,
+        StooqProvider,
+        TradingViewCalendarProvider,
+        YahooProvider,
+    )
+except (ImportError, ModuleNotFoundError):
+    AlfredProvider = None  # type: ignore[assignment]
+    BaseDataProvider = None  # type: ignore[assignment]
+    CFTCProvider = None  # type: ignore[assignment]
+    FinnhubProvider = None  # type: ignore[assignment]
+    FredProvider = None  # type: ignore[assignment]
+    ShillerProvider = None  # type: ignore[assignment]
+    StooqProvider = None  # type: ignore[assignment]
+    TradingViewCalendarProvider = None  # type: ignore[assignment]
+    YahooProvider = None  # type: ignore[assignment]
+
+try:
+    from portfolio_engine.data.resolver import (
+        InstrumentResolver,
+        ResolvedListing,
+        validate_isin,
+    )
+except (ImportError, ModuleNotFoundError):
+    InstrumentResolver = None  # type: ignore[assignment]
+    ResolvedListing = None  # type: ignore[assignment]
+    validate_isin = None  # type: ignore[assignment]
 try:
     from portfolio_engine.data.store import DataStore, get_default_datastore
 except (ImportError, ModuleNotFoundError):
