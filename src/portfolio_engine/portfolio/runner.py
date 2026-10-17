@@ -535,6 +535,7 @@ def execute_live_eod_run(
                 "invested_value": round(final_invested, 4),
                 "daily_return": round(daily_ret, 6),
                 "max_drift": round(max_drift_detected, 4),
+                "prices": {k: round(v, 4) for k, v in prices.items()},
             }
             storage.update_live_run_status(
                 run_id=run_id,

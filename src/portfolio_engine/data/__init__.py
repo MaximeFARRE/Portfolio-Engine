@@ -35,6 +35,11 @@ try:
     from portfolio_engine.data.total_return import compute_total_return_series
 except (ImportError, ModuleNotFoundError):
     compute_total_return_series = None  # type: ignore[assignment]
+from portfolio_engine.data.live_market import (
+    LiveQuote,
+    fetch_live_quote,
+    fetch_live_quotes_batch,
+)
 from portfolio_engine.data.types import (
     AssetClass,
     CorporateAction,
@@ -56,7 +61,10 @@ __all__ = [
     "DataStore",
     "FinnhubProvider",
     "FredProvider",
+    "LiveQuote",
     "ShillerProvider",
+    "fetch_live_quote",
+    "fetch_live_quotes_batch",
     "get_default_datastore",
     "InstrumentRecord",
     "InstrumentResolver",

@@ -303,3 +303,44 @@ def test_managed_portfolio_helpers_with_portfolio_storage(
     assert fixing.portfolio_id == pid
     assert fixing.nav > 0.0
 
+
+def test_postgres_market_bars_persistence() -> None:
+    """Verify live market bar SQL queries and cash convention in PostgresPortfolioStore."""
+    mock_conn = MagicMock()
+    mock_cursor = MagicMock()
+    mock_conn.cursor.return_value.__enter__.return_value = mock_cursor
+
+    pg_store = PostgresPortfolioStore(connection_or_url=mock_conn)
+
+    # 1. Cash returns 1.0 without querying database
+    assert pg_store.get_latest_price("CASH") == 1.0
+    assert pg_store.get_latest_price("EUR") == 1.0
+    assert not mock_cursor.execute.called
+
+    # 2. save_market_bar executes INSERT with ON CONFLICT
+    pg_store.save_market_bar(
+        symbol="SPY",
+        market_date="2026-10-16",
+        close=763.25,
+        open_=773.24,
+        high=773.25,
+        low=760.64,
+        provider="finnhub",
+    )
+    assert mock_cursor.execute.called
+    sql = mock_cursor.execute.call_args[0][0]
+    params = mock_cursor.execute.call_args[0][1]
+    assert "INSERT INTO public.live_market_bars" in sql
+    assert "ON CONFLICT (symbol, market_date)" in sql
+    assert params[0] == "SPY"
+    assert params[1] == "2026-10-16"
+    assert params[2] == 763.25
+
+    # 3. get_latest_price queries live_market_bars table
+    mock_cursor.fetchone.return_value = (763.25,)
+    px = pg_store.get_latest_price("SPY", as_of="2026-10-16")
+    assert px == 763.25
+    query_sql = mock_cursor.execute.call_args[0][0]
+    assert "SELECT close FROM public.live_market_bars" in query_sql
+
+

@@ -172,6 +172,20 @@ class PortfolioStorage(Protocol):
         """Query latest market close price for an asset."""
         ...
 
+    def save_market_bar(
+        self,
+        symbol: str,
+        market_date: str | date,
+        close: float,
+        open_: float | None = None,
+        high: float | None = None,
+        low: float | None = None,
+        volume: float | None = None,
+        provider: str = "finnhub",
+    ) -> None:
+        """Persist an observed market price bar."""
+        ...
+
     def save_strategy_record(
         self, strategy_id: str, name: str, description: str | None, status: str
     ) -> None:
@@ -641,10 +655,45 @@ class DuckDBPortfolioStore(PortfolioStorage):
             for r in rows
         ]
 
+    def save_market_bar(
+        self,
+        symbol: str,
+        market_date: str | date,
+        close: float,
+        open_: float | None = None,
+        high: float | None = None,
+        low: float | None = None,
+        volume: float | None = None,
+        provider: str = "finnhub",
+    ) -> None:
+        clean_sym = symbol.strip().upper()
+        d_str = market_date.strftime("%Y-%m-%d") if isinstance(market_date, date) else str(market_date)[:10]
+        ts_str = f"{d_str}T21:00:00+00:00"
+        self._conn.execute(
+            """
+            INSERT OR REPLACE INTO market_bars (
+                symbol, timestamp, open, high, low, close, volume, provider
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            [
+                clean_sym,
+                ts_str,
+                open_ if open_ is not None else close,
+                high if high is not None else close,
+                low if low is not None else close,
+                float(close),
+                volume if volume is not None else 0.0,
+                provider,
+            ],
+        )
+
     def get_latest_price(
         self, symbol: str, as_of: str | date | datetime | None = None
     ) -> float:
         clean_sym = symbol.strip().upper()
+        if clean_sym in ("CASH", "EUR", "USD", "CURR:EUR", "CURR:USD"):
+            return 1.0
+
         if as_of:
             as_of_str = as_of.isoformat() if hasattr(as_of, "isoformat") else str(as_of)
             row = self._conn.execute(
@@ -667,6 +716,25 @@ class DuckDBPortfolioStore(PortfolioStorage):
 
         if row and row[0] is not None and row[0] > 0.0:
             return float(row[0])
+
+        try:
+            from portfolio_engine.data.live_market import fetch_live_quote
+            quote = fetch_live_quote(clean_sym, market_date=as_of)
+            if quote and quote.price > 0.0:
+                self.save_market_bar(
+                    symbol=clean_sym,
+                    market_date=as_of or quote.market_date,
+                    close=quote.price,
+                    open_=quote.open,
+                    high=quote.high,
+                    low=quote.low,
+                    volume=quote.volume,
+                    provider=quote.provider,
+                )
+                return quote.price
+        except Exception as exc:
+            logger.warning("Local live quote fetch failed for '%s': %s", clean_sym, exc)
+
         return 100.0
 
     def _ensure_strategy_schema(self) -> None:
@@ -1529,12 +1597,122 @@ class PostgresPortfolioStore(PortfolioStorage):
             for r in rows
         ]
 
+    def save_market_bar(
+        self,
+        symbol: str,
+        market_date: str | date,
+        close: float,
+        open_: float | None = None,
+        high: float | None = None,
+        low: float | None = None,
+        volume: float | None = None,
+        provider: str = "finnhub",
+    ) -> None:
+        clean_sym = symbol.strip().upper()
+        d_str = market_date.strftime("%Y-%m-%d") if isinstance(market_date, date) else str(market_date)[:10]
+        now = datetime.now(UTC)
+        with self._conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO public.live_market_bars (
+                    symbol, market_date, close, open, high, low, volume, provider, captured_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (symbol, market_date)
+                DO UPDATE SET
+                    close = EXCLUDED.close,
+                    open = COALESCE(EXCLUDED.open, public.live_market_bars.open),
+                    high = COALESCE(EXCLUDED.high, public.live_market_bars.high),
+                    low = COALESCE(EXCLUDED.low, public.live_market_bars.low),
+                    volume = COALESCE(EXCLUDED.volume, public.live_market_bars.volume),
+                    provider = EXCLUDED.provider,
+                    captured_at = EXCLUDED.captured_at
+                """,
+                (clean_sym, d_str, close, open_, high, low, volume, provider, now),
+            )
+        self._price_cache[clean_sym] = float(close)
+
     def get_latest_price(
         self, symbol: str, as_of: str | date | datetime | None = None
     ) -> float:
         clean_sym = symbol.strip().upper()
-        if clean_sym in self._price_cache:
+        if clean_sym in ("CASH", "EUR", "USD", "CURR:EUR", "CURR:USD"):
+            return 1.0
+
+        target_date: str | None = None
+        if as_of:
+            target_date = as_of.strftime("%Y-%m-%d") if isinstance(as_of, (date, datetime)) else str(as_of)[:10]
+
+        # 1. Query public.live_market_bars in PostgreSQL
+        try:
+            with self._conn.cursor() as cur:
+                if target_date:
+                    cur.execute(
+                        """
+                        SELECT close FROM public.live_market_bars
+                        WHERE symbol = %s AND market_date <= %s
+                        ORDER BY market_date DESC LIMIT 1
+                        """,
+                        (clean_sym, target_date),
+                    )
+                else:
+                    cur.execute(
+                        """
+                        SELECT close FROM public.live_market_bars
+                        WHERE symbol = %s
+                        ORDER BY market_date DESC LIMIT 1
+                        """,
+                        (clean_sym,),
+                    )
+                row = cur.fetchone()
+
+            if row and row[0] is not None and float(row[0]) > 0.0:
+                px = float(row[0])
+                self._price_cache[clean_sym] = px
+                return px
+        except Exception as exc:
+            logger.warning("Failed querying live_market_bars for '%s': %s", clean_sym, exc)
+
+        # 2. Check memory cache fallback
+        if clean_sym in self._price_cache and self._price_cache[clean_sym] > 0.0:
             return self._price_cache[clean_sym]
+
+        # 3. Live quote fetch via Finnhub / Yahoo
+        try:
+            from portfolio_engine.data.live_market import fetch_live_quote
+
+            quote = fetch_live_quote(clean_sym, market_date=target_date)
+            if quote and quote.price > 0.0:
+                try:
+                    self.save_market_bar(
+                        symbol=clean_sym,
+                        market_date=target_date or quote.market_date,
+                        close=quote.price,
+                        open_=quote.open,
+                        high=quote.high,
+                        low=quote.low,
+                        volume=quote.volume,
+                        provider=quote.provider,
+                    )
+                except Exception as save_exc:
+                    logger.warning("Could not persist market bar for '%s': %s", clean_sym, save_exc)
+                    self._price_cache[clean_sym] = quote.price
+                return quote.price
+        except Exception as exc:
+            logger.warning("Failed to fetch live quote for '%s': %s", clean_sym, exc)
+
+        # 4. Fallback to any latest known price in DB
+        try:
+            with self._conn.cursor() as cur:
+                cur.execute(
+                    "SELECT close FROM public.live_market_bars WHERE symbol = %s ORDER BY market_date DESC LIMIT 1",
+                    (clean_sym,),
+                )
+                fallback_row = cur.fetchone()
+                if fallback_row and fallback_row[0] is not None:
+                    return float(fallback_row[0])
+        except Exception:
+            pass
+
         return 100.0
 
     def save_strategy_record(
