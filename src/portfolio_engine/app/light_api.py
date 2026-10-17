@@ -949,7 +949,7 @@ def api_correlation_stub() -> dict[str, Any]:
 # ============================================================================
 
 class CreateOrUpdateAlertRuleRequest(BaseModel):
-    rule_id: str
+    rule_id: str | None = None
     name: str
     indicator: str
     operator: str
@@ -964,7 +964,7 @@ class CreateOrUpdateAlertRuleRequest(BaseModel):
 
 
 class CreateOrUpdateRecipientRequest(BaseModel):
-    recipient_id: str
+    recipient_id: str | None = None
     email: str
     name: str = ""
     is_active: bool = True
@@ -1017,8 +1017,10 @@ def api_create_or_update_rule(
         AlertRule,
         AlertSeverity,
     )
+    import uuid
+    rid = (req.rule_id or f"rule_{req.indicator}_{uuid.uuid4().hex[:6]}").strip()
     rule = AlertRule(
-        rule_id=req.rule_id.strip(),
+        rule_id=rid,
         name=req.name.strip(),
         indicator=req.indicator.strip().lower(),
         operator=AlertOperator(req.operator),
@@ -1072,9 +1074,11 @@ def api_add_or_update_recipient(
 ) -> dict[str, Any]:
     if "@" not in req.email or "." not in req.email:
         raise HTTPException(status_code=400, detail="Format email invalide.")
+    import uuid
     from portfolio_engine.notifications.models import NotificationRecipient
+    rec_id = (req.recipient_id or f"rec_{uuid.uuid4().hex[:8]}").strip()
     rec = NotificationRecipient(
-        recipient_id=req.recipient_id.strip(),
+        recipient_id=rec_id,
         email=req.email.strip().lower(),
         name=req.name.strip(),
         is_active=bool(req.is_active),
@@ -1190,5 +1194,30 @@ def api_list_deliveries(
 ) -> dict[str, Any]:
     deliveries = n_store.list_deliveries(limit=int(limit))
     return {"status": "SUCCESS", "count": len(deliveries), "deliveries": [d.to_dict() for d in deliveries]}
+
+
+@app.get("/api/notifications/preview")
+def api_preview_notification(
+    report_type: str = "morning_briefing",
+    p_store: PortfolioStorage = Depends(get_portfolio_store),
+    n_store: Any = Depends(get_notification_store),
+) -> dict[str, Any]:
+    from portfolio_engine.notifications.dispatcher import collect_latest_indicator_observations
+    from portfolio_engine.notifications.models import ReportType
+    from portfolio_engine.notifications.reports import generate_evening_eod_recap, generate_morning_briefing
+
+    try:
+        rtype = ReportType(report_type.lower())
+    except ValueError:
+        raise HTTPException(status_code=400, detail=f"Type de rapport invalide: {report_type}")
+
+    events = n_store.list_alert_events(limit=5)
+    if rtype == ReportType.EVENING_EOD:
+        subj, html, text = generate_evening_eod_recap(store=p_store, alerts_today=events)
+    else:
+        obs = collect_latest_indicator_observations(p_store)
+        subj, html, text = generate_morning_briefing(observations=obs, active_alerts=events)
+    return {"status": "SUCCESS", "report_type": rtype.value, "subject": subj, "html": html, "text": text}
+
 
 

@@ -282,9 +282,21 @@ def test_notification_routes(client: TestClient) -> None:
     assert res_test.status_code == 200
     assert res_test.json()["status"] == "SUCCESS"
 
-    # 10. Delete recipient
+    # 10. Preview report
+    res_prev_m = client.get("/api/notifications/preview?report_type=morning_briefing")
+    assert res_prev_m.status_code == 200
+    assert "Briefing" in res_prev_m.json()["subject"]
+    assert "<html" in res_prev_m.json()["html"].lower()
+
+    res_prev_e = client.get("/api/notifications/preview?report_type=evening_eod")
+    assert res_prev_e.status_code == 200
+    assert "EOD" in res_prev_e.json()["subject"]
+    assert "<html" in res_prev_e.json()["html"].lower()
+
+    # 11. Delete recipient
     res_del_rec = client.delete("/api/notifications/recipients/rec_api_test", headers=auth_headers)
     assert res_del_rec.status_code == 200
     assert res_del_rec.json()["deleted"] is True
+
 
 

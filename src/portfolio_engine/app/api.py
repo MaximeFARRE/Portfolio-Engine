@@ -877,7 +877,7 @@ def api_record_fund_fixing(portfolio_id: str, payload: FundFixingRequest | None 
 # ============================================================================
 
 class CreateOrUpdateAlertRuleRequest(BaseModel):
-    rule_id: str
+    rule_id: str | None = None
     name: str
     indicator: str
     operator: str
@@ -892,7 +892,7 @@ class CreateOrUpdateAlertRuleRequest(BaseModel):
 
 
 class CreateOrUpdateRecipientRequest(BaseModel):
-    recipient_id: str
+    recipient_id: str | None = None
     email: str
     name: str = ""
     is_active: bool = True
@@ -932,10 +932,12 @@ def api_list_alert_rules(active_only: bool = False) -> dict[str, Any]:
 
 @app.post("/api/notifications/rules")
 def api_create_or_update_rule(req: CreateOrUpdateAlertRuleRequest) -> dict[str, Any]:
+    import uuid
     from portfolio_engine.notifications.models import AlertChannel, AlertOperator, AlertRule, AlertSeverity
     n_store = _get_api_notification_store()
+    rid = (req.rule_id or f"rule_{req.indicator}_{uuid.uuid4().hex[:6]}").strip()
     rule = AlertRule(
-        rule_id=req.rule_id.strip(),
+        rule_id=rid,
         name=req.name.strip(),
         indicator=req.indicator.strip().lower(),
         operator=AlertOperator(req.operator),
@@ -978,10 +980,12 @@ def api_list_recipients(active_only: bool = True) -> dict[str, Any]:
 def api_add_or_update_recipient(req: CreateOrUpdateRecipientRequest) -> dict[str, Any]:
     if "@" not in req.email or "." not in req.email:
         raise HTTPException(status_code=400, detail="Format email invalide.")
+    import uuid
     from portfolio_engine.notifications.models import NotificationRecipient
     n_store = _get_api_notification_store()
+    rec_id = (req.recipient_id or f"rec_{uuid.uuid4().hex[:8]}").strip()
     rec = NotificationRecipient(
-        recipient_id=req.recipient_id.strip(),
+        recipient_id=rec_id,
         email=req.email.strip().lower(),
         name=req.name.strip(),
         is_active=bool(req.is_active),
@@ -1079,6 +1083,29 @@ def api_list_deliveries(limit: int = 50) -> dict[str, Any]:
     n_store = _get_api_notification_store()
     deliveries = n_store.list_deliveries(limit=int(limit))
     return {"status": "SUCCESS", "count": len(deliveries), "deliveries": [d.to_dict() for d in deliveries]}
+
+
+@app.get("/api/notifications/preview")
+def api_preview_notification(report_type: str = "morning_briefing") -> dict[str, Any]:
+    from portfolio_engine.data.store import get_default_datastore
+    from portfolio_engine.notifications.dispatcher import collect_latest_indicator_observations
+    from portfolio_engine.notifications.models import ReportType
+    from portfolio_engine.notifications.reports import generate_evening_eod_recap, generate_morning_briefing
+
+    store = get_default_datastore()
+    n_store = _get_api_notification_store()
+    try:
+        rtype = ReportType(report_type.lower())
+    except ValueError:
+        raise HTTPException(status_code=400, detail=f"Type de rapport invalide: {report_type}")
+
+    events = n_store.list_alert_events(limit=5)
+    if rtype == ReportType.EVENING_EOD:
+        subj, html, text = generate_evening_eod_recap(store=store, alerts_today=events)
+    else:
+        obs = collect_latest_indicator_observations(store)
+        subj, html, text = generate_morning_briefing(observations=obs, active_alerts=events)
+    return {"status": "SUCCESS", "report_type": rtype.value, "subject": subj, "html": html, "text": text}
 
 
 if STATIC_DIR.exists():

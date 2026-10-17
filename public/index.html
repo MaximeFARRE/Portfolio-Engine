@@ -81,15 +81,13 @@
       </nav>
 
       <div class="nav-right">
-        <a href="/docs" target="_blank" class="nav-icon-link" title="Documentation API Swagger / OpenAPI">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-            <polyline points="14 2 14 8 20 8"></polyline>
-            <line x1="16" y1="13" x2="8" y2="13"></line>
-            <line x1="16" y1="17" x2="8" y2="17"></line>
+        <button type="button" id="btn-open-settings-modal" class="nav-icon-link" title="Paramètres, Alertes & Notifications" style="background: none; border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 6px; padding: 0.35rem 0.65rem; color: #cbd5e1; display: inline-flex; align-items: center; gap: 0.45rem; cursor: pointer; transition: all 0.2s ease;">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
           </svg>
-          <span>API Docs</span>
-        </a>
+          <span style="font-weight: 500; font-size: 0.85rem;">Paramètres</span>
+        </button>
       </div>
     </header>
 
@@ -3296,7 +3294,247 @@
             <span>🌙 Lancer le Fixing EOD</span>
           </button>
         </div>
-      </form>
+  <!-- MODAL: PARAMÈTRES, ALERTES & NOTIFICATIONS -->
+  <div id="modal-settings" class="modal-overlay hidden" style="position: fixed; inset: 0; background: rgba(0, 0, 0, 0.75); backdrop-filter: blur(8px); display: flex; align-items: center; justify-content: center; z-index: 1000; padding: 1.5rem;">
+    <div class="modal-container" style="background: #111827; border: 1px solid #1f2937; border-radius: 12px; width: 1000px; max-width: 96%; max-height: 90vh; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 20px 40px rgba(0, 0, 0, 0.6);">
+      
+      <!-- Modal Header -->
+      <div class="modal-header" style="padding: 1.25rem 1.5rem; border-bottom: 1px solid #1f2937; display: flex; justify-content: space-between; align-items: center; background: #0f172a;">
+        <div>
+          <div style="font-size: 0.7rem; font-weight: 700; color: #38bdf8; text-transform: uppercase; letter-spacing: 0.08em;">SUPERVISION & NOTIFICATIONS</div>
+          <h3 style="margin: 0.2rem 0 0 0; font-size: 1.15rem; font-weight: 600; color: #f8fafc;">Paramètres, Alertes & Briefings</h3>
+        </div>
+        <button type="button" class="btn-icon" id="btn-close-settings-modal" title="Fermer" style="background: none; border: none; font-size: 1.2rem; color: #94a3b8; cursor: pointer;">✕</button>
+      </div>
+
+      <!-- Navigation Tabs inside Modal -->
+      <div style="display: flex; gap: 0.5rem; padding: 0.75rem 1.5rem; background: #0b0f19; border-bottom: 1px solid #1f2937; overflow-x: auto;">
+        <button type="button" class="settings-nav-tab active" data-tab="recipients" style="background: #1e293b; color: #38bdf8; border: 1px solid #334155; padding: 0.4rem 0.85rem; border-radius: 6px; font-size: 0.8rem; font-weight: 600; cursor: pointer;">📧 Destinataires</button>
+        <button type="button" class="settings-nav-tab" data-tab="rules" style="background: none; color: #94a3b8; border: 1px solid transparent; padding: 0.4rem 0.85rem; border-radius: 6px; font-size: 0.8rem; font-weight: 600; cursor: pointer;">🚨 Règles d'Alertes</button>
+        <button type="button" class="settings-nav-tab" data-tab="morning" style="background: none; color: #94a3b8; border: 1px solid transparent; padding: 0.4rem 0.85rem; border-radius: 6px; font-size: 0.8rem; font-weight: 600; cursor: pointer;">☀️ Briefing Matin (06:00)</button>
+        <button type="button" class="settings-nav-tab" data-tab="evening" style="background: none; color: #94a3b8; border: 1px solid transparent; padding: 0.4rem 0.85rem; border-radius: 6px; font-size: 0.8rem; font-weight: 600; cursor: pointer;">📊 Récapitulatif EOD (22:15)</button>
+        <button type="button" class="settings-nav-tab" data-tab="history" style="background: none; color: #94a3b8; border: 1px solid transparent; padding: 0.4rem 0.85rem; border-radius: 6px; font-size: 0.8rem; font-weight: 600; cursor: pointer;">📜 Historique & Audit</button>
+        <button type="button" class="settings-nav-tab" data-tab="tech" style="background: none; color: #94a3b8; border: 1px solid transparent; padding: 0.4rem 0.85rem; border-radius: 6px; font-size: 0.8rem; font-weight: 600; cursor: pointer;">🛠️ Technique & API</button>
+      </div>
+
+      <!-- Tab Content Area -->
+      <div class="modal-body" style="padding: 1.5rem; overflow-y: auto; flex: 1;">
+        
+        <!-- TAB 1: RECIPIENTS -->
+        <div id="tab-content-recipients" class="settings-tab-pane">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.25rem;">
+            <div>
+              <h4 style="margin: 0; font-size: 0.95rem; color: #f1f5f9;">Destinataires des Notifications & Briefings</h4>
+              <p style="margin: 0.25rem 0 0 0; font-size: 0.78rem; color: #94a3b8;">Les adresses sont sécurisées avec RLS et inaccessibles publiquement.</p>
+            </div>
+            <button type="button" id="btn-show-add-recipient" class="btn-primary" style="padding: 0.4rem 0.8rem; font-size: 0.8rem;">+ Ajouter un Destinataire</button>
+          </div>
+
+          <!-- Add Recipient Form (collapsible) -->
+          <form id="form-add-recipient" class="hidden" style="background: #1e293b; border: 1px solid #334155; border-radius: 8px; padding: 1.25rem; margin-bottom: 1.5rem;">
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-bottom: 1rem;">
+              <div>
+                <label class="form-label" style="font-size: 0.75rem; color: #94a3b8;">Nom ou Fonction</label>
+                <input type="text" id="recipient-name" class="form-input" placeholder="ex: Gérant Actions / CIO" required />
+              </div>
+              <div>
+                <label class="form-label" style="font-size: 0.75rem; color: #94a3b8;">Adresse Email</label>
+                <input type="email" id="recipient-email" class="form-input" placeholder="destinataire@fonds.fr" required />
+              </div>
+            </div>
+            <div style="margin-bottom: 1rem;">
+              <span style="font-size: 0.75rem; color: #94a3b8; display: block; margin-bottom: 0.4rem;">Rapports Souscrits :</span>
+              <div style="display: flex; gap: 1.5rem;">
+                <label style="display: flex; align-items: center; gap: 0.4rem; font-size: 0.8rem; color: #f1f5f9; cursor: pointer;">
+                  <input type="checkbox" id="pref-morning" checked />
+                  <span>☀️ Briefing Matin</span>
+                </label>
+                <label style="display: flex; align-items: center; gap: 0.4rem; font-size: 0.8rem; color: #f1f5f9; cursor: pointer;">
+                  <input type="checkbox" id="pref-evening" checked />
+                  <span>📊 Récapitulatif EOD</span>
+                </label>
+              </div>
+            </div>
+            <div style="display: flex; justify-content: flex-end; gap: 0.75rem;">
+              <button type="button" id="btn-cancel-add-recipient" class="btn-secondary" style="padding: 0.35rem 0.75rem; font-size: 0.8rem;">Annuler</button>
+              <button type="submit" class="btn-primary" style="padding: 0.35rem 0.75rem; font-size: 0.8rem;">Enregistrer</button>
+            </div>
+          </form>
+
+          <!-- Recipients Table -->
+          <div style="background: #1e293b; border: 1px solid #334155; border-radius: 8px; overflow: hidden;">
+            <table width="100%" cellspacing="0" cellpadding="0" style="font-size: 0.82rem; border-collapse: collapse; text-align: left;">
+              <thead>
+                <tr style="background: #0f172a; color: #94a3b8; border-bottom: 1px solid #334155;">
+                  <th style="padding: 0.75rem 1rem;">Destinataire</th>
+                  <th style="padding: 0.75rem 1rem;">Email</th>
+                  <th style="padding: 0.75rem 1rem;">Rapports</th>
+                  <th style="padding: 0.75rem 1rem; text-align: center;">Statut</th>
+                  <th style="padding: 0.75rem 1rem; text-align: right;">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="recipients-table-body">
+                <tr><td colspan="5" style="padding: 1.5rem; text-align: center; color: #64748b;">Chargement des destinataires...</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <!-- Quick Test Email Box -->
+          <div style="margin-top: 1.5rem; background: #0f172a; border: 1px solid #1f2937; border-radius: 8px; padding: 1.25rem;">
+            <h5 style="margin: 0 0 0.5rem 0; font-size: 0.82rem; color: #38bdf8;">⚡ Tester l'Envoi d'Email Transactionnel</h5>
+            <div style="display: flex; gap: 0.75rem; align-items: center;">
+              <input type="email" id="test-email-target" class="form-input" placeholder="Votre email pour test immédiat" style="flex: 1;" />
+              <select id="test-email-type" class="form-input" style="width: 200px;">
+                <option value="morning_briefing">☀️ Briefing Matin</option>
+                <option value="evening_eod">📊 Récapitulatif EOD</option>
+              </select>
+              <button type="button" id="btn-send-test-email" class="btn-primary" style="padding: 0.5rem 1rem; font-size: 0.8rem; white-space: nowrap;">Envoyer le Test</button>
+            </div>
+            <div id="test-email-feedback" class="hidden" style="margin-top: 0.75rem; font-size: 0.8rem;"></div>
+          </div>
+        </div>
+
+        <!-- TAB 2: ALERT RULES -->
+        <div id="tab-content-rules" class="settings-tab-pane hidden">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.25rem;">
+            <div>
+              <h4 style="margin: 0; font-size: 0.95rem; color: #f1f5f9;">Catalogue des Règles de Surveillance & Gestion des Risques</h4>
+              <p style="margin: 0.25rem 0 0 0; font-size: 0.78rem; color: #94a3b8;">Surveillance avec hystérésis de réarmement (évite le spam quotidien) et cooldown minimal.</p>
+            </div>
+            <div style="display: flex; gap: 0.5rem;">
+              <button type="button" id="btn-seed-rules" class="btn-secondary" style="padding: 0.4rem 0.8rem; font-size: 0.8rem;" title="Rétablir les règles institutionnelles recommandées">↻ Réinitialiser Catalogue</button>
+              <button type="button" id="btn-evaluate-rules-now" class="btn-primary" style="padding: 0.4rem 0.8rem; font-size: 0.8rem;">⚡ Évaluer Règles Maintenant</button>
+            </div>
+          </div>
+
+          <!-- Rules Table -->
+          <div style="background: #1e293b; border: 1px solid #334155; border-radius: 8px; overflow: hidden;">
+            <table width="100%" cellspacing="0" cellpadding="0" style="font-size: 0.82rem; border-collapse: collapse; text-align: left;">
+              <thead>
+                <tr style="background: #0f172a; color: #94a3b8; border-bottom: 1px solid #334155;">
+                  <th style="padding: 0.75rem 1rem;">Règle / Nom</th>
+                  <th style="padding: 0.75rem 1rem;">Indicateur</th>
+                  <th style="padding: 0.75rem 1rem;">Condition & Seuil</th>
+                  <th style="padding: 0.75rem 1rem;">Réarmement (Hystérésis)</th>
+                  <th style="padding: 0.75rem 1rem; text-align: center;">Sévérité</th>
+                  <th style="padding: 0.75rem 1rem; text-align: center;">Armée</th>
+                  <th style="padding: 0.75rem 1rem; text-align: center;">Active</th>
+                  <th style="padding: 0.75rem 1rem; text-align: right;">Action</th>
+                </tr>
+              </thead>
+              <tbody id="rules-table-body">
+                <tr><td colspan="8" style="padding: 1.5rem; text-align: center; color: #64748b;">Chargement des règles...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- TAB 3: MORNING BRIEFING -->
+        <div id="tab-content-morning" class="settings-tab-pane hidden">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.25rem;">
+            <div>
+              <h4 style="margin: 0; font-size: 0.95rem; color: #f1f5f9;">Briefing Matinal de 06:00 (Europe/Paris)</h4>
+              <p style="margin: 0.25rem 0 0 0; font-size: 0.78rem; color: #94a3b8;">État global du marché : VIX, Fear & Greed, taux US 10 ans, courbe 10Y-2Y, alertes actives et fraîcheur des données.</p>
+            </div>
+            <button type="button" id="btn-preview-morning" class="btn-primary" style="padding: 0.4rem 0.8rem; font-size: 0.8rem;">👁️ Prévisualiser le Briefing</button>
+          </div>
+          <div id="preview-morning-container" style="background: #0b0f19; border: 1px solid #1f2937; border-radius: 8px; min-height: 250px; overflow: hidden; padding: 1rem;">
+            <p style="color: #64748b; text-align: center; margin-top: 5rem;">Cliquez sur « Prévisualiser le Briefing » pour générer le rendu réel.</p>
+          </div>
+        </div>
+
+        <!-- TAB 4: EVENING EOD RECAP -->
+        <div id="tab-content-evening" class="settings-tab-pane hidden">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.25rem;">
+            <div>
+              <h4 style="margin: 0; font-size: 0.95rem; color: #f1f5f9;">Rapport de Clôture EOD de 22:15 (Post-Clôture Marchés US)</h4>
+              <p style="margin: 0.25rem 0 0 0; font-size: 0.78rem; color: #94a3b8;">
+                <strong>Garantie Quantitative :</strong> Performance TWR (Time-Weighted Return) neutralisant tout flux externe (apports/retraits). Benchmarks en Adjusted Close (Total Return net).
+              </p>
+            </div>
+            <button type="button" id="btn-preview-evening" class="btn-primary" style="padding: 0.4rem 0.8rem; font-size: 0.8rem;">👁️ Prévisualiser le Récapitulatif EOD</button>
+          </div>
+          <div id="preview-evening-container" style="background: #0b0f19; border: 1px solid #1f2937; border-radius: 8px; min-height: 250px; overflow: hidden; padding: 1rem;">
+            <p style="color: #64748b; text-align: center; margin-top: 5rem;">Cliquez sur « Prévisualiser le Récapitulatif EOD » pour générer le rendu réel.</p>
+          </div>
+        </div>
+
+        <!-- TAB 5: HISTORY & AUDIT -->
+        <div id="tab-content-history" class="settings-tab-pane hidden">
+          <div style="margin-bottom: 1.5rem;">
+            <h4 style="margin: 0 0 0.5rem 0; font-size: 0.95rem; color: #f1f5f9;">Historique des Alertes Déclenchées</h4>
+            <div style="background: #1e293b; border: 1px solid #334155; border-radius: 8px; overflow: hidden;">
+              <table width="100%" cellspacing="0" cellpadding="0" style="font-size: 0.82rem; border-collapse: collapse; text-align: left;">
+                <thead>
+                  <tr style="background: #0f172a; color: #94a3b8; border-bottom: 1px solid #334155;">
+                    <th style="padding: 0.6rem 0.8rem;">Horodatage (UTC)</th>
+                    <th style="padding: 0.6rem 0.8rem;">Règle</th>
+                    <th style="padding: 0.6rem 0.8rem;">Indicateur</th>
+                    <th style="padding: 0.6rem 0.8rem;">Valeur</th>
+                    <th style="padding: 0.6rem 0.8rem;">Seuil</th>
+                    <th style="padding: 0.6rem 0.8rem;">Sévérité</th>
+                    <th style="padding: 0.6rem 0.8rem;">Message / Explication</th>
+                  </tr>
+                </thead>
+                <tbody id="events-table-body">
+                  <tr><td colspan="7" style="padding: 1rem; text-align: center; color: #64748b;">Aucun franchissement de seuil récent.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div>
+            <h4 style="margin: 0 0 0.5rem 0; font-size: 0.95rem; color: #f1f5f9;">File d'Envoi & Audit des Livraisons (Outbox Idempotent)</h4>
+            <div style="background: #1e293b; border: 1px solid #334155; border-radius: 8px; overflow: hidden;">
+              <table width="100%" cellspacing="0" cellpadding="0" style="font-size: 0.82rem; border-collapse: collapse; text-align: left;">
+                <thead>
+                  <tr style="background: #0f172a; color: #94a3b8; border-bottom: 1px solid #334155;">
+                    <th style="padding: 0.6rem 0.8rem;">Date d'Envoi</th>
+                    <th style="padding: 0.6rem 0.8rem;">Rapport</th>
+                    <th style="padding: 0.6rem 0.8rem;">Destinataires</th>
+                    <th style="padding: 0.6rem 0.8rem;">Clé d'Idempotence</th>
+                    <th style="padding: 0.6rem 0.8rem; text-align: center;">Statut</th>
+                  </tr>
+                </thead>
+                <tbody id="deliveries-table-body">
+                  <tr><td colspan="5" style="padding: 1rem; text-align: center; color: #64748b;">Aucune livraison enregistrée.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 6: TECH & API -->
+        <div id="tab-content-tech" class="settings-tab-pane hidden">
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem;">
+            <div style="background: #1e293b; border: 1px solid #334155; border-radius: 8px; padding: 1.25rem;">
+              <h5 style="margin: 0 0 0.5rem 0; font-size: 0.85rem; color: #38bdf8;">Planificateur Automatisé (Cron)</h5>
+              <p style="font-size: 0.8rem; color: #94a3b8; line-height: 1.5; margin-bottom: 1rem;">
+                Le dispatcher de notification s'appuie sur le fuseau horaire <code>Europe/Paris</code> avec prise en charge automatique des heures d'été/hiver. L'unicité de chaque créneau est garantie par clé d'idempotence stricte.
+              </p>
+              <div style="font-size: 0.78rem; color: #cbd5e1; background: #0f172a; padding: 0.75rem; border-radius: 6px;">
+                <strong>Endpoint Cron :</strong> <code>POST /api/notifications/dispatch</code><br />
+                <strong>Créneau Matin :</strong> 06:00 Europe/Paris<br />
+                <strong>Créneau Soir :</strong> 22:15 Europe/Paris (post-clôture US)
+              </div>
+            </div>
+
+            <div style="background: #1e293b; border: 1px solid #334155; border-radius: 8px; padding: 1.25rem; display: flex; flex-direction: column; justify-content: space-between;">
+              <div>
+                <h5 style="margin: 0 0 0.5rem 0; font-size: 0.85rem; color: #10b981;">Documentation Interactive Swagger</h5>
+                <p style="font-size: 0.8rem; color: #94a3b8; line-height: 1.5; margin-bottom: 1rem;">
+                  Consultez l'ensemble des schémas OpenAPI, les routes REST de valorisation, de backtest et de notification.
+                </p>
+              </div>
+              <a href="/docs" target="_blank" class="btn-primary" style="display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; text-decoration: none; padding: 0.6rem 1rem; font-size: 0.85rem;">
+                <span>Ouvrir Documentation API (/docs)</span>
+                <span>↗</span>
+              </a>
+            </div>
+          </div>
+        </div>
+
+      </div>
     </div>
   </div>
 
