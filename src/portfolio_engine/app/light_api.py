@@ -664,8 +664,13 @@ class DailyRunnerRequest(BaseModel):
     auto_rebalance: bool = Field(default=True, description="Whether to execute systematic drift rebalancing if triggered.")
 
 
+@app.get("/api/cron/daily-runner")
 @app.post("/api/cron/daily-runner")
 def api_cron_daily_runner(
+    portfolio_id: str | None = None,
+    market_date: str | None = None,
+    force_retry: bool = False,
+    auto_rebalance: bool = True,
     payload: DailyRunnerRequest | None = None,
     store: PortfolioStorage = Depends(get_portfolio_store),
     caller: str = Depends(verify_cron_secret),
@@ -673,10 +678,21 @@ def api_cron_daily_runner(
     """Execute scheduled simulated live EOD runner across model portfolios.
 
     Protected by CRON_SECRET. Supports idempotency, failure resumption, and selective force retry.
+    Accepts both GET (native Vercel Cron invocation) and POST (manual/custom trigger).
     """
     from portfolio_engine.portfolio.runner import LiveRunnerConfig, execute_live_eod_run
 
-    req = payload or DailyRunnerRequest()
+    p_id = payload.portfolio_id if payload and payload.portfolio_id is not None else portfolio_id
+    m_date = payload.market_date if payload and payload.market_date is not None else market_date
+    f_retry = payload.force_retry if payload is not None else force_retry
+    a_rebal = payload.auto_rebalance if payload is not None else auto_rebalance
+
+    req = DailyRunnerRequest(
+        portfolio_id=p_id,
+        market_date=m_date,
+        force_retry=f_retry,
+        auto_rebalance=a_rebal,
+    )
     cfg = LiveRunnerConfig(allow_weekend_run=False)
 
     if req.portfolio_id:

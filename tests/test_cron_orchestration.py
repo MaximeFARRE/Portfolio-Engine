@@ -130,6 +130,24 @@ def test_cron_acceptance_with_valid_bearer_and_x_secret(client: TestClient):
     assert data2["results"][0]["status"] == "ALREADY_COMPLETED"
 
 
+def test_cron_get_method_vercel_native_invocation(client: TestClient):
+    """Vercel Cron triggers endpoints strictly via HTTP GET with Authorization Bearer header."""
+    valid_secret = "test_super_secret_cron_token_12345"
+    mdate = "2026-10-09"
+
+    # GET invocation with query parameters
+    resp_get = client.get(
+        f"/api/cron/daily-runner?portfolio_id=profil_equilibre_ucits&market_date={mdate}",
+        headers={"Authorization": f"Bearer {valid_secret}"},
+    )
+    assert resp_get.status_code == 200
+    data = resp_get.json()
+    assert data["status"] == "SUCCESS"
+    assert data["caller"] == "vercel_cron"
+    assert data["portfolios_processed"] == 1
+    assert data["results"][0]["status"] in ("COMPLETED", "ALREADY_COMPLETED")
+
+
 def test_cron_refuse_force_retry_on_completed_run(client: TestClient):
     """Attempting to force retry a run that is already COMPLETED must be rejected with 409 Conflict."""
     valid_secret = "test_super_secret_cron_token_12345"
