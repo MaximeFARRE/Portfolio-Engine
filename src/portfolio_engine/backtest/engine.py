@@ -4,10 +4,14 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from math import isfinite
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 import pandas as pd
+
+if TYPE_CHECKING:
+    from portfolio_engine.capital.schedule import CapitalFlowSchedule
+    from portfolio_engine.capital.tactical import TacticalDeploymentPolicy
 
 from portfolio_engine.backtest.execution import (
     ExecutionConfig,
@@ -19,6 +23,56 @@ from portfolio_engine.backtest.types import BacktestResult, ExecutedFill
 from portfolio_engine.portfolio.state import Allocation, Portfolio, Position
 
 
+def _adapt_signal(
+    signal: Allocation,
+    current_date: pd.Timestamp,
+    row_number: int,
+    prices: pd.DataFrame,
+    tactical_policy: TacticalDeploymentPolicy | None,
+    capital_schedule: CapitalFlowSchedule | None,
+) -> Allocation:
+    if tactical_policy is None and (
+        capital_schedule is None or capital_schedule.staged_entry is None
+    ):
+        return signal
+
+    inst_by_sym = {inst.symbol: inst for inst in signal.weights}
+    raw_weights = {inst.symbol: w for inst, w in signal.weights.items()}
+    raw_weights["CASH"] = signal.cash_weight
+
+    # 1. Staged entry transition if active
+    if capital_schedule is not None and capital_schedule.staged_entry is not None:
+        staged_df = capital_schedule.calculate_staged_weights(prices.index, raw_weights)
+        raw_weights = staged_df.loc[current_date].to_dict()
+
+    # 2. Tactical modulation if active
+    if tactical_policy is not None and row_number > 0:
+        # Strict No Look-Ahead Bias: uses prices strictly up to row_number - 1 (prior close)
+        ref_asset = tactical_policy.reference_asset
+        if ref_asset in prices.columns:
+            historical_ref = prices[ref_asset].iloc[:row_number]
+            multiplier_series = tactical_policy.deployment_multiplier(historical_ref)
+            multiplier = float(multiplier_series.iloc[-1])
+            raw_weights = tactical_policy.adjust_target_weights(raw_weights, multiplier)
+
+    cash_w = float(raw_weights.pop("CASH", 0.0))
+    adapted_weights = {
+        inst_by_sym[sym]: float(w)
+        for sym, w in raw_weights.items()
+        if sym in inst_by_sym and w > 0.0
+    }
+    total_alloc = sum(adapted_weights.values()) + cash_w
+    if total_alloc > 0.0:
+        adapted_weights = {k: v / total_alloc for k, v in adapted_weights.items()}
+        cash_w = 1.0 - sum(adapted_weights.values())
+
+    return Allocation(
+        weights=adapted_weights,
+        cash_weight=cash_w,
+        allow_leverage=signal.allow_leverage,
+    )
+
+
 def run_backtest(
     prices: pd.DataFrame,
     signals: Mapping[pd.Timestamp, Allocation],
@@ -26,6 +80,8 @@ def run_backtest(
     execution_config: ExecutionConfig | None = None,
     *,
     total_return_prices: pd.DataFrame | None = None,
+    capital_schedule: CapitalFlowSchedule | None = None,
+    tactical_policy: TacticalDeploymentPolicy | None = None,
 ) -> BacktestResult:
     """Run a portfolio backtest using executable prices and optional total returns.
 
@@ -52,6 +108,12 @@ def run_backtest(
     _validate_signals(signals, price_index)
     config = execution_config or ExecutionConfig()
 
+    if capital_schedule is not None:
+        cash_flows = capital_schedule.generate_cash_flows(price_index)
+    else:
+        cash_flows = pd.Series(0.0, index=price_index, dtype=float)
+        cash_flows.iloc[0] = initial_cash
+
     portfolio = Portfolio(cash=initial_cash)
     nav_values: list[float] = []
     holding_rows: list[dict[str, float]] = []
@@ -60,6 +122,14 @@ def run_backtest(
     for row_number, timestamp in enumerate(prices.index):
         current_prices = _prices_at(symbols, price_values, row_number)
         if row_number > 0:
+            if capital_schedule is not None:
+                deposit = float(cash_flows.iloc[row_number])
+                if deposit > 0.0:
+                    portfolio = Portfolio(
+                        positions=portfolio.positions,
+                        cash=portfolio.cash + deposit,
+                        base_currency=portfolio.base_currency,
+                    )
             previous_prices = _prices_at(symbols, price_values, row_number - 1)
             elapsed_days = float(
                 (price_index[row_number] - price_index[row_number - 1]).total_seconds()
@@ -77,13 +147,21 @@ def run_backtest(
             )
             signal = signals.get(prices.index[row_number - 1])
             if signal is not None:
-                orders = orders_for_target(portfolio, signal, current_prices)
+                effective_signal = _adapt_signal(
+                    signal,
+                    timestamp,
+                    row_number,
+                    prices,
+                    tactical_policy,
+                    capital_schedule,
+                )
+                orders = orders_for_target(portfolio, effective_signal, current_prices)
                 portfolio, fills = execute_orders(
                     portfolio,
                     orders,
                     current_prices,
                     config,
-                    allow_borrowing=signal.allow_leverage,
+                    allow_borrowing=effective_signal.allow_leverage,
                 )
                 executed_fills.extend(ExecutedFill(timestamp, fill) for fill in fills)
 
@@ -102,6 +180,7 @@ def run_backtest(
         holdings=pd.DataFrame(holding_rows, index=prices.index, dtype=float),
         fills=tuple(executed_fills),
         execution_config=config,
+        cash_flows=cash_flows,
     )
 
 

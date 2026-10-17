@@ -25,3 +25,12 @@ class BacktestResult:
     holdings: pd.DataFrame
     fills: tuple[ExecutedFill, ...]
     execution_config: ExecutionConfig
+    cash_flows: pd.Series | None = None
+
+    def capital_performance(self):
+        """Evaluate capital performance metrics under external cash flows."""
+        if self.cash_flows is None:
+            return None
+        from portfolio_engine.capital.metrics import evaluate_capital_performance
+
+        return evaluate_capital_performance(self.nav, self.cash_flows)
