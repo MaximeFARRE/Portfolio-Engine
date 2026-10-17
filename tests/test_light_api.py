@@ -148,3 +148,47 @@ def test_bearer_token_authorized_rebalance(client: TestClient, monkeypatch: pyte
     status_resp = client.get("/api/funds/port_auth_test/status")
     assert status_resp.status_code == 200
     assert status_resp.json()["portfolio_id"] == "port_auth_test"
+
+
+def test_bootstrap_demo_funds(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Validate that /api/funds/bootstrap-demo initializes demonstrator funds."""
+    ds = DataStore(":memory:")
+    storage = DuckDBPortfolioStore(ds)
+    monkeypatch.setattr("portfolio_engine.app.light_api.get_portfolio_store", lambda: storage)
+
+    # First call: creates the funds
+    resp1 = client.post("/api/funds/bootstrap-demo")
+    assert resp1.status_code == 200
+    data1 = resp1.json()
+    assert data1["status"] == "SUCCESS"
+    assert "profil_equilibre_ucits" in data1["created"]
+    assert "profil_offensif_ucits" in data1["created"]
+
+    # Second call: idempotent, no new funds created
+    resp2 = client.post("/api/funds/bootstrap-demo")
+    assert resp2.status_code == 200
+    assert resp2.json()["created"] == []
+
+
+def test_heavy_research_routes_return_501(client: TestClient) -> None:
+    """Verify that heavy research and optimization laboratory routes return HTTP 501 on serverless."""
+    for path in [
+        "/api/optimize",
+        "/api/optimization-lab",
+        "/api/validation-simulation",
+        "/api/analyze",
+        "/api/backtest",
+        "/api/tearsheet",
+        "/api/research/tournament",
+        "/api/research/experiments",
+        "/api/research/experiments/exp_123",
+        "/api/research/reveal-holdout",
+        "/api/research/promote",
+    ]:
+        if path.startswith("/api/research/experiments"):
+            resp = client.get(path)
+        else:
+            resp = client.post(path)
+        assert resp.status_code == 501, f"Expected 501 for {path}, got {resp.status_code}"
+        assert "calculs intensifs" in resp.json()["detail"].lower()
+

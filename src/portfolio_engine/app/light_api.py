@@ -473,6 +473,49 @@ def api_create_fund(
         raise HTTPException(status_code=500, detail=f"Failed to create fund: {exc}") from exc
 
 
+@app.post("/api/funds/bootstrap-demo")
+def api_bootstrap_demo_funds(
+    store: PortfolioStorage = Depends(get_portfolio_store),
+) -> dict[str, Any]:
+    """Initialize standard demonstrator institutional portfolios if none exist."""
+    existing_ids = {p.portfolio_id for p in list_managed_portfolios(store)}
+    created: list[str] = []
+
+    # Create Fund 1: Profil Équilibré International UCITS
+    if "profil_equilibre_ucits" not in existing_ids:
+        rules_eq = MandateRules(ucits_mode=UcitsMode.ETF_CIS, max_cash_pct=0.40, min_cash_pct=0.02)
+        p1 = create_managed_portfolio(
+            store=store,
+            name="Profil Équilibré International (UCITS)",
+            strategy_type="semi_active",
+            initial_cash=100_000.0,
+            target_weights={"SPY": 0.20, "QQQ": 0.15, "EZU": 0.20, "EWJ": 0.15, "GLD": 0.10, "CASH": 0.20},
+            benchmark={"name": "Composite Monde & Or (60/25/15)", "components": {"SPY": 0.60, "EZU": 0.25, "GLD": 0.15}},
+            mandate_rules=rules_eq,
+            portfolio_id="profil_equilibre_ucits",
+            execute_initial_allocation=True,
+        )
+        created.append(p1.portfolio_id)
+
+    # Create Fund 2: Profil Offensif Actions Monde UCITS
+    if "profil_offensif_ucits" not in existing_ids:
+        rules_off = MandateRules(ucits_mode=UcitsMode.ETF_CIS, max_cash_pct=0.20, min_cash_pct=0.02)
+        p2 = create_managed_portfolio(
+            store=store,
+            name="Profil Offensif Actions Monde (UCITS)",
+            strategy_type="active",
+            initial_cash=100_000.0,
+            target_weights={"SPY": 0.20, "QQQ": 0.20, "EZU": 0.20, "EEM": 0.15, "EWJ": 0.15, "GLD": 0.05, "CASH": 0.05},
+            benchmark={"name": "Composite Actions Monde (70/30)", "components": {"SPY": 0.70, "EZU": 0.30}},
+            mandate_rules=rules_off,
+            portfolio_id="profil_offensif_ucits",
+            execute_initial_allocation=True,
+        )
+        created.append(p2.portfolio_id)
+
+    return {"status": "SUCCESS", "message": f"{len(created)} demo fund(s) created", "created": created}
+
+
 @app.post("/api/funds/{portfolio_id}/rebalance")
 def api_rebalance_fund(
     portfolio_id: str,
@@ -876,6 +919,21 @@ def api_experiments_stub() -> dict[str, Any]:
     return _heavy_research_blocked()
 
 
+@app.get("/api/research/experiments/{experiment_id}")
+def api_experiment_detail_stub(experiment_id: str) -> dict[str, Any]:
+    return _heavy_research_blocked()
+
+
+@app.post("/api/research/reveal-holdout")
+def api_reveal_holdout_stub() -> dict[str, Any]:
+    return _heavy_research_blocked()
+
+
+@app.post("/api/research/promote")
+def api_promote_stub() -> dict[str, Any]:
+    return _heavy_research_blocked()
+
+
 @app.post("/api/hub/compare")
 def api_compare_stub() -> dict[str, Any]:
     return _heavy_research_blocked()
@@ -884,3 +942,4 @@ def api_compare_stub() -> dict[str, Any]:
 @app.post("/api/correlation")
 def api_correlation_stub() -> dict[str, Any]:
     return _heavy_research_blocked()
+
