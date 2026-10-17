@@ -11,12 +11,22 @@ from portfolio_engine.capital.schedule import (
     SavingsPlanConfig,
     StagedEntryConfig,
 )
+from portfolio_engine.capital.tactical import (
+    DrawdownDipIndicator,
+    TacticalDeploymentPolicy,
+    TrendExtensionIndicator,
+    ValuationIndicator,
+)
 
 __all__ = [
     "CapitalFlowSchedule",
     "CapitalPerformanceMetrics",
+    "DrawdownDipIndicator",
     "SavingsPlanConfig",
     "StagedEntryConfig",
+    "TacticalDeploymentPolicy",
+    "TrendExtensionIndicator",
+    "ValuationIndicator",
     "calculate_twr_series",
     "calculate_xirr",
     "evaluate_capital_performance",
