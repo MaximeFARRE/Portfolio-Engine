@@ -4088,6 +4088,500 @@ def create_mcp_server(
                 message=f"Failed to run EOD pipeline: {exc}",
             ).to_dict()
 
+    # =========================================================================
+    # Notification & Alert Surveillance Tools
+    # =========================================================================
+
+    @tool(
+        name="list_alert_rules",
+        description="List all configured surveillance rules for risk indicators (VIX, Fear & Greed, yield curve, drawdown, drift, etc.).",
+    )
+    def list_alert_rules(active_only: bool = False) -> dict[str, Any]:
+        t0 = time.perf_counter()
+        tool_name = "list_alert_rules"
+        args = {"active_only": active_only}
+        try:
+            check_permission(McpRole.READ, active_role)
+            from portfolio_engine.notifications.storage import NotificationStore
+
+            n_store = NotificationStore(data_store)
+            rules = n_store.list_rules(active_only=active_only)
+            result = {
+                "status": "SUCCESS",
+                "count": len(rules),
+                "rules": [r.to_dict() for r in rules],
+            }
+            if audit:
+                audit.record(tool_name=tool_name, role=active_role.name, arguments=args, status="SUCCESS", duration_ms=(time.perf_counter() - t0) * 1000.0)
+            return result
+        except McpError as exc:
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(code=McpErrorCode.INTERNAL_ERROR, message=f"Failed to list alert rules: {exc}").to_dict()
+
+    @tool(
+        name="create_or_update_alert_rule",
+        description="Create or modify a surveillance alert rule with threshold, hysteresis re-arm boundary, severity, and cooldown.",
+    )
+    def create_or_update_alert_rule(
+        rule_id: str,
+        name: str,
+        indicator: str,
+        operator: str,
+        threshold: float,
+        rearm_threshold: float | None = None,
+        severity: str = "warning",
+        cooldown_minutes: int = 1440,
+        max_staleness_hours: float = 48.0,
+        channel: str = "both",
+        is_active: bool = True,
+        parameters: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        t0 = time.perf_counter()
+        tool_name = "create_or_update_alert_rule"
+        args = {
+            "rule_id": rule_id,
+            "name": name,
+            "indicator": indicator,
+            "operator": operator,
+            "threshold": threshold,
+            "rearm_threshold": rearm_threshold,
+            "severity": severity,
+            "cooldown_minutes": cooldown_minutes,
+            "max_staleness_hours": max_staleness_hours,
+            "channel": channel,
+            "is_active": is_active,
+        }
+        try:
+            check_permission(McpRole.WRITE, active_role)
+            from portfolio_engine.notifications.models import (
+                AlertChannel,
+                AlertOperator,
+                AlertRule,
+                AlertSeverity,
+            )
+            from portfolio_engine.notifications.storage import NotificationStore
+
+            rule = AlertRule(
+                rule_id=rule_id.strip(),
+                name=name.strip(),
+                indicator=indicator.strip().lower(),
+                operator=AlertOperator(operator),
+                threshold=float(threshold),
+                rearm_threshold=float(rearm_threshold) if rearm_threshold is not None else None,
+                severity=AlertSeverity(severity.lower()),
+                cooldown_minutes=int(cooldown_minutes),
+                max_staleness_hours=float(max_staleness_hours),
+                channel=AlertChannel(channel.lower()),
+                is_active=bool(is_active),
+                parameters=parameters or {},
+            )
+            n_store = NotificationStore(data_store)
+            n_store.create_or_update_rule(rule)
+            result = {
+                "status": "SUCCESS",
+                "message": f"Règle d'alerte '{rule.rule_id}' enregistrée.",
+                "rule": rule.to_dict(),
+            }
+            if audit:
+                audit.record(tool_name=tool_name, role=active_role.name, arguments=args, status="SUCCESS", duration_ms=(time.perf_counter() - t0) * 1000.0)
+            return result
+        except ValueError as exc:
+            return McpError(code=McpErrorCode.INVALID_ARGUMENTS, message=str(exc)).to_dict()
+        except McpError as exc:
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(code=McpErrorCode.INTERNAL_ERROR, message=f"Failed to save alert rule: {exc}").to_dict()
+
+    @tool(
+        name="delete_alert_rule",
+        description="Delete a surveillance alert rule by its identifier.",
+    )
+    def delete_alert_rule(rule_id: str) -> dict[str, Any]:
+        t0 = time.perf_counter()
+        tool_name = "delete_alert_rule"
+        args = {"rule_id": rule_id}
+        try:
+            check_permission(McpRole.WRITE, active_role)
+            from portfolio_engine.notifications.storage import NotificationStore
+
+            n_store = NotificationStore(data_store)
+            deleted = n_store.delete_rule(rule_id)
+            result = {
+                "status": "SUCCESS",
+                "deleted": deleted,
+                "message": f"Règle '{rule_id}' supprimée." if deleted else f"Règle '{rule_id}' non trouvée.",
+            }
+            if audit:
+                audit.record(tool_name=tool_name, role=active_role.name, arguments=args, status="SUCCESS", duration_ms=(time.perf_counter() - t0) * 1000.0)
+            return result
+        except McpError as exc:
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(code=McpErrorCode.INTERNAL_ERROR, message=f"Failed to delete alert rule: {exc}").to_dict()
+
+    @tool(
+        name="seed_default_alert_rules",
+        description="Populate the standard institutional catalogue of surveillance rules (VIX, F&G, 10Y-2Y yield curve, Sahm rule, HY spread, mandate breach, portfolio drift).",
+    )
+    def seed_default_alert_rules() -> dict[str, Any]:
+        t0 = time.perf_counter()
+        tool_name = "seed_default_alert_rules"
+        try:
+            check_permission(McpRole.WRITE, active_role)
+            from portfolio_engine.notifications.rules_engine import seed_default_alert_rules as _seed
+            from portfolio_engine.notifications.storage import NotificationStore
+
+            n_store = NotificationStore(data_store)
+            created = _seed(n_store)
+            result = {
+                "status": "SUCCESS",
+                "message": f"{len(created)} règles institutionnelles initialisées.",
+                "rules": [r.to_dict() for r in created],
+            }
+            if audit:
+                audit.record(tool_name=tool_name, role=active_role.name, arguments={}, status="SUCCESS", duration_ms=(time.perf_counter() - t0) * 1000.0)
+            return result
+        except McpError as exc:
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(code=McpErrorCode.INTERNAL_ERROR, message=f"Failed to seed default rules: {exc}").to_dict()
+
+    @tool(
+        name="list_notification_recipients",
+        description="List registered notification recipients with their active preferences and verification status.",
+    )
+    def list_notification_recipients(active_only: bool = True) -> dict[str, Any]:
+        t0 = time.perf_counter()
+        tool_name = "list_notification_recipients"
+        args = {"active_only": active_only}
+        try:
+            check_permission(McpRole.READ, active_role)
+            from portfolio_engine.notifications.storage import NotificationStore
+
+            n_store = NotificationStore(data_store)
+            recipients = n_store.list_recipients(active_only=active_only)
+            result = {
+                "status": "SUCCESS",
+                "count": len(recipients),
+                "recipients": [r.to_dict() for r in recipients],
+            }
+            if audit:
+                audit.record(tool_name=tool_name, role=active_role.name, arguments=args, status="SUCCESS", duration_ms=(time.perf_counter() - t0) * 1000.0)
+            return result
+        except McpError as exc:
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(code=McpErrorCode.INTERNAL_ERROR, message=f"Failed to list recipients: {exc}").to_dict()
+
+    @tool(
+        name="add_or_update_recipient",
+        description="Register or modify a recipient for automated morning briefings and evening EOD recaps.",
+    )
+    def add_or_update_recipient(
+        recipient_id: str,
+        email: str,
+        name: str = "",
+        is_active: bool = True,
+        preferences: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        t0 = time.perf_counter()
+        tool_name = "add_or_update_recipient"
+        args = {"recipient_id": recipient_id, "email": email, "name": name, "is_active": is_active}
+        try:
+            check_permission(McpRole.WRITE, active_role)
+            if "@" not in email or "." not in email:
+                raise McpError(code=McpErrorCode.INVALID_ARGUMENTS, message="Format d'adresse email invalide.")
+
+            from portfolio_engine.notifications.models import NotificationRecipient
+            from portfolio_engine.notifications.storage import NotificationStore
+
+            rec = NotificationRecipient(
+                recipient_id=recipient_id.strip(),
+                email=email.strip().lower(),
+                name=name.strip(),
+                is_active=bool(is_active),
+                preferences=preferences or {"reports": ["morning_briefing", "evening_eod"]},
+            )
+            n_store = NotificationStore(data_store)
+            n_store.create_or_update_recipient(rec)
+            result = {
+                "status": "SUCCESS",
+                "message": f"Destinataire '{rec.email}' enregistré.",
+                "recipient": rec.to_dict(),
+            }
+            if audit:
+                audit.record(tool_name=tool_name, role=active_role.name, arguments=args, status="SUCCESS", duration_ms=(time.perf_counter() - t0) * 1000.0)
+            return result
+        except McpError as exc:
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(code=McpErrorCode.INTERNAL_ERROR, message=f"Failed to save recipient: {exc}").to_dict()
+
+    @tool(
+        name="delete_notification_recipient",
+        description="Remove a notification recipient by identifier.",
+    )
+    def delete_notification_recipient(recipient_id: str) -> dict[str, Any]:
+        t0 = time.perf_counter()
+        tool_name = "delete_notification_recipient"
+        args = {"recipient_id": recipient_id}
+        try:
+            check_permission(McpRole.WRITE, active_role)
+            from portfolio_engine.notifications.storage import NotificationStore
+
+            n_store = NotificationStore(data_store)
+            deleted = n_store.delete_recipient(recipient_id)
+            result = {
+                "status": "SUCCESS",
+                "deleted": deleted,
+                "message": f"Destinataire '{recipient_id}' supprimé.",
+            }
+            if audit:
+                audit.record(tool_name=tool_name, role=active_role.name, arguments=args, status="SUCCESS", duration_ms=(time.perf_counter() - t0) * 1000.0)
+            return result
+        except McpError as exc:
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(code=McpErrorCode.INTERNAL_ERROR, message=f"Failed to delete recipient: {exc}").to_dict()
+
+    @tool(
+        name="list_notification_schedules",
+        description="List automated dispatch schedules (e.g. morning briefing at 06:00, evening EOD recap at 22:15).",
+    )
+    def list_notification_schedules(active_only: bool = False) -> dict[str, Any]:
+        t0 = time.perf_counter()
+        tool_name = "list_notification_schedules"
+        args = {"active_only": active_only}
+        try:
+            check_permission(McpRole.READ, active_role)
+            from portfolio_engine.notifications.storage import NotificationStore
+
+            n_store = NotificationStore(data_store)
+            scheds = n_store.list_schedules(active_only=active_only)
+            result = {
+                "status": "SUCCESS",
+                "count": len(scheds),
+                "schedules": [s.to_dict() for s in scheds],
+            }
+            if audit:
+                audit.record(tool_name=tool_name, role=active_role.name, arguments=args, status="SUCCESS", duration_ms=(time.perf_counter() - t0) * 1000.0)
+            return result
+        except McpError as exc:
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(code=McpErrorCode.INTERNAL_ERROR, message=f"Failed to list schedules: {exc}").to_dict()
+
+    @tool(
+        name="configure_notification_schedule",
+        description="Configure report dispatch schedule (local time, timezone, active days, and enabled status).",
+    )
+    def configure_notification_schedule(
+        schedule_id: str,
+        report_type: str,
+        local_time: str,
+        timezone: str = "Europe/Paris",
+        active_days: list[int] | None = None,
+        is_active: bool = True,
+    ) -> dict[str, Any]:
+        t0 = time.perf_counter()
+        tool_name = "configure_notification_schedule"
+        args = {
+            "schedule_id": schedule_id,
+            "report_type": report_type,
+            "local_time": local_time,
+            "timezone": timezone,
+            "active_days": active_days,
+            "is_active": is_active,
+        }
+        try:
+            check_permission(McpRole.WRITE, active_role)
+            from portfolio_engine.notifications.models import NotificationSchedule, ReportType
+            from portfolio_engine.notifications.storage import NotificationStore
+
+            days = tuple(active_days) if active_days is not None else (0, 1, 2, 3, 4)
+            sched = NotificationSchedule(
+                schedule_id=schedule_id.strip(),
+                report_type=ReportType(report_type.lower()),
+                local_time=local_time.strip(),
+                timezone=timezone.strip(),
+                active_days=days,
+                is_active=bool(is_active),
+            )
+            n_store = NotificationStore(data_store)
+            n_store.create_or_update_schedule(sched)
+            result = {
+                "status": "SUCCESS",
+                "message": f"Planning '{sched.schedule_id}' configuré.",
+                "schedule": sched.to_dict(),
+            }
+            if audit:
+                audit.record(tool_name=tool_name, role=active_role.name, arguments=args, status="SUCCESS", duration_ms=(time.perf_counter() - t0) * 1000.0)
+            return result
+        except McpError as exc:
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(code=McpErrorCode.INTERNAL_ERROR, message=f"Failed to configure schedule: {exc}").to_dict()
+
+    @tool(
+        name="evaluate_alert_rules",
+        description="Run manual surveillance check against latest observations and return newly triggered alert events.",
+    )
+    def evaluate_alert_rules() -> dict[str, Any]:
+        t0 = time.perf_counter()
+        tool_name = "evaluate_alert_rules"
+        try:
+            check_permission(McpRole.WRITE, active_role)
+            from portfolio_engine.notifications.dispatcher import collect_latest_indicator_observations
+            from portfolio_engine.notifications.rules_engine import evaluate_all_rules as _eval
+            from portfolio_engine.notifications.storage import NotificationStore
+
+            n_store = NotificationStore(data_store)
+            obs = collect_latest_indicator_observations(data_store)
+            for o in obs.values():
+                n_store.record_observation(o)
+
+            events = _eval(n_store, obs)
+            result = {
+                "status": "SUCCESS",
+                "triggered_events_count": len(events),
+                "events": [e.to_dict() for e in events],
+            }
+            if audit:
+                audit.record(tool_name=tool_name, role=active_role.name, arguments={}, status="SUCCESS", duration_ms=(time.perf_counter() - t0) * 1000.0)
+            return result
+        except McpError as exc:
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(code=McpErrorCode.INTERNAL_ERROR, message=f"Failed to evaluate rules: {exc}").to_dict()
+
+    @tool(
+        name="dispatch_scheduled_notifications",
+        description="Execute scheduled report generation and email dispatch with strict slot-based idempotency.",
+    )
+    def dispatch_scheduled_notifications(force_schedule_id: str | None = None) -> dict[str, Any]:
+        t0 = time.perf_counter()
+        tool_name = "dispatch_scheduled_notifications"
+        args = {"force_schedule_id": force_schedule_id}
+        try:
+            check_permission(McpRole.WRITE, active_role)
+            from portfolio_engine.notifications.dispatcher import (
+                dispatch_scheduled_notifications as _dispatch,
+            )
+            from portfolio_engine.notifications.storage import NotificationStore
+
+            n_store = NotificationStore(data_store)
+            deliveries = _dispatch(
+                store=data_store,
+                notification_store=n_store,
+                force_schedule_id=force_schedule_id,
+            )
+            result = {
+                "status": "SUCCESS",
+                "deliveries_count": len(deliveries),
+                "deliveries": [d.to_dict() for d in deliveries],
+            }
+            if audit:
+                audit.record(tool_name=tool_name, role=active_role.name, arguments=args, status="SUCCESS", duration_ms=(time.perf_counter() - t0) * 1000.0)
+            return result
+        except McpError as exc:
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(code=McpErrorCode.INTERNAL_ERROR, message=f"Failed to dispatch notifications: {exc}").to_dict()
+
+    @tool(
+        name="send_test_notification",
+        description="Send an immediate test email (morning briefing or evening EOD recap) to verify email provider connectivity.",
+    )
+    def send_test_notification(
+        target_email: str,
+        report_type: str = "morning_briefing",
+    ) -> dict[str, Any]:
+        t0 = time.perf_counter()
+        tool_name = "send_test_notification"
+        args = {"target_email": target_email, "report_type": report_type}
+        try:
+            check_permission(McpRole.WRITE, active_role)
+            if "@" not in target_email:
+                raise McpError(code=McpErrorCode.INVALID_ARGUMENTS, message="Email destinataire invalide.")
+
+            from portfolio_engine.notifications.dispatcher import send_test_notification as _send_test
+            from portfolio_engine.notifications.models import ReportType
+            from portfolio_engine.notifications.storage import NotificationStore
+
+            n_store = NotificationStore(data_store)
+            deliv = _send_test(
+                store=data_store,
+                notification_store=n_store,
+                target_email=target_email.strip(),
+                report_type=ReportType(report_type.lower()),
+            )
+            result = {
+                "status": "SUCCESS" if deliv.status.value == "SENT" else "FAILED",
+                "delivery": deliv.to_dict(),
+            }
+            if audit:
+                audit.record(tool_name=tool_name, role=active_role.name, arguments=args, status="SUCCESS", duration_ms=(time.perf_counter() - t0) * 1000.0)
+            return result
+        except McpError as exc:
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(code=McpErrorCode.INTERNAL_ERROR, message=f"Failed to send test email: {exc}").to_dict()
+
+    @tool(
+        name="list_alert_events",
+        description="List audit history of triggered alert events.",
+    )
+    def list_alert_events(limit: int = 50, unresolved_only: bool = False) -> dict[str, Any]:
+        t0 = time.perf_counter()
+        tool_name = "list_alert_events"
+        args = {"limit": limit, "unresolved_only": unresolved_only}
+        try:
+            check_permission(McpRole.READ, active_role)
+            from portfolio_engine.notifications.storage import NotificationStore
+
+            n_store = NotificationStore(data_store)
+            events = n_store.list_alert_events(limit=int(limit), unresolved_only=unresolved_only)
+            result = {
+                "status": "SUCCESS",
+                "count": len(events),
+                "events": [e.to_dict() for e in events],
+            }
+            if audit:
+                audit.record(tool_name=tool_name, role=active_role.name, arguments=args, status="SUCCESS", duration_ms=(time.perf_counter() - t0) * 1000.0)
+            return result
+        except McpError as exc:
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(code=McpErrorCode.INTERNAL_ERROR, message=f"Failed to list alert events: {exc}").to_dict()
+
+    @tool(
+        name="list_notification_deliveries",
+        description="List outbox delivery history and audit statuses (SENT, FAILED, idempotency keys).",
+    )
+    def list_notification_deliveries(limit: int = 50) -> dict[str, Any]:
+        t0 = time.perf_counter()
+        tool_name = "list_notification_deliveries"
+        args = {"limit": limit}
+        try:
+            check_permission(McpRole.READ, active_role)
+            from portfolio_engine.notifications.storage import NotificationStore
+
+            n_store = NotificationStore(data_store)
+            deliveries = n_store.list_deliveries(limit=int(limit))
+            result = {
+                "status": "SUCCESS",
+                "count": len(deliveries),
+                "deliveries": [d.to_dict() for d in deliveries],
+            }
+            if audit:
+                audit.record(tool_name=tool_name, role=active_role.name, arguments=args, status="SUCCESS", duration_ms=(time.perf_counter() - t0) * 1000.0)
+            return result
+        except McpError as exc:
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(code=McpErrorCode.INTERNAL_ERROR, message=f"Failed to list deliveries: {exc}").to_dict()
+
     return mcp
 
 
