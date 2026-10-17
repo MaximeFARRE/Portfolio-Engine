@@ -363,6 +363,15 @@ Finally report:
 - any remaining risks
 
 
+# Deployment & Cloud Operations Policy
+
+## Never Auto-Deploy to Vercel on Code Modifications
+
+- **No Automatic Cloud Deployments**: The agent MUST NEVER run `vercel --prod` or perform cloud deployments automatically after each modification.
+- **Explicit User Confirmation Required**: The agent's role is to propose and indicate when a deployment to production is ready and relevant. The deployment command is executed ONLY AFTER the user explicitly confirms it in the chat.
+- **Local Validation First**: Code and logic must be developed, tested (`uv run pytest`), and verified locally before proposing a cloud deployment.
+
+
 # Review Mode
 
 When asked to review code:

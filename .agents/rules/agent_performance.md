@@ -15,3 +15,7 @@
 4. **Point-in-Time & Financial Integrity**:
    - Never backfill future data or synthesize unverified analyst consensus forecasts.
    - If an economic forecast or metric is missing, retain `None`.
+
+5. **No Automatic Vercel Deployments**:
+   - Never run `vercel --prod` or trigger cloud deployments automatically after each modification.
+   - The agent must state when a deployment is ready and recommended, and wait for explicit confirmation from the user before deploying.
