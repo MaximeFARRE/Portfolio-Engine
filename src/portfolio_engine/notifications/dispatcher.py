@@ -254,6 +254,7 @@ def dispatch_scheduled_notifications(
             subject, html_content, text_content = generate_morning_briefing(
                 observations=observations,
                 active_alerts=events,
+                store=store,
             )
         elif sched.report_type == ReportType.EVENING_EOD:
             subject, html_content, text_content = generate_evening_eod_recap(
@@ -341,6 +342,7 @@ def send_test_notification(
         subject, html, text = generate_morning_briefing(
             observations=observations,
             active_alerts=events,
+            store=store,
         )
         subject = f"[TEST] {subject}"
 

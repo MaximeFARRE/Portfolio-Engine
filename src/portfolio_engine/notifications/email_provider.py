@@ -50,11 +50,18 @@ class ResendEmailProvider:
         from_email: str | None = None,
         timeout: float = 10.0,
     ) -> None:
-        self.api_key = (api_key or os.environ.get("RESEND_API_KEY", "")).strip()
-        self.from_email = from_email or os.environ.get(
-            "NOTIFICATION_EMAIL_FROM",
-            "Portfolio Engine <onboarding@resend.dev>",
-        )
+        if api_key is not None:
+            self.api_key = api_key.strip()
+        else:
+            self.api_key = os.environ.get("RESEND_API_KEY", "").strip()
+
+        if from_email is not None:
+            self.from_email = from_email.strip()
+        else:
+            self.from_email = os.environ.get(
+                "NOTIFICATION_EMAIL_FROM",
+                "Portfolio Engine <onboarding@resend.dev>",
+            ).strip()
         self.timeout = timeout
 
     def send_email(
@@ -172,7 +179,7 @@ class ConsoleMockEmailProvider:
 
 
 def _ensure_env_loaded() -> None:
-    """Attempt to parse .env if present and RESEND_API_KEY is not already in os.environ."""
+    """Attempt to parse .env once if present and RESEND_API_KEY is not already in os.environ."""
     if "RESEND_API_KEY" not in os.environ:
         from pathlib import Path
         for cand in (Path(".env"), Path("../.env"), Path(__file__).resolve().parents[3] / ".env"):
@@ -188,9 +195,12 @@ def _ensure_env_loaded() -> None:
                 break
 
 
+# Load .env once on import so environment is ready
+_ensure_env_loaded()
+
+
 def get_default_email_provider() -> EmailProvider:
     """Return ResendEmailProvider if RESEND_API_KEY is present, else ConsoleMockEmailProvider."""
-    _ensure_env_loaded()
     api_key = os.environ.get("RESEND_API_KEY", "").strip()
     if api_key:
         return ResendEmailProvider(api_key=api_key)

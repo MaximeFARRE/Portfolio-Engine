@@ -325,16 +325,22 @@ def test_morning_and_evening_report_generators(memory_portfolio_storage: DuckDBP
     }
 
     # Morning briefing
-    m_subj, m_html, m_text = generate_morning_briefing(obs)
+    m_subj, m_html, m_text = generate_morning_briefing(obs, store=storage)
     assert "Briefing Matin" in m_subj
     assert "20.50" in m_html
     assert "Time-Weighted Return" in m_html
     assert "VIX: 20.50" in m_text
+    assert "Clôtures Mondiales &amp; Benchmarks Clés" in m_html or "Clôtures Mondiales & Benchmarks Clés" in m_html
+    assert "Publications Économiques" in m_html
+    assert "BENCHMARKS MONDIAUX" in m_text
+    assert "CALENDRIER ÉCONOMIQUE" in m_text
 
     # Evening EOD recap
     e_subj, e_html, e_text = generate_evening_eod_recap(storage)
     assert "Rapport de Clôture EOD" in e_subj
     assert "Fonds Actions Alpha" in e_html
+    assert "Encours Total (AUM)" in e_html
+    assert "AUM GLOBAL:" in e_text
     assert "PERFORMANCES DES PORTEFEUILLES" in e_text
 
 
