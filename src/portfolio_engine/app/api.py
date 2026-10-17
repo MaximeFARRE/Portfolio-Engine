@@ -10,6 +10,7 @@ from fastapi import FastAPI, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
 
 from portfolio_engine.app.schemas import (
     AddHubAssetRequest,
@@ -870,6 +871,214 @@ def api_record_fund_fixing(portfolio_id: str, payload: FundFixingRequest | None 
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"NAV fixing failed: {exc}") from exc
 
+
+# ============================================================================
+# Notifications & Alerting Routes
+# ============================================================================
+
+class CreateOrUpdateAlertRuleRequest(BaseModel):
+    rule_id: str
+    name: str
+    indicator: str
+    operator: str
+    threshold: float
+    rearm_threshold: float | None = None
+    severity: str = "warning"
+    cooldown_minutes: int = 1440
+    max_staleness_hours: float = 48.0
+    channel: str = "both"
+    is_active: bool = True
+    parameters: dict[str, Any] = Field(default_factory=dict)
+
+
+class CreateOrUpdateRecipientRequest(BaseModel):
+    recipient_id: str
+    email: str
+    name: str = ""
+    is_active: bool = True
+    preferences: dict[str, Any] = Field(default_factory=dict)
+
+
+class ConfigureScheduleRequest(BaseModel):
+    schedule_id: str
+    report_type: str
+    local_time: str
+    timezone: str = "Europe/Paris"
+    active_days: list[int] = Field(default_factory=lambda: [0, 1, 2, 3, 4])
+    is_active: bool = True
+
+
+class SendTestNotificationRequest(BaseModel):
+    target_email: str
+    report_type: str = "morning_briefing"
+
+
+class DispatchNotificationsRequest(BaseModel):
+    force_schedule_id: str | None = None
+
+
+def _get_api_notification_store() -> Any:
+    from portfolio_engine.data.store import get_default_datastore
+    from portfolio_engine.notifications.storage import NotificationStore
+    return NotificationStore(get_default_datastore())
+
+
+@app.get("/api/notifications/rules")
+def api_list_alert_rules(active_only: bool = False) -> dict[str, Any]:
+    n_store = _get_api_notification_store()
+    rules = n_store.list_rules(active_only=active_only)
+    return {"status": "SUCCESS", "count": len(rules), "rules": [r.to_dict() for r in rules]}
+
+
+@app.post("/api/notifications/rules")
+def api_create_or_update_rule(req: CreateOrUpdateAlertRuleRequest) -> dict[str, Any]:
+    from portfolio_engine.notifications.models import AlertChannel, AlertOperator, AlertRule, AlertSeverity
+    n_store = _get_api_notification_store()
+    rule = AlertRule(
+        rule_id=req.rule_id.strip(),
+        name=req.name.strip(),
+        indicator=req.indicator.strip().lower(),
+        operator=AlertOperator(req.operator),
+        threshold=float(req.threshold),
+        rearm_threshold=float(req.rearm_threshold) if req.rearm_threshold is not None else None,
+        severity=AlertSeverity(req.severity.lower()),
+        cooldown_minutes=int(req.cooldown_minutes),
+        max_staleness_hours=float(req.max_staleness_hours),
+        channel=AlertChannel(req.channel.lower()),
+        is_active=bool(req.is_active),
+        parameters=req.parameters,
+    )
+    n_store.create_or_update_rule(rule)
+    return {"status": "SUCCESS", "message": f"Règle '{rule.rule_id}' enregistrée.", "rule": rule.to_dict()}
+
+
+@app.delete("/api/notifications/rules/{rule_id}")
+def api_delete_rule(rule_id: str) -> dict[str, Any]:
+    n_store = _get_api_notification_store()
+    deleted = n_store.delete_rule(rule_id)
+    return {"status": "SUCCESS", "deleted": deleted, "rule_id": rule_id}
+
+
+@app.post("/api/notifications/rules/seed-defaults")
+def api_seed_default_rules() -> dict[str, Any]:
+    from portfolio_engine.notifications.rules_engine import seed_default_alert_rules
+    n_store = _get_api_notification_store()
+    created = seed_default_alert_rules(n_store)
+    return {"status": "SUCCESS", "message": f"{len(created)} règles institutionnelles initialisées.", "rules": [r.to_dict() for r in created]}
+
+
+@app.get("/api/notifications/recipients")
+def api_list_recipients(active_only: bool = True) -> dict[str, Any]:
+    n_store = _get_api_notification_store()
+    recs = n_store.list_recipients(active_only=active_only)
+    return {"status": "SUCCESS", "count": len(recs), "recipients": [r.to_dict() for r in recs]}
+
+
+@app.post("/api/notifications/recipients")
+def api_add_or_update_recipient(req: CreateOrUpdateRecipientRequest) -> dict[str, Any]:
+    if "@" not in req.email or "." not in req.email:
+        raise HTTPException(status_code=400, detail="Format email invalide.")
+    from portfolio_engine.notifications.models import NotificationRecipient
+    n_store = _get_api_notification_store()
+    rec = NotificationRecipient(
+        recipient_id=req.recipient_id.strip(),
+        email=req.email.strip().lower(),
+        name=req.name.strip(),
+        is_active=bool(req.is_active),
+        preferences=req.preferences or {"reports": ["morning_briefing", "evening_eod"]},
+    )
+    n_store.create_or_update_recipient(rec)
+    return {"status": "SUCCESS", "message": f"Destinataire '{rec.email}' enregistré.", "recipient": rec.to_dict()}
+
+
+@app.delete("/api/notifications/recipients/{recipient_id}")
+def api_delete_recipient(recipient_id: str) -> dict[str, Any]:
+    n_store = _get_api_notification_store()
+    deleted = n_store.delete_recipient(recipient_id)
+    return {"status": "SUCCESS", "deleted": deleted, "recipient_id": recipient_id}
+
+
+@app.get("/api/notifications/schedules")
+def api_list_schedules(active_only: bool = False) -> dict[str, Any]:
+    n_store = _get_api_notification_store()
+    scheds = n_store.list_schedules(active_only=active_only)
+    return {"status": "SUCCESS", "count": len(scheds), "schedules": [s.to_dict() for s in scheds]}
+
+
+@app.post("/api/notifications/schedules")
+def api_configure_schedule(req: ConfigureScheduleRequest) -> dict[str, Any]:
+    from portfolio_engine.notifications.models import NotificationSchedule, ReportType
+    n_store = _get_api_notification_store()
+    sched = NotificationSchedule(
+        schedule_id=req.schedule_id.strip(),
+        report_type=ReportType(req.report_type.lower()),
+        local_time=req.local_time.strip(),
+        timezone=req.timezone.strip(),
+        active_days=tuple(req.active_days),
+        is_active=bool(req.is_active),
+    )
+    n_store.create_or_update_schedule(sched)
+    return {"status": "SUCCESS", "message": f"Planning '{sched.schedule_id}' configuré.", "schedule": sched.to_dict()}
+
+
+@app.post("/api/notifications/evaluate")
+def api_evaluate_rules() -> dict[str, Any]:
+    from portfolio_engine.data.store import get_default_datastore
+    from portfolio_engine.notifications.dispatcher import collect_latest_indicator_observations
+    from portfolio_engine.notifications.rules_engine import evaluate_all_rules
+    store = get_default_datastore()
+    n_store = _get_api_notification_store()
+    obs = collect_latest_indicator_observations(store)
+    for o in obs.values():
+        n_store.record_observation(o)
+    events = evaluate_all_rules(n_store, obs)
+    return {"status": "SUCCESS", "triggered_events_count": len(events), "events": [e.to_dict() for e in events]}
+
+
+@app.post("/api/notifications/dispatch")
+def api_dispatch_notifications(req: DispatchNotificationsRequest = DispatchNotificationsRequest()) -> dict[str, Any]:
+    from portfolio_engine.data.store import get_default_datastore
+    from portfolio_engine.notifications.dispatcher import dispatch_scheduled_notifications
+    store = get_default_datastore()
+    n_store = _get_api_notification_store()
+    deliveries = dispatch_scheduled_notifications(
+        store=store,
+        notification_store=n_store,
+        force_schedule_id=req.force_schedule_id,
+    )
+    return {"status": "SUCCESS", "deliveries_count": len(deliveries), "deliveries": [d.to_dict() for d in deliveries]}
+
+
+@app.post("/api/notifications/test")
+def api_send_test_notification(req: SendTestNotificationRequest) -> dict[str, Any]:
+    if "@" not in req.target_email:
+        raise HTTPException(status_code=400, detail="Email invalide.")
+    from portfolio_engine.data.store import get_default_datastore
+    from portfolio_engine.notifications.dispatcher import send_test_notification
+    from portfolio_engine.notifications.models import ReportType
+    store = get_default_datastore()
+    n_store = _get_api_notification_store()
+    deliv = send_test_notification(
+        store=store,
+        notification_store=n_store,
+        target_email=req.target_email.strip(),
+        report_type=ReportType(req.report_type.lower()),
+    )
+    return {"status": "SUCCESS" if deliv.status.value == "SENT" else "FAILED", "delivery": deliv.to_dict()}
+
+
+@app.get("/api/notifications/events")
+def api_list_alert_events(limit: int = 50, unresolved_only: bool = False) -> dict[str, Any]:
+    n_store = _get_api_notification_store()
+    events = n_store.list_alert_events(limit=int(limit), unresolved_only=unresolved_only)
+    return {"status": "SUCCESS", "count": len(events), "events": [e.to_dict() for e in events]}
+
+
+@app.get("/api/notifications/deliveries")
+def api_list_deliveries(limit: int = 50) -> dict[str, Any]:
+    n_store = _get_api_notification_store()
+    deliveries = n_store.list_deliveries(limit=int(limit))
+    return {"status": "SUCCESS", "count": len(deliveries), "deliveries": [d.to_dict() for d in deliveries]}
 
 
 if STATIC_DIR.exists():

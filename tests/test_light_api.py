@@ -192,3 +192,99 @@ def test_heavy_research_routes_return_501(client: TestClient) -> None:
         assert resp.status_code == 501, f"Expected 501 for {path}, got {resp.status_code}"
         assert "calculs intensifs" in resp.json()["detail"].lower()
 
+
+def test_notification_routes(client: TestClient) -> None:
+    """Test notification, rules catalogue, recipient, schedule, and test email REST endpoints."""
+    auth_headers = {"Authorization": "Bearer valid_service_role_secret_key_456"}
+
+    # 1. Seed default rules
+    res_seed = client.post("/api/notifications/rules/seed-defaults", headers=auth_headers)
+    assert res_seed.status_code == 200
+    assert res_seed.json()["status"] == "SUCCESS"
+    assert len(res_seed.json()["rules"]) >= 8
+
+    # 2. List rules
+    res_rules = client.get("/api/notifications/rules")
+    assert res_rules.status_code == 200
+    assert res_rules.json()["count"] >= 8
+
+    # 3. Create rule
+    res_cr = client.post(
+        "/api/notifications/rules",
+        json={
+            "rule_id": "rule_test_rest",
+            "name": "Test Rest Rule",
+            "indicator": "vix",
+            "operator": "cross_above",
+            "threshold": 35.0,
+            "rearm_threshold": 30.0,
+            "severity": "critical",
+        },
+        headers=auth_headers,
+    )
+    assert res_cr.status_code == 200
+    assert res_cr.json()["rule"]["rule_id"] == "rule_test_rest"
+
+    # 4. Delete rule
+    res_del_r = client.delete("/api/notifications/rules/rule_test_rest", headers=auth_headers)
+    assert res_del_r.status_code == 200
+    assert res_del_r.json()["deleted"] is True
+
+    # 5. Add recipient
+    res_rec = client.post(
+        "/api/notifications/recipients",
+        json={
+            "recipient_id": "rec_api_test",
+            "email": "investor@familyoffice.fr",
+            "name": "Family Office",
+            "is_active": True,
+        },
+        headers=auth_headers,
+    )
+    assert res_rec.status_code == 200
+    assert res_rec.json()["recipient"]["email"] == "investor@familyoffice.fr"
+
+    # 6. List recipients
+    res_list_rec = client.get("/api/notifications/recipients")
+    assert res_list_rec.status_code == 200
+    assert res_list_rec.json()["count"] >= 1
+
+    # 7. Configure schedule
+    res_sched = client.post(
+        "/api/notifications/schedules",
+        json={
+            "schedule_id": "sched_morning_api",
+            "report_type": "morning_briefing",
+            "local_time": "06:00",
+            "timezone": "Europe/Paris",
+            "active_days": [0, 1, 2, 3, 4],
+            "is_active": True,
+        },
+        headers=auth_headers,
+    )
+    assert res_sched.status_code == 200
+    assert res_sched.json()["schedule"]["local_time"] == "06:00"
+
+    # 8. List schedules
+    res_list_s = client.get("/api/notifications/schedules")
+    assert res_list_s.status_code == 200
+    assert res_list_s.json()["count"] >= 1
+
+    # 9. Test notification email
+    res_test = client.post(
+        "/api/notifications/test",
+        json={
+            "target_email": "investor@familyoffice.fr",
+            "report_type": "morning_briefing",
+        },
+        headers=auth_headers,
+    )
+    assert res_test.status_code == 200
+    assert res_test.json()["status"] == "SUCCESS"
+
+    # 10. Delete recipient
+    res_del_rec = client.delete("/api/notifications/recipients/rec_api_test", headers=auth_headers)
+    assert res_del_rec.status_code == 200
+    assert res_del_rec.json()["deleted"] is True
+
+
