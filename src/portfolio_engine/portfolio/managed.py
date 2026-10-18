@@ -595,13 +595,14 @@ def execute_portfolio_rebalance(
         diff_val = tgt_val - cur_val
 
         if diff_val > 1.0:  # Buy needed
+            fee_rate = fee_bps / 10_000.0
             gross_buy = diff_val
-            fee = gross_buy * (fee_bps / 10_000.0)
+            fee = gross_buy * fee_rate
             total_required = gross_buy + fee
 
             if total_required > current_cash:
-                gross_buy = max(0.0, current_cash - fee)
-                fee = gross_buy * (fee_bps / 10_000.0)
+                gross_buy = max(0.0, current_cash / (1.0 + fee_rate))
+                fee = gross_buy * fee_rate
 
             if gross_buy > 1.0:
                 buy_qty = gross_buy / px_base
