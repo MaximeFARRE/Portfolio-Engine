@@ -66,6 +66,40 @@ def test_backtest_monthly_dca_savings_plan() -> None:
     assert pytest.approx(metrics.moic, abs=1e-5) == 1.0
 
 
+def test_backtest_records_initial_cash_when_schedule_only_defines_savings() -> None:
+    dates = pd.date_range("2021-01-01", periods=5, freq="B")
+    prices = _make_prices(dates, np.full(len(dates), 100.0))
+    schedule = CapitalFlowSchedule(
+        savings_plan=SavingsPlanConfig(
+            monthly_contribution=100.0, start_date="2021-02-01"
+        )
+    )
+
+    result = run_backtest(
+        prices=prices,
+        signals={},
+        initial_cash=1_000.0,
+        capital_schedule=schedule,
+    )
+
+    assert result.cash_flows is not None
+    assert result.cash_flows.iloc[0] == pytest.approx(1_000.0)
+    assert result.capital_performance().total_contributed == pytest.approx(1_000.0)
+
+
+def test_backtest_rejects_conflicting_initial_capital_sources() -> None:
+    dates = pd.date_range("2021-01-01", periods=3, freq="B")
+    prices = _make_prices(dates, np.full(len(dates), 100.0))
+
+    with pytest.raises(ValueError, match="initial capital must match"):
+        run_backtest(
+            prices=prices,
+            signals={},
+            initial_cash=1_000.0,
+            capital_schedule=CapitalFlowSchedule(initial_lump_sum=2_000.0),
+        )
+
+
 def test_backtest_staged_market_entry() -> None:
     dates = pd.date_range("2021-01-01", "2021-12-31", freq="B")
     prices = _make_prices(dates, np.full(len(dates), 100.0), np.full(len(dates), 100.0))

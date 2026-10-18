@@ -110,6 +110,17 @@ def run_backtest(
 
     if capital_schedule is not None:
         cash_flows = capital_schedule.generate_cash_flows(price_index)
+        declared_initial = capital_schedule.total_initial_capital()
+        if declared_initial > 0.0 and not np.isclose(
+            declared_initial, initial_cash, rtol=0.0, atol=1e-9
+        ):
+            raise ValueError(
+                "capital_schedule initial capital must match initial_cash"
+            )
+        # ``initial_cash`` is the engine's authoritative opening funding even
+        # when the schedule only describes later savings contributions.
+        if declared_initial == 0.0:
+            cash_flows.iloc[0] += initial_cash
     else:
         cash_flows = pd.Series(0.0, index=price_index, dtype=float)
         cash_flows.iloc[0] = initial_cash
