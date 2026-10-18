@@ -111,23 +111,13 @@ class PortfolioStudioApp {
 
     this.initElements();
     this.initManagedFunds();
+    this.initSettingsAndNotifications();
     this.loadCatalogFromApi();
     this.loadHubAssets();
     this.populateCatalogSelect();
     this.bindEvents();
     this.setupAssetSearchAutocomplete();
     this.setConstructionMode('preset');
-  }
-
-  getAuthHeaders() {
-    const headers = { 'Content-Type': 'application/json' };
-    const token = typeof localStorage !== 'undefined'
-      ? (localStorage.getItem('supabase_auth_token') || sessionStorage.getItem('supabase_auth_token'))
-      : null;
-    if (token) {
-      headers.Authorization = `Bearer ${token}`;
-    }
-    return headers;
   }
 
   initElements() {
@@ -9180,6 +9170,571 @@ class PortfolioStudioApp {
     } finally {
       this.btnSubmitEod.disabled = false;
       this.btnSubmitEod.innerHTML = origBtnHtml;
+    }
+  }
+
+  // ==============================================================================
+  // SETTINGS, ALERTS & NOTIFICATIONS SUPERVISION
+  // ==============================================================================
+
+  initSettingsAndNotifications() {
+    this.btnOpenSettingsModal = document.getElementById('btn-open-settings-modal');
+    this.modalSettings = document.getElementById('modal-settings');
+    this.btnCloseSettingsModal = document.getElementById('btn-close-settings-modal');
+    this.settingsNavTabs = document.querySelectorAll('.settings-nav-tab');
+    this.settingsTabPanes = document.querySelectorAll('.settings-tab-pane');
+
+    // Tab 1: Recipients
+    this.btnShowAddRecipient = document.getElementById('btn-show-add-recipient');
+    this.formAddRecipient = document.getElementById('form-add-recipient');
+    this.btnCancelAddRecipient = document.getElementById('btn-cancel-add-recipient');
+    this.recipientNameInput = document.getElementById('recipient-name');
+    this.recipientEmailInput = document.getElementById('recipient-email');
+    this.prefMorningInput = document.getElementById('pref-morning');
+    this.prefEveningInput = document.getElementById('pref-evening');
+    this.recipientsTableBody = document.getElementById('recipients-table-body');
+    this.testEmailTargetInput = document.getElementById('test-email-target');
+    this.testEmailTypeSelect = document.getElementById('test-email-type');
+    this.btnSendTestEmail = document.getElementById('btn-send-test-email');
+    this.testEmailFeedback = document.getElementById('test-email-feedback');
+
+    // Tab 2: Rules
+    this.rulesTableBody = document.getElementById('rules-table-body');
+    this.btnSeedRules = document.getElementById('btn-seed-rules');
+    this.btnEvaluateRulesNow = document.getElementById('btn-evaluate-rules-now');
+
+    // Tab 3 & 4: Morning & Evening Previews
+    this.btnPreviewMorning = document.getElementById('btn-preview-morning');
+    this.previewMorningContainer = document.getElementById('preview-morning-container');
+    this.btnPreviewEvening = document.getElementById('btn-preview-evening');
+    this.previewEveningContainer = document.getElementById('preview-evening-container');
+
+    // Tab 5: History & Audit
+    this.eventsTableBody = document.getElementById('events-table-body');
+    this.deliveriesTableBody = document.getElementById('deliveries-table-body');
+
+    // Wire Open/Close
+    if (this.btnOpenSettingsModal) {
+      this.btnOpenSettingsModal.addEventListener('click', () => this.openSettingsModal());
+    }
+    if (this.btnCloseSettingsModal) {
+      this.btnCloseSettingsModal.addEventListener('click', () => this.closeSettingsModal());
+    }
+    if (this.modalSettings) {
+      this.modalSettings.addEventListener('click', (e) => {
+        if (e.target === this.modalSettings) this.closeSettingsModal();
+      });
+    }
+
+    // Wire Tabs
+    this.settingsNavTabs.forEach((tabBtn) => {
+      tabBtn.addEventListener('click', () => {
+        const targetTab = tabBtn.getAttribute('data-tab');
+        if (targetTab) this.switchSettingsTab(targetTab);
+      });
+    });
+
+    // Wire Recipients Form
+    if (this.btnShowAddRecipient) {
+      this.btnShowAddRecipient.addEventListener('click', () => {
+        if (this.formAddRecipient) this.formAddRecipient.classList.toggle('hidden');
+      });
+    }
+    if (this.btnCancelAddRecipient) {
+      this.btnCancelAddRecipient.addEventListener('click', () => {
+        if (this.formAddRecipient) this.formAddRecipient.classList.add('hidden');
+      });
+    }
+    if (this.formAddRecipient) {
+      this.formAddRecipient.addEventListener('submit', (e) => this.handleAddRecipient(e));
+    }
+
+    // Wire Quick Test Email
+    if (this.btnSendTestEmail) {
+      this.btnSendTestEmail.addEventListener('click', () => this.handleSendTestNotification());
+    }
+
+    // Wire Rules Actions
+    if (this.btnSeedRules) {
+      this.btnSeedRules.addEventListener('click', () => this.handleSeedDefaultRules());
+    }
+    if (this.btnEvaluateRulesNow) {
+      this.btnEvaluateRulesNow.addEventListener('click', () => this.handleEvaluateRulesNow());
+    }
+
+    // Wire Previews
+    if (this.btnPreviewMorning) {
+      this.btnPreviewMorning.addEventListener('click', () => this.loadReportPreview('morning_briefing', this.previewMorningContainer));
+    }
+    if (this.btnPreviewEvening) {
+      this.btnPreviewEvening.addEventListener('click', () => this.loadReportPreview('evening_eod', this.previewEveningContainer));
+    }
+  }
+
+  getAuthHeaders() {
+    const headers = { 'Content-Type': 'application/json' };
+    const token = typeof localStorage !== 'undefined' ? (localStorage.getItem('supabase_auth_token') || sessionStorage.getItem('supabase_auth_token')) : null;
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+    return headers;
+  }
+
+  openSettingsModal() {
+    if (this.modalSettings) {
+      this.modalSettings.classList.remove('hidden');
+      this.switchSettingsTab('recipients');
+    }
+  }
+
+  closeSettingsModal() {
+    if (this.modalSettings) {
+      this.modalSettings.classList.add('hidden');
+    }
+  }
+
+  switchSettingsTab(targetTab) {
+    this.settingsNavTabs.forEach((tabBtn) => {
+      const isMatch = tabBtn.getAttribute('data-tab') === targetTab;
+      tabBtn.classList.toggle('active', isMatch);
+      if (isMatch) {
+        tabBtn.style.background = '#1e293b';
+        tabBtn.style.color = '#38bdf8';
+        tabBtn.style.borderColor = '#334155';
+      } else {
+        tabBtn.style.background = 'none';
+        tabBtn.style.color = '#94a3b8';
+        tabBtn.style.borderColor = 'transparent';
+      }
+    });
+
+    const tabPanes = {
+      recipients: document.getElementById('tab-content-recipients'),
+      rules: document.getElementById('tab-content-rules'),
+      morning: document.getElementById('tab-content-morning'),
+      evening: document.getElementById('tab-content-evening'),
+      history: document.getElementById('tab-content-history'),
+      tech: document.getElementById('tab-content-tech'),
+    };
+
+    Object.entries(tabPanes).forEach(([tabKey, paneEl]) => {
+      if (paneEl) {
+        paneEl.classList.toggle('hidden', tabKey !== targetTab);
+      }
+    });
+
+    if (targetTab === 'recipients') this.loadRecipients();
+    else if (targetTab === 'rules') this.loadRules();
+    else if (targetTab === 'morning') this.loadReportPreview('morning_briefing', this.previewMorningContainer);
+    else if (targetTab === 'evening') this.loadReportPreview('evening_eod', this.previewEveningContainer);
+    else if (targetTab === 'history') this.loadAuditHistory();
+  }
+
+  async loadRecipients() {
+    if (!this.recipientsTableBody) return;
+    this.recipientsTableBody.innerHTML = `<tr><td colspan="5" style="padding: 1.5rem; text-align: center; color: #64748b;">Chargement des destinataires...</td></tr>`;
+    try {
+      const res = await fetch('/api/notifications/recipients', {
+        headers: this.getAuthHeaders(),
+      });
+      if (!res.ok) throw new Error('Impossible de charger les destinataires.');
+      const data = await res.json();
+      const recipients = data.recipients || [];
+      if (recipients.length === 0) {
+        this.recipientsTableBody.innerHTML = `<tr><td colspan="5" style="padding: 1.5rem; text-align: center; color: #64748b;">Aucun destinataire configuré. Cliquez sur « + Ajouter un Destinataire » pour recevoir les rapports.</td></tr>`;
+        return;
+      }
+      this.recipientsTableBody.innerHTML = recipients.map((r) => {
+        const morningBadge = r.preferences?.morning_briefing !== false
+          ? `<span style="display:inline-block; padding: 2px 6px; border-radius: 4px; font-size: 11px; background: rgba(56, 189, 248, 0.15); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.3); margin-right: 4px;">☀️ Matin</span>`
+          : '';
+        const eveningBadge = r.preferences?.evening_eod !== false
+          ? `<span style="display:inline-block; padding: 2px 6px; border-radius: 4px; font-size: 11px; background: rgba(129, 140, 248, 0.15); color: #818cf8; border: 1px solid rgba(129, 140, 248, 0.3);">📊 EOD</span>`
+          : '';
+        const statusBadge = r.is_active
+          ? `<span style="display:inline-block; padding: 2px 8px; border-radius: 10px; font-size: 11px; font-weight:600; background: rgba(16, 185, 129, 0.15); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.3);">Actif</span>`
+          : `<span style="display:inline-block; padding: 2px 8px; border-radius: 10px; font-size: 11px; font-weight:600; background: rgba(100, 116, 139, 0.15); color: #94a3b8; border: 1px solid rgba(100, 116, 139, 0.3);">Inactif</span>`;
+        return `
+          <tr style="border-bottom: 1px solid #334155;">
+            <td style="padding: 0.75rem 1rem; color: #f1f5f9; font-weight: 500;">${this.escapeHtml(r.name || '—')}</td>
+            <td style="padding: 0.75rem 1rem; color: #cbd5e1; font-family: monospace; font-size: 0.8rem;">${this.escapeHtml(r.email)}</td>
+            <td style="padding: 0.75rem 1rem;">${morningBadge}${eveningBadge || '—'}</td>
+            <td style="padding: 0.75rem 1rem; text-align: center;">${statusBadge}</td>
+            <td style="padding: 0.75rem 1rem; text-align: right;">
+              <button type="button" class="btn-icon btn-delete-recipient" data-id="${this.escapeHtml(r.recipient_id)}" title="Supprimer" style="background: none; border: none; color: #ef4444; cursor: pointer; padding: 4px 8px; border-radius: 4px; font-size: 0.85rem;">🗑️</button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+
+      this.recipientsTableBody.querySelectorAll('.btn-delete-recipient').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const id = btn.getAttribute('data-id');
+          if (id) this.handleDeleteRecipient(id);
+        });
+      });
+    } catch (err) {
+      this.recipientsTableBody.innerHTML = `<tr><td colspan="5" style="padding: 1.5rem; text-align: center; color: #ef4444;">Erreur : ${this.escapeHtml(err.message)}</td></tr>`;
+    }
+  }
+
+  async handleAddRecipient(e) {
+    e.preventDefault();
+    const name = this.recipientNameInput?.value?.trim() || '';
+    const email = this.recipientEmailInput?.value?.trim() || '';
+    const morning = !!this.prefMorningInput?.checked;
+    const evening = !!this.prefEveningInput?.checked;
+
+    if (!email || !email.includes('@')) {
+      alert('Veuillez saisir une adresse email valide.');
+      return;
+    }
+
+    try {
+      const res = await fetch('/api/notifications/recipients', {
+        method: 'POST',
+        headers: this.getAuthHeaders(),
+        body: JSON.stringify({
+          name: name,
+          email: email,
+          preferences: { morning_briefing: morning, evening_eod: evening },
+          is_active: true,
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ detail: res.statusText }));
+        throw new Error(err.detail || 'Erreur lors de l\'enregistrement du destinataire.');
+      }
+      if (this.formAddRecipient) {
+        this.formAddRecipient.reset();
+        this.formAddRecipient.classList.add('hidden');
+      }
+      await this.loadRecipients();
+    } catch (err) {
+      alert(`Erreur : ${err.message}`);
+    }
+  }
+
+  async handleDeleteRecipient(recipientId) {
+    if (!confirm(`Confirmer la suppression du destinataire ${recipientId} ?`)) return;
+    try {
+      const res = await fetch(`/api/notifications/recipients/${encodeURIComponent(recipientId)}`, {
+        method: 'DELETE',
+        headers: this.getAuthHeaders(),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ detail: res.statusText }));
+        throw new Error(err.detail || 'Erreur lors de la suppression.');
+      }
+      await this.loadRecipients();
+    } catch (err) {
+      alert(`Erreur suppression : ${err.message}`);
+    }
+  }
+
+  async loadRules() {
+    if (!this.rulesTableBody) return;
+    this.rulesTableBody.innerHTML = `<tr><td colspan="8" style="padding: 1.5rem; text-align: center; color: #64748b;">Chargement des règles...</td></tr>`;
+    try {
+      const res = await fetch('/api/notifications/rules');
+      if (!res.ok) throw new Error('Impossible de charger les règles.');
+      const data = await res.json();
+      const rules = data.rules || [];
+      if (rules.length === 0) {
+        this.rulesTableBody.innerHTML = `
+          <tr><td colspan="8" style="padding: 1.5rem; text-align: center; color: #64748b;">
+            Aucune règle configurée. Cliquez sur « ↻ Réinitialiser Catalogue » pour charger le catalogue d'alertes recommandé.
+          </td></tr>`;
+        return;
+      }
+      this.rulesTableBody.innerHTML = rules.map((rule) => {
+        const sevColor = rule.severity === 'critical' ? '#ef4444' : rule.severity === 'warning' ? '#f59e0b' : '#38bdf8';
+        const sevBadge = `<span style="display:inline-block; padding: 2px 6px; border-radius: 4px; font-size: 10px; font-weight:700; text-transform:uppercase; background: ${sevColor}22; color: ${sevColor}; border: 1px solid ${sevColor}55;">${rule.severity}</span>`;
+
+        const armedBadge = rule.is_armed !== false
+          ? `<span style="display:inline-block; padding: 2px 6px; border-radius: 10px; font-size: 10px; font-weight:600; background: rgba(16, 185, 129, 0.15); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.3);">ARMÉE</span>`
+          : `<span style="display:inline-block; padding: 2px 6px; border-radius: 10px; font-size: 10px; font-weight:600; background: rgba(245, 158, 11, 0.15); color: #f59e0b; border: 1px solid rgba(245, 158, 11, 0.3);">DÉSARMÉE</span>`;
+
+        const activeSwitch = `
+          <button type="button" class="btn-toggle-rule" data-id="${this.escapeHtml(rule.rule_id)}" style="background: ${rule.is_active ? 'rgba(16, 185, 129, 0.2)' : 'rgba(100, 116, 139, 0.2)'}; border: 1px solid ${rule.is_active ? '#10b981' : '#64748b'}; color: ${rule.is_active ? '#10b981' : '#94a3b8'}; padding: 2px 8px; border-radius: 6px; font-size: 11px; cursor: pointer;">
+            ${rule.is_active ? 'Active' : 'Inactive'}
+          </button>
+        `;
+
+        const rearmDisplay = rule.rearm_threshold != null ? `${rule.rearm_threshold}` : '—';
+
+        return `
+          <tr style="border-bottom: 1px solid #334155;">
+            <td style="padding: 0.65rem 0.85rem; color: #f1f5f9; font-weight: 500;">
+              <div>${this.escapeHtml(rule.name)}</div>
+              <div style="font-size: 10.5px; color: #64748b; font-family: monospace;">${this.escapeHtml(rule.rule_id)}</div>
+            </td>
+            <td style="padding: 0.65rem 0.85rem; color: #94a3b8; font-family: monospace; font-size: 11px;">
+              <code>${this.escapeHtml(rule.indicator)}</code>
+            </td>
+            <td style="padding: 0.65rem 0.85rem; color: #e2e8f0; font-family: monospace; font-size: 11.5px;">
+              ${this.escapeHtml(rule.operator)} <strong>${rule.threshold}</strong>
+            </td>
+            <td style="padding: 0.65rem 0.85rem; color: #94a3b8; font-family: monospace; font-size: 11.5px;">
+              ${rearmDisplay}
+            </td>
+            <td style="padding: 0.65rem 0.85rem; text-align: center;">${sevBadge}</td>
+            <td style="padding: 0.65rem 0.85rem; text-align: center;">${armedBadge}</td>
+            <td style="padding: 0.65rem 0.85rem; text-align: center;">${activeSwitch}</td>
+            <td style="padding: 0.65rem 0.85rem; text-align: right;">
+              <button type="button" class="btn-icon btn-delete-rule" data-id="${this.escapeHtml(rule.rule_id)}" title="Supprimer la règle" style="background: none; border: none; color: #ef4444; cursor: pointer; padding: 4px 8px; border-radius: 4px; font-size: 0.85rem;">🗑️</button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+
+      this.rulesTableBody.querySelectorAll('.btn-toggle-rule').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const id = btn.getAttribute('data-id');
+          const rule = rules.find((r) => r.rule_id === id);
+          if (rule) this.handleToggleRule(rule);
+        });
+      });
+
+      this.rulesTableBody.querySelectorAll('.btn-delete-rule').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const id = btn.getAttribute('data-id');
+          if (id) this.handleDeleteRule(id);
+        });
+      });
+    } catch (err) {
+      this.rulesTableBody.innerHTML = `<tr><td colspan="8" style="padding: 1.5rem; text-align: center; color: #ef4444;">Erreur : ${this.escapeHtml(err.message)}</td></tr>`;
+    }
+  }
+
+  async handleToggleRule(rule) {
+    try {
+      const updated = {
+        rule_id: rule.rule_id,
+        name: rule.name,
+        indicator: rule.indicator,
+        operator: rule.operator,
+        threshold: rule.threshold,
+        rearm_threshold: rule.rearm_threshold,
+        cooldown_hours: rule.cooldown_hours,
+        max_staleness_hours: rule.max_staleness_hours,
+        channel: rule.channel,
+        severity: rule.severity,
+        is_active: !rule.is_active,
+        is_armed: rule.is_armed,
+      };
+      const res = await fetch('/api/notifications/rules', {
+        method: 'POST',
+        headers: this.getAuthHeaders(),
+        body: JSON.stringify(updated),
+      });
+      if (!res.ok) throw new Error('Impossible de modifier le statut de la règle.');
+      await this.loadRules();
+    } catch (err) {
+      alert(`Erreur : ${err.message}`);
+    }
+  }
+
+  async handleDeleteRule(ruleId) {
+    if (!confirm(`Supprimer définitivement la règle de surveillance ${ruleId} ?`)) return;
+    try {
+      const res = await fetch(`/api/notifications/rules/${encodeURIComponent(ruleId)}`, {
+        method: 'DELETE',
+        headers: this.getAuthHeaders(),
+      });
+      if (!res.ok) throw new Error('Erreur lors de la suppression de la règle.');
+      await this.loadRules();
+    } catch (err) {
+      alert(`Erreur suppression : ${err.message}`);
+    }
+  }
+
+  async handleSeedDefaultRules() {
+    if (!confirm('Réinitialiser le catalogue avec les règles de surveillance institutionnelles (VIX > 25, Fear & Greed < 25, inversion 10Y-2Y, etc.) ?')) return;
+    try {
+      const res = await fetch('/api/notifications/rules/seed-defaults', {
+        method: 'POST',
+        headers: this.getAuthHeaders(),
+      });
+      if (!res.ok) throw new Error('Erreur réinitialisation catalogue.');
+      const data = await res.json();
+      alert(`Catalogue réinitialisé avec succès (${data.count} règles initialisées).`);
+      await this.loadRules();
+    } catch (err) {
+      alert(`Erreur : ${err.message}`);
+    }
+  }
+
+  async handleEvaluateRulesNow() {
+    if (!this.btnEvaluateRulesNow) return;
+    const origHtml = this.btnEvaluateRulesNow.innerHTML;
+    this.btnEvaluateRulesNow.disabled = true;
+    this.btnEvaluateRulesNow.innerHTML = `<span class="spinner" style="display:inline-block; width:13px; height:13px; margin-right:4px;"></span> Évaluation...`;
+    try {
+      const res = await fetch('/api/notifications/evaluate', {
+        method: 'POST',
+        headers: this.getAuthHeaders(),
+      });
+      if (!res.ok) throw new Error('Erreur lors de l\'évaluation des règles.');
+      const data = await res.json();
+      alert(`✅ Évaluation terminée : ${data.events_count} alerte(s) détectée(s).`);
+      await this.loadRules();
+    } catch (err) {
+      alert(`Erreur évaluation : ${err.message}`);
+    } finally {
+      this.btnEvaluateRulesNow.disabled = false;
+      this.btnEvaluateRulesNow.innerHTML = origHtml;
+    }
+  }
+
+  async handleSendTestNotification() {
+    const targetEmail = this.testEmailTargetInput?.value?.trim() || '';
+    const reportType = this.testEmailTypeSelect?.value || 'morning_briefing';
+    if (!targetEmail || !targetEmail.includes('@')) {
+      alert('Veuillez saisir une adresse email de destination valide.');
+      return;
+    }
+    if (!this.btnSendTestEmail) return;
+    const origHtml = this.btnSendTestEmail.innerHTML;
+    this.btnSendTestEmail.disabled = true;
+    this.btnSendTestEmail.innerHTML = `<span class="spinner" style="display:inline-block; width:13px; height:13px; margin-right:4px;"></span> Envoi...`;
+    if (this.testEmailFeedback) {
+      this.testEmailFeedback.classList.add('hidden');
+      this.testEmailFeedback.innerHTML = '';
+    }
+
+    try {
+      const res = await fetch('/api/notifications/test', {
+        method: 'POST',
+        headers: this.getAuthHeaders(),
+        body: JSON.stringify({
+          target_email: targetEmail,
+          report_type: reportType,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || 'Erreur lors de l\'envoi du test.');
+
+      if (this.testEmailFeedback) {
+        this.testEmailFeedback.classList.remove('hidden');
+        const providerName = data.delivery?.provider || 'Console Mock';
+        this.testEmailFeedback.style.color = '#10b981';
+        this.testEmailFeedback.innerHTML = `✅ Email de test envoyé avec succès via <strong>${this.escapeHtml(providerName)}</strong> à <code>${this.escapeHtml(targetEmail)}</code>.`;
+      }
+    } catch (err) {
+      if (this.testEmailFeedback) {
+        this.testEmailFeedback.classList.remove('hidden');
+        this.testEmailFeedback.style.color = '#ef4444';
+        this.testEmailFeedback.innerHTML = `❌ Échec envoi : ${this.escapeHtml(err.message)}`;
+      }
+    } finally {
+      this.btnSendTestEmail.disabled = false;
+      this.btnSendTestEmail.innerHTML = origHtml;
+    }
+  }
+
+  async loadReportPreview(reportType, container) {
+    if (!container) return;
+    container.innerHTML = `
+      <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; padding:3.5rem 1rem; color:#94a3b8;">
+        <div class="spinner" style="display:inline-block; width:22px; height:22px; margin-bottom:12px; border-color: #38bdf8 transparent #38bdf8 transparent;"></div>
+        <div style="font-size:0.85rem;">Génération du rapport en cours...</div>
+      </div>
+    `;
+    try {
+      const res = await fetch(`/api/notifications/preview?report_type=${encodeURIComponent(reportType)}`);
+      if (!res.ok) throw new Error('Impossible de générer la prévisualisation.');
+      const data = await res.json();
+
+      container.innerHTML = `
+        <div style="background: #1e293b; padding: 0.75rem 1rem; border-bottom: 1px solid #334155; display:flex; justify-content:space-between; align-items:center; border-radius: 6px 6px 0 0;">
+          <div>
+            <span style="font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.05em; color: #38bdf8; font-weight: 700; display: block;">OBJET DE L'EMAIL</span>
+            <span style="font-size: 0.88rem; font-weight: 600; color: #f8fafc;">${this.escapeHtml(data.subject)}</span>
+          </div>
+          <span style="font-size: 0.75rem; color: #94a3b8; background: #0f172a; padding: 3px 8px; border-radius: 4px; border: 1px solid #334155;">HTML Responsive</span>
+        </div>
+      `;
+
+      const iframe = document.createElement('iframe');
+      iframe.style.width = '100%';
+      iframe.style.height = '540px';
+      iframe.style.border = 'none';
+      iframe.style.borderRadius = '0 0 6px 6px';
+      iframe.style.background = '#0b0f19';
+      iframe.srcdoc = data.html;
+      container.appendChild(iframe);
+    } catch (err) {
+      container.innerHTML = `
+        <div style="padding: 2.5rem; text-align: center; color: #ef4444; font-size: 0.85rem;">
+          ❌ Échec de génération : ${this.escapeHtml(err.message)}
+        </div>
+      `;
+    }
+  }
+
+  async loadAuditHistory() {
+    // Events Table
+    if (this.eventsTableBody) {
+      try {
+        const res = await fetch('/api/notifications/events');
+        if (res.ok) {
+          const data = await res.json();
+          const events = data.events || [];
+          if (events.length === 0) {
+            this.eventsTableBody.innerHTML = `<tr><td colspan="7" style="padding: 1rem; text-align: center; color: #64748b;">Aucun franchissement de seuil récent.</td></tr>`;
+          } else {
+            this.eventsTableBody.innerHTML = events.map((ev) => {
+              const sevColor = ev.severity === 'critical' ? '#ef4444' : ev.severity === 'warning' ? '#f59e0b' : '#38bdf8';
+              return `
+                <tr style="border-bottom: 1px solid #334155;">
+                  <td style="padding: 0.5rem 0.75rem; color: #94a3b8; font-family: monospace; font-size: 11px;">${this.escapeHtml(ev.triggered_at?.slice(0, 19).replace('T', ' ') || '—')}</td>
+                  <td style="padding: 0.5rem 0.75rem; color: #f1f5f9; font-weight: 500;">${this.escapeHtml(ev.rule_id)}</td>
+                  <td style="padding: 0.5rem 0.75rem; color: #94a3b8; font-family: monospace; font-size: 11px;"><code>${this.escapeHtml(ev.indicator)}</code></td>
+                  <td style="padding: 0.5rem 0.75rem; color: #f8fafc; font-weight: 600; font-family: monospace;">${ev.observed_value}</td>
+                  <td style="padding: 0.5rem 0.75rem; color: #94a3b8; font-family: monospace;">${ev.threshold}</td>
+                  <td style="padding: 0.5rem 0.75rem;"><span style="color: ${sevColor}; font-weight: 700; font-size: 10px; text-transform: uppercase;">${ev.severity}</span></td>
+                  <td style="padding: 0.5rem 0.75rem; color: #cbd5e1; font-size: 11.5px;">${this.escapeHtml(ev.message)}</td>
+                </tr>
+              `;
+            }).join('');
+          }
+        }
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    // Deliveries Table
+    if (this.deliveriesTableBody) {
+      try {
+        const res = await fetch('/api/notifications/deliveries', {
+          headers: this.getAuthHeaders(),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          const dels = data.deliveries || [];
+          if (dels.length === 0) {
+            this.deliveriesTableBody.innerHTML = `<tr><td colspan="5" style="padding: 1rem; text-align: center; color: #64748b;">Aucune livraison enregistrée.</td></tr>`;
+          } else {
+            this.deliveriesTableBody.innerHTML = dels.map((d) => {
+              const statusColor = d.status === 'sent' ? '#10b981' : d.status === 'failed' ? '#ef4444' : '#f59e0b';
+              const dateStr = d.sent_at || d.created_at || '—';
+              return `
+                <tr style="border-bottom: 1px solid #334155;">
+                  <td style="padding: 0.5rem 0.75rem; color: #94a3b8; font-family: monospace; font-size: 11px;">${this.escapeHtml(dateStr.slice(0, 19).replace('T', ' '))}</td>
+                  <td style="padding: 0.5rem 0.75rem; color: #f1f5f9; font-weight: 500;">${this.escapeHtml(d.report_type)}</td>
+                  <td style="padding: 0.5rem 0.75rem; color: #cbd5e1; font-size: 11px; font-family: monospace;">${this.escapeHtml((d.recipients || []).join(', '))}</td>
+                  <td style="padding: 0.5rem 0.75rem; color: #64748b; font-size: 10.5px; font-family: monospace;">${this.escapeHtml(d.idempotency_key)}</td>
+                  <td style="padding: 0.5rem 0.75rem; text-align: center;"><span style="color: ${statusColor}; font-weight: 700; font-size: 10px; text-transform: uppercase;">${d.status}</span></td>
+                </tr>
+              `;
+            }).join('');
+          }
+        }
+      } catch (e) {
+        console.error(e);
+      }
     }
   }
 }
