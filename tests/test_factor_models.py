@@ -58,6 +58,30 @@ def test_capm_regression(
     assert np.isclose(res.betas["MKT"], 1.2, atol=0.15)
 
 
+def test_capm_regression_with_non_zero_risk_free_rate() -> None:
+    dates = pd.date_range("2024-01-01", periods=250, freq="B")
+    rf_annual = 0.04
+    rf_daily = (1.0 + rf_annual) ** (1.0 / 252.0) - 1.0
+
+    mkt = np.random.normal(0.0004, 0.01, size=250)
+    true_alpha = 0.0002
+    true_beta = 1.10
+    asset_ret = rf_daily + true_alpha + true_beta * (mkt - rf_daily)
+
+    asset_s = pd.Series(asset_ret, index=dates)
+    mkt_s = pd.Series(mkt, index=dates)
+
+    res = capm_regression(
+        asset_s,
+        mkt_s,
+        annual_risk_free_rate=rf_annual,
+        periods_per_year=252.0,
+    )
+    assert np.isclose(res.betas["MKT"], true_beta, atol=1e-5)
+    assert np.isclose(res.alpha, true_alpha, atol=1e-5)
+
+
+
 def test_robust_se(
     sample_factor_data: tuple[pd.Series[float], pd.DataFrame],
 ) -> None:

@@ -152,7 +152,13 @@ def capm_regression(
     """Fit a single-factor CAPM regression model against market excess return."""
     if not isinstance(market_returns, pd.Series):
         raise TypeError("market_returns must be a pandas Series")
-    market_df = market_returns.to_frame(name="MKT")
+    periodic_rf = (
+        float((1.0 + annual_risk_free_rate) ** (1.0 / periods_per_year) - 1.0)
+        if annual_risk_free_rate > 0.0
+        else 0.0
+    )
+    market_excess = market_returns - periodic_rf
+    market_df = market_excess.to_frame(name="MKT")
     return fit_factor_model(
         asset_returns,
         market_df,
