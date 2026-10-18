@@ -126,12 +126,31 @@ Open **`http://127.0.0.1:8000`** in your browser.
 Connect Claude Desktop, Cursor, or autonomous AI agents via stdio:
 
 ```bash
-# Run with default RUN permissions
+# Run with the default ADMIN permissions
 uv run portfolio-mcp
 
 # Run with full administration privileges
 PORTFOLIO_MCP_ROLE=ADMIN uv run portfolio-mcp
 ```
+
+### Use with ChatGPT via a temporary local tunnel
+
+ChatGPT requires a public HTTPS MCP endpoint. For a simple local setup, install
+[`cloudflared`](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/)
+and run these commands in separate terminals:
+
+```bash
+# Terminal 1: expose read-only MCP tools locally
+uv run portfolio-mcp --transport streamable-http --role READ --port 8001
+
+# Terminal 2: create a temporary HTTPS URL
+cloudflared tunnel --url http://127.0.0.1:8001
+```
+
+In ChatGPT, add a custom MCP server using the HTTPS URL printed by Cloudflare,
+with `/mcp` appended, and select no authentication. The URL works only while
+both commands are running. This setup exposes read-only tools publicly; do not
+use it with sensitive data or change the role to `WRITE` or `ADMIN`.
 
 ### 4. Run Test Suite
 
