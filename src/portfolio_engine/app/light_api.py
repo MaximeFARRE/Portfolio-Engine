@@ -83,11 +83,29 @@ app.add_middleware(
 def get_portfolio_store() -> PortfolioStorage:
     """Provide configured PortfolioStorage (PostgreSQL in cloud, DuckDB in local/fallback)."""
     db_url = os.getenv("DATABASE_URL") or os.getenv("SUPABASE_DB_URL")
+    is_production = os.getenv("ENVIRONMENT", "").lower() == "production" or bool(
+        os.getenv("VERCEL")
+    )
     if db_url:
         try:
             return PostgresPortfolioStore(db_url)
         except Exception as exc:
-            logger.warning("Failed to connect to PostgresPortfolioStore (%s), falling back to DuckDB", exc)
+            if is_production:
+                logger.exception("Production portfolio database connection failed")
+                raise HTTPException(
+                    status_code=503,
+                    detail="Portfolio storage is temporarily unavailable.",
+                ) from exc
+            logger.warning(
+                "Failed to connect to PostgresPortfolioStore (%s), "
+                "falling back to local DuckDB",
+                exc,
+            )
+    elif is_production:
+        raise HTTPException(
+            status_code=503,
+            detail="Portfolio storage is not configured.",
+        )
 
     from portfolio_engine.data.store import get_default_datastore
 
@@ -1083,6 +1101,7 @@ def api_seed_default_rules(
 def api_list_recipients(
     active_only: bool = True,
     n_store: Any = Depends(get_notification_store),
+    caller: str = Depends(verify_live_write_access),
 ) -> dict[str, Any]:
     recs = n_store.list_recipients(active_only=active_only)
     return {"status": "SUCCESS", "count": len(recs), "recipients": [r.to_dict() for r in recs]}
@@ -1213,6 +1232,7 @@ def api_list_alert_events(
 def api_list_deliveries(
     limit: int = 50,
     n_store: Any = Depends(get_notification_store),
+    caller: str = Depends(verify_live_write_access),
 ) -> dict[str, Any]:
     deliveries = n_store.list_deliveries(limit=int(limit))
     return {"status": "SUCCESS", "count": len(deliveries), "deliveries": [d.to_dict() for d in deliveries]}
@@ -1240,5 +1260,4 @@ def api_preview_notification(
         obs = collect_latest_indicator_observations(p_store)
         subj, html, text = generate_morning_briefing(observations=obs, active_alerts=events)
     return {"status": "SUCCESS", "report_type": rtype.value, "subject": subj, "html": html, "text": text}
-
 

@@ -7,16 +7,20 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-from portfolio_engine.app.light_api import app
+from portfolio_engine.app.light_api import app, get_portfolio_store
 from portfolio_engine.data.store import DataStore
 from portfolio_engine.portfolio.storage import DuckDBPortfolioStore
 
 
 @pytest.fixture
 def client() -> TestClient:
-    return TestClient(app)
+    storage = DuckDBPortfolioStore(DataStore(":memory:"))
+    app.dependency_overrides[get_portfolio_store] = lambda: storage
+    yield TestClient(app)
+    app.dependency_overrides.clear()
 
 
 def test_static_spa_files_ready_for_vercel_cdn() -> None:
@@ -39,6 +43,49 @@ def test_health_check_cloud_mode(client: TestClient) -> None:
     assert data["status"] == "ok"
     assert data["cloud_mode"] is True
     assert data["engine"] == "Portfolio-Engine-Cloud"
+
+
+def test_production_storage_requires_database_url(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Production must not silently fall back to ephemeral DuckDB storage."""
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.delenv("SUPABASE_DB_URL", raising=False)
+
+    with pytest.raises(HTTPException) as exc_info:
+        get_portfolio_store()
+
+    assert exc_info.value.status_code == 503
+
+
+def test_production_storage_connection_failure_is_not_ephemeral(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A cloud database outage must fail closed instead of losing writes locally."""
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://invalid")
+
+    with (
+        patch(
+            "portfolio_engine.app.light_api.PostgresPortfolioStore",
+            side_effect=RuntimeError("connection failed"),
+        ),
+        pytest.raises(HTTPException) as exc_info,
+    ):
+        get_portfolio_store()
+
+    assert exc_info.value.status_code == 503
+
+
+def test_notification_private_data_requires_authentication(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Recipient emails and delivery logs must not be publicly enumerable."""
+    monkeypatch.setenv("ENVIRONMENT", "production")
+
+    assert client.get("/api/notifications/recipients").status_code == 401
+    assert client.get("/api/notifications/deliveries").status_code == 401
 
 
 def test_catalogue_endpoints(client: TestClient) -> None:
@@ -297,7 +344,9 @@ def test_notification_routes(
     assert res_rec.json()["recipient"]["email"] == "investor@familyoffice.fr"
 
     # 6. List recipients
-    res_list_rec = client.get("/api/notifications/recipients")
+    res_list_rec = client.get(
+        "/api/notifications/recipients", headers=auth_headers
+    )
     assert res_list_rec.status_code == 200
     assert res_list_rec.json()["count"] >= 1
 
@@ -349,4 +398,3 @@ def test_notification_routes(
     res_del_rec = client.delete("/api/notifications/recipients/rec_api_test", headers=auth_headers)
     assert res_del_rec.status_code == 200
     assert res_del_rec.json()["deleted"] is True
-

@@ -9334,7 +9334,9 @@ class PortfolioStudioApp {
     if (!this.recipientsTableBody) return;
     this.recipientsTableBody.innerHTML = `<tr><td colspan="5" style="padding: 1.5rem; text-align: center; color: #64748b;">Chargement des destinataires...</td></tr>`;
     try {
-      const res = await fetch('/api/notifications/recipients');
+      const res = await fetch('/api/notifications/recipients', {
+        headers: this.getAuthHeaders(),
+      });
       if (!res.ok) throw new Error('Impossible de charger les destinataires.');
       const data = await res.json();
       const recipients = data.recipients || [];
@@ -9706,7 +9708,9 @@ class PortfolioStudioApp {
     // Deliveries Table
     if (this.deliveriesTableBody) {
       try {
-        const res = await fetch('/api/notifications/deliveries');
+        const res = await fetch('/api/notifications/deliveries', {
+          headers: this.getAuthHeaders(),
+        });
         if (res.ok) {
           const data = await res.json();
           const dels = data.deliveries || [];
