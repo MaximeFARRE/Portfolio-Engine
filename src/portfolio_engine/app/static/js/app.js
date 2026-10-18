@@ -119,6 +119,17 @@ class PortfolioStudioApp {
     this.setConstructionMode('preset');
   }
 
+  getAuthHeaders() {
+    const headers = { 'Content-Type': 'application/json' };
+    const token = typeof localStorage !== 'undefined'
+      ? (localStorage.getItem('supabase_auth_token') || sessionStorage.getItem('supabase_auth_token'))
+      : null;
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+    return headers;
+  }
+
   initElements() {
     // Top Navbar
     this.navTabButtons = document.querySelectorAll('.nav-tab-btn');
@@ -8577,7 +8588,10 @@ class PortfolioStudioApp {
 
   async bootstrapDemoFunds() {
     try {
-      const res = await fetch('/api/funds/bootstrap-demo', { method: 'POST' });
+      const res = await fetch('/api/funds/bootstrap-demo', {
+        method: 'POST',
+        headers: this.getAuthHeaders(),
+      });
       if (!res.ok) throw new Error('Impossible d\'initialiser les profils démo.');
       await this.loadManagedFunds();
     } catch (e) {
@@ -8821,7 +8835,7 @@ class PortfolioStudioApp {
     try {
       const res = await fetch('/api/funds', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: this.getAuthHeaders(),
         body: JSON.stringify({
           name: name,
           strategy_type: strategy,
@@ -8869,7 +8883,7 @@ class PortfolioStudioApp {
     try {
       const res = await fetch(`/api/funds/${this.activeFundIdForRebalance}/rebalance`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: this.getAuthHeaders(),
         body: JSON.stringify({
           target_weights: targetWeights,
           rationale: rationale,
@@ -8954,7 +8968,7 @@ class PortfolioStudioApp {
     try {
       const res = await fetch(`/api/funds/${this.activeFundIdForTrade}/orders`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: this.getAuthHeaders(),
         body: JSON.stringify({
           symbol,
           side,
@@ -9011,7 +9025,7 @@ class PortfolioStudioApp {
     try {
       const res = await fetch(`/api/funds/${this.activeFundIdForCash}/cash`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: this.getAuthHeaders(),
         body: JSON.stringify({
           amount,
           rationale,
@@ -9040,7 +9054,7 @@ class PortfolioStudioApp {
     try {
       const res = await fetch(`/api/funds/${portfolioId}/fixing`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: this.getAuthHeaders(),
         body: JSON.stringify({}),
       });
       if (!res.ok) {
@@ -9074,7 +9088,7 @@ class PortfolioStudioApp {
     try {
       const res = await fetch('/api/funds/eod-pipeline', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: this.getAuthHeaders(),
         body: JSON.stringify({
           as_of_date: asOfDate,
           update_market_data: updateMarketData,
@@ -9174,4 +9188,3 @@ class PortfolioStudioApp {
 document.addEventListener('DOMContentLoaded', () => {
   window.portfolioStudioApp = new PortfolioStudioApp();
 });
-
