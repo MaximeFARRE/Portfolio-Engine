@@ -42,6 +42,7 @@ from portfolio_engine.app.schemas import (
     RebalanceFundRequest,
     RunEodPipelineRequest,
     VixHistoryResponse,
+    YieldCurveHistoryResponse,
 )
 from portfolio_engine.portfolio.managed import (
     MandateRules,
@@ -381,6 +382,74 @@ def api_vix_history(period: str = "1Y") -> VixHistoryResponse:
         regime_color=color,
         observations_count=len(points),
         timeseries=as_timeseries(points),
+    )
+
+
+@app.get("/api/yield-curve-history", response_model=YieldCurveHistoryResponse)
+def api_yield_curve_history(period: str = "1Y") -> YieldCurveHistoryResponse:
+    """Return FRED curve data without relying on the local DuckDB cache."""
+    normalized = period.strip().upper()
+    try:
+        series = {
+            sid: fetch_fred_series(sid)
+            for sid in ("T10Y2Y", "T10Y3M", "DGS10", "DGS2")
+        }
+    except (httpx.HTTPError, RuntimeError) as exc:
+        return YieldCurveHistoryResponse(
+            period=normalized,
+            status_label="Données indisponibles",
+            status_color="#94A3B8",
+            banking_impact_label="Indisponible",
+            banking_impact_color="#94A3B8",
+            observations_count=0,
+            timeseries=[],
+            data_status="unavailable",
+            unavailability_reason=str(exc),
+        )
+    selected = {
+        sid: dict(period_points(points, normalized))
+        for sid, points in series.items()
+    }
+    dates = sorted(selected["T10Y2Y"])
+    current_date = dates[-1]
+    current = selected["T10Y2Y"][current_date]
+    inverted = current < 0.0
+    if inverted:
+        label, color, banking = "Courbe inversée", "#EF4444", "Défavorable"
+    elif current <= 0.40:
+        label, color, banking = "Courbe plate", "#F59E0B", "Sous pression"
+    else:
+        label, color, banking = "Courbe pentifiée", "#10B981", "Favorable"
+    rows = [
+        {
+            "date": observed.isoformat(),
+            "t10y2y": selected["T10Y2Y"].get(observed),
+            "t10y3m": selected["T10Y3M"].get(observed),
+            "dgs10": selected["DGS10"].get(observed),
+            "dgs2": selected["DGS2"].get(observed),
+        }
+        for observed in dates
+    ]
+    values = list(selected["T10Y2Y"].values())
+    return YieldCurveHistoryResponse(
+        period=normalized,
+        current_date=current_date.isoformat(),
+        current_t10y2y=round(current, 2),
+        current_t10y3m=_round_change(latest(series["T10Y3M"])[1]),
+        current_dgs10=_round_change(latest(series["DGS10"])[1]),
+        current_dgs2=_round_change(latest(series["DGS2"])[1]),
+        is_inverted=inverted,
+        status_label=label,
+        status_color=color,
+        banking_impact_label=banking,
+        banking_impact_color=color,
+        period_avg_t10y2y=round(sum(values) / len(values), 2),
+        period_min_t10y2y=round(min(values), 2),
+        period_max_t10y2y=round(max(values), 2),
+        change_1m=_round_change(calendar_change(series["T10Y2Y"], 1)),
+        change_1y=_round_change(calendar_change(series["T10Y2Y"], 12)),
+        observations_count=len(rows),
+        timeseries=rows,
     )
 
 
