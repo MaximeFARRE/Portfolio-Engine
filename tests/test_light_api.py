@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from datetime import date, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -96,6 +97,48 @@ def test_catalogue_endpoints(client: TestClient) -> None:
     r_presets = client.get("/api/presets")
     assert r_presets.status_code == 200
     assert len(r_presets.json()) > 0
+
+
+def test_cloud_macro_endpoints_use_lightweight_fred_reader(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Macro dashboards must remain available without local research packages."""
+    points = [
+        (date(2025, 1, 1) + timedelta(days=31 * index), 2.0 + index / 10)
+        for index in range(14)
+    ]
+
+    def fake_fred(series_id: str) -> list[tuple[date, float]]:
+        if series_id == "VIXCLS":
+            return [(observed, 18.0 + index / 10) for index, (observed, _) in enumerate(points)]
+        if series_id == "T10Y2Y":
+            return [(observed, 0.5) for observed, _ in points]
+        return points
+
+    monkeypatch.setattr("portfolio_engine.app.light_api.fetch_fred_series", fake_fred)
+
+    macro = client.get("/api/macro-regimes")
+    assert macro.status_code == 200
+    assert macro.json()["data_status"] == "available"
+    assert macro.json()["active_quadrant"] != "unavailable"
+
+    vix = client.get("/api/vix-history?period=1Y")
+    assert vix.status_code == 200
+    assert vix.json()["current_value"] is not None
+
+    curve = client.get("/api/yield-curve-history?period=1Y")
+    assert curve.status_code == 200
+    assert curve.json()["current_t10y2y"] == 0.5
+
+    monetary = client.get("/api/monetary-policy-history?period=1Y")
+    assert monetary.status_code == 200
+    assert monetary.json()["current_fedfunds"] is not None
+
+
+def test_cloud_macro_refresh_preserves_pit_safety(client: TestClient) -> None:
+    response = client.post("/api/macro-regimes/refresh?start_year=1960")
+    assert response.status_code == 200
+    assert response.json()["status"] == "REQUIRES_EXPLICIT_VINTAGES"
 
 
 def test_mcp_invoke_strictly_blocked_on_cloud(client: TestClient) -> None:
