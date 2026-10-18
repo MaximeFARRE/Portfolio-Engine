@@ -39,6 +39,7 @@ from portfolio_engine.app.schemas import (
     FearAndGreedResponse,
     FundFixingRequest,
     MacroRegimeAnalysis,
+    MonetaryPolicyHistoryResponse,
     RebalanceFundRequest,
     RunEodPipelineRequest,
     VixHistoryResponse,
@@ -448,6 +449,69 @@ def api_yield_curve_history(period: str = "1Y") -> YieldCurveHistoryResponse:
         period_max_t10y2y=round(max(values), 2),
         change_1m=_round_change(calendar_change(series["T10Y2Y"], 1)),
         change_1y=_round_change(calendar_change(series["T10Y2Y"], 12)),
+        observations_count=len(rows),
+        timeseries=rows,
+    )
+
+
+@app.get("/api/monetary-policy-history", response_model=MonetaryPolicyHistoryResponse)
+def api_monetary_policy_history(period: str = "1Y") -> MonetaryPolicyHistoryResponse:
+    """Return policy, nominal and real rate history from FRED."""
+    normalized = period.strip().upper()
+    try:
+        series = {
+            sid: fetch_fred_series(sid)
+            for sid in ("FEDFUNDS", "DFII10", "DGS10")
+        }
+    except (httpx.HTTPError, RuntimeError) as exc:
+        return MonetaryPolicyHistoryResponse(
+            period=normalized,
+            policy_stance_label="Données indisponibles",
+            policy_stance_color="#94A3B8",
+            observations_count=0,
+            timeseries=[],
+            data_status="unavailable",
+            unavailability_reason=str(exc),
+        )
+    selected = {
+        sid: dict(period_points(points, normalized))
+        for sid, points in series.items()
+    }
+    dates = sorted(selected["FEDFUNDS"])
+    current_date = dates[-1]
+    current_fed = selected["FEDFUNDS"][current_date]
+    current_real = latest(series["DFII10"])[1]
+    if current_real > 1.75:
+        stance, color = "Fortement restrictive", "#EF4444"
+    elif current_real >= 0.75:
+        stance, color = "Modérément restrictive", "#F59E0B"
+    elif current_real >= 0.0:
+        stance, color = "Neutre", "#3B82F6"
+    else:
+        stance, color = "Accommodante", "#10B981"
+    rows = [
+        {
+            "date": observed.isoformat(),
+            "fedfunds": selected["FEDFUNDS"].get(observed),
+            "real_rate_10y": selected["DFII10"].get(observed),
+            "dgs10": selected["DGS10"].get(observed),
+        }
+        for observed in dates
+    ]
+    values = list(selected["FEDFUNDS"].values())
+    return MonetaryPolicyHistoryResponse(
+        period=normalized,
+        current_date=current_date.isoformat(),
+        current_fedfunds=round(current_fed, 2),
+        current_real_rate_10y=round(current_real, 2),
+        current_dgs10=_round_change(latest(series["DGS10"])[1]),
+        policy_stance_label=stance,
+        policy_stance_color=color,
+        period_avg_fedfunds=round(sum(values) / len(values), 2),
+        period_min_fedfunds=round(min(values), 2),
+        period_max_fedfunds=round(max(values), 2),
+        change_1m=_round_change(calendar_change(series["FEDFUNDS"], 1)),
+        change_1y=_round_change(calendar_change(series["FEDFUNDS"], 12)),
         observations_count=len(rows),
         timeseries=rows,
     )
