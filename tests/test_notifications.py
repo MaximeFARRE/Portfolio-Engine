@@ -10,10 +10,11 @@ Validates:
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
+from portfolio_engine.data.types import MacroPoint
 from portfolio_engine.notifications.dispatcher import (
     collect_latest_indicator_observations,
     dispatch_scheduled_notifications,
@@ -344,6 +345,55 @@ def test_morning_and_evening_report_generators(memory_portfolio_storage: DuckDBP
     assert "PERFORMANCES DES PORTEFEUILLES" in e_text
 
 
+def test_missing_market_observations_are_not_fabricated(
+    memory_portfolio_storage: DuckDBPortfolioStore,
+):
+    observations = collect_latest_indicator_observations(memory_portfolio_storage)
+
+    for indicator in (
+        "vix",
+        "fear_and_greed",
+        "yield_curve_10y2y",
+        "hy_spread",
+        "sahm_rule",
+    ):
+        assert observations[indicator].quality_status == QualityStatus.MISSING
+
+    _, html, text = generate_morning_briefing(
+        observations, store=memory_portfolio_storage
+    )
+    assert "Données indisponibles" in html
+    assert "VIX: N/A" in text
+
+
+def test_collected_macro_keys_match_default_alert_rules(
+    memory_portfolio_storage: DuckDBPortfolioStore,
+):
+    memory_portfolio_storage._store.insert_macro_series(
+        [
+            MacroPoint(
+                series_id="T10Y2Y",
+                observation_date=date(2026, 10, 16),
+                publication_date=datetime(2026, 10, 16, tzinfo=UTC),
+                value=-0.25,
+            ),
+            MacroPoint(
+                series_id="BAMLH0A0HYM2",
+                observation_date=date(2026, 10, 16),
+                publication_date=datetime(2026, 10, 16, tzinfo=UTC),
+                value=5.5,
+            ),
+        ]
+    )
+
+    observations = collect_latest_indicator_observations(memory_portfolio_storage)
+
+    assert observations["yield_curve_10y2y"].value == pytest.approx(-0.25)
+    assert observations["hy_spread"].value == pytest.approx(5.5)
+    rule_indicators = {item["indicator"] for item in DEFAULT_ALERT_RULES}
+    assert {"yield_curve_10y2y", "hy_spread"} <= rule_indicators
+
+
 def test_dispatcher_schedule_idempotency(
     memory_portfolio_storage: DuckDBPortfolioStore,
     memory_notification_store: NotificationStore,
@@ -515,4 +565,3 @@ def test_get_default_email_provider_selection(monkeypatch):
     p_resend = get_default_email_provider()
     assert isinstance(p_resend, ResendEmailProvider)
     assert p_resend.api_key == "re_12345"
-

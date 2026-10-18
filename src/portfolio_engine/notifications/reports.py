@@ -467,18 +467,28 @@ def generate_morning_briefing(
         except Exception:
             return str(obs.value)
 
-    vix_num = float(observations.get("vix").value) if observations.get("vix") and observations.get("vix").value else 18.5
-    vix_val = f"{vix_num:.2f}"
-    fng_num = float(observations.get("fear_and_greed").value) if observations.get("fear_and_greed") and observations.get("fear_and_greed").value else 50.0
-    fng_val = f"{fng_num:.0f}"
-    yc_val = get_val("yield_curve_10y_2y", "+0.15%", "+.2f")
-    ty_val = get_val("us_10y_treasury", "4.25%", ".2f")
-    real_rate_val = get_val("real_rate_10y", "1.95%", ".2f")
-    hy_spread_val = get_val("high_yield_spread", "3.35%", ".2f")
-    sahm_val = get_val("sahm_rule", "0.35%", ".2f")
+    def get_number(key: str) -> float | None:
+        obs = observations.get(key)
+        if obs is None or obs.quality_status != QualityStatus.OK:
+            return None
+        return float(obs.value)
+
+    vix_num = get_number("vix")
+    vix_val = f"{vix_num:.2f}" if vix_num is not None else "N/A"
+    fng_num = get_number("fear_and_greed")
+    fng_val = f"{fng_num:.0f}" if fng_num is not None else "N/A"
+    yc_num = get_number("yield_curve_10y2y")
+    yc_val = get_val("yield_curve_10y2y", fmt="+.2f")
+    ty_val = get_val("us_10y_treasury")
+    real_rate_val = get_val("real_rate_10y")
+    hy_spread_val = get_val("hy_spread")
+    sahm_val = get_val("sahm_rule")
 
     # VIX Regime Label & Color
-    if vix_num < 15.0:
+    if vix_num is None:
+        vix_regime = "Données indisponibles"
+        vix_color = "#718096"
+    elif vix_num < 15.0:
         vix_regime = "Calme (&lt;15)"
         vix_color = "#10b981"
     elif vix_num < 20.0:
@@ -492,7 +502,10 @@ def generate_morning_briefing(
         vix_color = "#ef4444"
 
     # Fear & Greed Category Label & Color
-    if fng_num < 25.0:
+    if fng_num is None:
+        fng_label = "Données indisponibles"
+        fng_color = "#718096"
+    elif fng_num < 25.0:
         fng_label = "Peur Extrême"
         fng_color = "#ef4444"
     elif fng_num < 45.0:
@@ -507,6 +520,21 @@ def generate_morning_briefing(
     else:
         fng_label = "Cupidité Extrême"
         fng_color = "#10b981"
+
+    if yc_num is None:
+        yield_curve_label = "Données indisponibles"
+    elif yc_num < 0.0:
+        yield_curve_label = "Courbe inversée"
+    else:
+        yield_curve_label = "Pente positive"
+    credit_label = (
+        "Données indisponibles" if get_number("hy_spread") is None
+        else "Observation authentique"
+    )
+    sahm_label = (
+        "Données indisponibles" if get_number("sahm_rule") is None
+        else "Observation authentique"
+    )
 
     # 1. Alerts Section
     alerts_html = ""
@@ -603,7 +631,7 @@ def generate_morning_briefing(
         <td width="23.5%" style="background-color: #1e293b; border: 1px solid #334155; border-radius: 8px; padding: 12px 10px; text-align: center;">
           <div style="font-size: 10px; color: #94a3b8; text-transform: uppercase; font-weight: 600;">Courbe 10Y-2Y</div>
           <div style="font-size: 20px; font-weight: 700; color: #34d399; margin-top: 3px;">{yc_val}%</div>
-          <div style="font-size: 10px; color: #94a3b8; margin-top: 3px;">Pente positive</div>
+          <div style="font-size: 10px; color: #94a3b8; margin-top: 3px;">{yield_curve_label}</div>
         </td>
       </tr>
     </table>
@@ -652,11 +680,11 @@ def generate_morning_briefing(
       <table width="100%" cellspacing="0" cellpadding="4" border="0" style="font-size: 12px;">
         <tr>
           <td style="color: #94a3b8; width: 35%;">Spread High Yield US (BofA OAS) :</td>
-          <td style="color: #f8fafc; font-weight: 600;">{hy_spread_val}% <span style="color: #10b981; font-weight: 400; font-size: 11px;">(Conditions de crédit modérées)</span></td>
+          <td style="color: #f8fafc; font-weight: 600;">{hy_spread_val}% <span style="color: #94a3b8; font-weight: 400; font-size: 11px;">({credit_label})</span></td>
         </tr>
         <tr>
           <td style="color: #94a3b8;">Règle de Sahm (Chômage US) :</td>
-          <td style="color: #f8fafc; font-weight: 600;">{sahm_val}% <span style="color: #10b981; font-weight: 400; font-size: 11px;">(Sous le seuil d'alerte de 0.50% — Pas de récession)</span></td>
+          <td style="color: #f8fafc; font-weight: 600;">{sahm_val}% <span style="color: #94a3b8; font-weight: 400; font-size: 11px;">({sahm_label})</span></td>
         </tr>
       </table>
     </div>

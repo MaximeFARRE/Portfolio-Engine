@@ -83,9 +83,9 @@ def collect_latest_indicator_observations(
     if hasattr(underlying_store, "get_macro_series"):
         macro_keys = [
             ("VIXCLS", "vix", "FRED"),
-            ("T10Y2Y", "yield_curve_10y_2y", "FRED"),
+            ("T10Y2Y", "yield_curve_10y2y", "FRED"),
             ("DGS10", "us_10y_treasury", "FRED"),
-            ("BAMLH0A0HYM2", "high_yield_spread", "FRED"),
+            ("BAMLH0A0HYM2", "hy_spread", "FRED"),
             ("SAHMREALTIME", "sahm_rule", "FRED"),
             ("DFII10", "real_rate_10y", "FRED"),
         ]
@@ -103,17 +103,20 @@ def collect_latest_indicator_observations(
                 logger.debug("Macro series '%s' unavailable: %s", fred_id, exc)
                 _record_obs(ind_name, None, src, quality=QualityStatus.MISSING)
 
-    # Fallback default values if macro_series table had no records
-    if "vix" not in observations:
-        _record_obs("vix", 19.85, "Market Snapshot (Default)", quality=QualityStatus.OK)
-    if "fear_and_greed" not in observations:
-        _record_obs("fear_and_greed", 52.0, "CNN F&G (Estimated)", quality=QualityStatus.OK)
-    if "yield_curve_10y_2y" not in observations:
-        _record_obs("yield_curve_10y_2y", 0.12, "FRED 10Y-2Y", quality=QualityStatus.OK)
-    if "high_yield_spread" not in observations:
-        _record_obs("high_yield_spread", 3.25, "BofA HY Spread", quality=QualityStatus.OK)
-    if "sahm_rule" not in observations:
-        _record_obs("sahm_rule", 0.35, "FRED Sahm", quality=QualityStatus.OK)
+    # Missing market observations must remain visibly missing. Substituting a
+    # plausible number would create false alerts and misleading reports.
+    missing_sources = {
+        "vix": "FRED VIXCLS",
+        "fear_and_greed": "CNN Fear & Greed",
+        "yield_curve_10y2y": "FRED T10Y2Y",
+        "hy_spread": "FRED BAMLH0A0HYM2",
+        "sahm_rule": "FRED SAHMREALTIME",
+        "us_10y_treasury": "FRED DGS10",
+        "real_rate_10y": "FRED DFII10",
+    }
+    for indicator, source in missing_sources.items():
+        if indicator not in observations:
+            _record_obs(indicator, None, source, quality=QualityStatus.MISSING)
 
     # 2. Portfolio Risk & Mandate Metrics
     try:
