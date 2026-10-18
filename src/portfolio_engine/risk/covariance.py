@@ -62,7 +62,7 @@ def ledoit_wolf_covariance(
     beta = float(
         (fourth_moment / observations - np.sum(empirical**2)) / (assets * observations)
     )
-    shrinkage = 0.0 if delta == 0.0 else min(beta, delta) / delta
+    shrinkage = 0.0 if delta == 0.0 else float(np.clip(beta / delta, 0.0, 1.0))
     covariance = (1.0 - shrinkage) * empirical + shrinkage * target
     return _as_covariance_frame(covariance, returns.columns, periods_per_year)
 

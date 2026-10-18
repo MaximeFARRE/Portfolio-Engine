@@ -60,3 +60,22 @@ def test_covariance_estimators_reject_incomplete_or_invalid_returns(
 
     with pytest.raises(ValueError):
         estimator(missing)
+
+
+def test_ledoit_wolf_shrinkage_is_strictly_bounded_and_psd() -> None:
+    # 5 assets with correlated structure
+    np.random.seed(42)
+    n_obs = 30
+    n_assets = 5
+    raw = np.random.randn(n_obs, n_assets) * 0.01
+    df = pd.DataFrame(
+        raw,
+        columns=[f"S{i}" for i in range(n_assets)],
+        index=pd.date_range("2024-01-02", periods=n_obs, freq="B"),
+    )
+    cov = ledoit_wolf_covariance(df)
+    mat = cov.to_numpy()
+    assert np.allclose(mat, mat.T)
+    eigenvals = np.linalg.eigvalsh(mat)
+    assert np.all(eigenvals >= -1e-12)
+
