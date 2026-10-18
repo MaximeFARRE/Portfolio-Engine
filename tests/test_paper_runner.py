@@ -147,6 +147,36 @@ def test_run_daily_eod_pipeline_and_month_end_factsheet(runner_store: DataStore,
     assert "Factsheet Mensuelle" in content
 
 
+def test_eod_pipeline_accepts_configured_string_provider(
+    runner_store: DataStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    create_managed_portfolio(
+        store=runner_store,
+        name="Provider Test Fund",
+        strategy_type="passive",
+        initial_cash=10_000.0,
+        target_weights={"SPY": 0.5, "CASH": 0.5},
+        benchmark="SPY",
+        mandate_rules=MandateRules(ucits_mode=UcitsMode.DISABLED),
+        portfolio_id="provider_test_fund",
+        execute_initial_allocation=True,
+    )
+    monkeypatch.setattr(
+        "portfolio_engine.data.providers.StooqProvider.fetch_bars",
+        lambda self, symbol, start, end: [],
+    )
+
+    report = run_daily_eod_pipeline(
+        store=runner_store,
+        as_of_date="2025-01-20",
+        update_market_data=True,
+        provider="stooq",
+        archive_factsheets=False,
+    )
+
+    assert report.status == "SUCCESS"
+
+
 def test_eod_api_endpoints(runner_store: DataStore, monkeypatch) -> None:
     # Point default datastore to runner_store in memory
     from portfolio_engine.data import store as store_mod

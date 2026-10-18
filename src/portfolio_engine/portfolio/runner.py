@@ -15,7 +15,10 @@ import traceback
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from portfolio_engine.data.providers import BaseDataProvider
 
 try:
     from portfolio_engine.data.store import DataStore
@@ -672,6 +675,8 @@ def run_daily_eod_pipeline(
 
         prov_inst: BaseDataProvider
         if isinstance(provider, str):
+            from portfolio_engine.data.providers import StooqProvider, YahooProvider
+
             prov_inst = StooqProvider() if provider.lower() == "stooq" else YahooProvider()
         else:
             prov_inst = provider
