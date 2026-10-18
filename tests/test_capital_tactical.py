@@ -81,3 +81,24 @@ def test_tactical_deployment_policy_weight_adjustment() -> None:
     assert pytest.approx(adj_dip["CASH"], abs=1e-3) == 0.0
     assert pytest.approx(adj_dip["TLT"], abs=1e-3) == 0.40
     assert pytest.approx(sum(adj_dip.values())) == 1.0
+
+
+def test_tactical_deployment_does_not_dilute_other_assets_when_cash_is_limited() -> None:
+    indicator = TrendExtensionIndicator(window=20)
+    policy = TacticalDeploymentPolicy(
+        indicator=indicator,
+        reference_asset="SPY",
+        staging_asset="CASH",
+    )
+    # Available CASH is only 0.10, but SPY wants to expand from 0.40 to 0.80 (needs +0.40)
+    targets = {"SPY": 0.40, "TLT": 0.50, "CASH": 0.10}
+    adj = policy.adjust_target_weights(targets, multiplier=2.0)
+
+    # Cash should be completely deployed (0.0)
+    assert pytest.approx(adj["CASH"], abs=1e-4) == 0.0
+    # SPY absorbs all available cash (0.40 + 0.10 = 0.50)
+    assert pytest.approx(adj["SPY"], abs=1e-4) == 0.50
+    # TLT is unmodulated and MUST NOT be diluted from its 0.50 allocation
+    assert pytest.approx(adj["TLT"], abs=1e-4) == 0.50
+    assert pytest.approx(sum(adj.values())) == 1.0
+

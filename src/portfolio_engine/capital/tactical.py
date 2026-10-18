@@ -207,13 +207,18 @@ class TacticalDeploymentPolicy:
         target_new_risk = min(max(target_new_risk, 0.0), 1.0)
         delta_risk = target_new_risk - total_risk_w
 
+        # Opportunistic deployment can only consume available dry powder from staging asset
+        current_staging = result.get(self.staging_asset, 0.0)
+        if delta_risk > 0:
+            delta_risk = min(delta_risk, current_staging)
+            target_new_risk = total_risk_w + delta_risk
+
         # Proportionally adjust risk assets
         for s in present_modulated:
             ratio = result[s] / total_risk_w if total_risk_w > 0 else (1.0 / len(present_modulated))
             result[s] = result[s] + delta_risk * ratio
 
         # Counterbalance in staging asset
-        current_staging = result.get(self.staging_asset, 0.0)
         new_staging = max(current_staging - delta_risk, 0.0)
         result[self.staging_asset] = new_staging
 
