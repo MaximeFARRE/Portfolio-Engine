@@ -34,6 +34,23 @@ def main() -> None:
             "http://127.0.0.1:8000 or PORTFOLIO_ENGINE_API_URL)"
         ),
     )
+    parser.add_argument(
+        "--transport",
+        choices=["stdio", "streamable-http"],
+        default="stdio",
+        help="MCP transport (default: stdio).",
+    )
+    parser.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="HTTP bind host for streamable-http (default: 127.0.0.1).",
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=8001,
+        help="HTTP bind port for streamable-http (default: 8001).",
+    )
     args = parser.parse_args()
 
     role = McpRole.from_string(args.role)
@@ -43,6 +60,15 @@ def main() -> None:
         store = get_default_datastore(args.db)
 
     server = create_mcp_server(role=role, store=store, api_url=api_url)
+    if args.transport == "streamable-http":
+        server.run(
+            transport="streamable-http",
+            host=args.host,
+            port=args.port,
+            streamable_http_path="/mcp",
+        )
+        return
+
     server.run(transport="stdio")
 
 
