@@ -9,9 +9,11 @@ from __future__ import annotations
 import logging
 import os
 import re
+import secrets
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
@@ -98,7 +100,9 @@ def verify_live_write_access(
 ) -> str:
     """Security dependency: verify authorization for mutating live operations."""
     cron_secret = os.getenv("CRON_SECRET")
-    if cron_secret and x_cron_secret == cron_secret:
+    if cron_secret and x_cron_secret and secrets.compare_digest(
+        x_cron_secret, cron_secret
+    ):
         return "cron_scheduler"
 
     # Allow local development mode when explicitly configured
@@ -109,10 +113,25 @@ def verify_live_write_access(
     if authorization and authorization.startswith("Bearer "):
         token = authorization.split(" ", 1)[1].strip()
         service_role_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY")
-        if service_role_key and token == service_role_key:
+        if service_role_key and secrets.compare_digest(token, service_role_key):
             return "service_role"
-        if len(token) > 20:
-            return "authenticated_user"
+
+        supabase_url = os.getenv("SUPABASE_URL", "").rstrip("/")
+        supabase_anon_key = os.getenv("SUPABASE_ANON_KEY", "")
+        if supabase_url and supabase_anon_key and token:
+            try:
+                response = httpx.get(
+                    f"{supabase_url}/auth/v1/user",
+                    headers={
+                        "Authorization": f"Bearer {token}",
+                        "apikey": supabase_anon_key,
+                    },
+                    timeout=5.0,
+                )
+                if response.status_code == 200 and response.json().get("id"):
+                    return "authenticated_user"
+            except (httpx.HTTPError, ValueError):
+                logger.warning("Supabase user-token verification failed")
 
     raise HTTPException(
         status_code=401,
@@ -138,11 +157,13 @@ def verify_cron_secret(
     # 1. Bearer token (standard Vercel Cron header)
     if authorization and authorization.startswith("Bearer "):
         token = authorization.split(" ", 1)[1].strip()
-        if token == configured_secret:
+        if secrets.compare_digest(token, configured_secret):
             return "vercel_cron"
 
     # 2. Direct x-cron-secret header
-    if x_cron_secret and x_cron_secret.strip() == configured_secret:
+    if x_cron_secret and secrets.compare_digest(
+        x_cron_secret.strip(), configured_secret
+    ):
         return "custom_cron"
 
     raise HTTPException(
@@ -476,6 +497,7 @@ def api_create_fund(
 @app.post("/api/funds/bootstrap-demo")
 def api_bootstrap_demo_funds(
     store: PortfolioStorage = Depends(get_portfolio_store),
+    caller: str = Depends(verify_live_write_access),
 ) -> dict[str, Any]:
     """Initialize standard demonstrator institutional portfolios if none exist."""
     existing_ids = {p.portfolio_id for p in list_managed_portfolios(store)}
@@ -1218,6 +1240,5 @@ def api_preview_notification(
         obs = collect_latest_indicator_observations(p_store)
         subj, html, text = generate_morning_briefing(observations=obs, active_alerts=events)
     return {"status": "SUCCESS", "report_type": rtype.value, "subject": subj, "html": html, "text": text}
-
 
 

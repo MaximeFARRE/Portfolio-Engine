@@ -178,31 +178,9 @@ class ConsoleMockEmailProvider:
         }
 
 
-def _ensure_env_loaded() -> None:
-    """Attempt to parse .env once if present and RESEND_API_KEY is not already in os.environ."""
-    if "RESEND_API_KEY" not in os.environ:
-        from pathlib import Path
-        for cand in (Path(".env"), Path("../.env"), Path(__file__).resolve().parents[3] / ".env"):
-            if cand.is_file():
-                try:
-                    for line in cand.read_text(encoding="utf-8").splitlines():
-                        line = line.strip()
-                        if line and not line.startswith("#") and "=" in line:
-                            k, v = line.split("=", 1)
-                            os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
-                except Exception:
-                    pass
-                break
-
-
-# Load .env once on import so environment is ready
-_ensure_env_loaded()
-
-
 def get_default_email_provider() -> EmailProvider:
     """Return ResendEmailProvider if RESEND_API_KEY is present, else ConsoleMockEmailProvider."""
     api_key = os.environ.get("RESEND_API_KEY", "").strip()
     if api_key:
         return ResendEmailProvider(api_key=api_key)
     return ConsoleMockEmailProvider()
-

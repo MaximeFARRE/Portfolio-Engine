@@ -81,6 +81,7 @@ def test_unauthenticated_live_write_access_forbidden(client: TestClient) -> None
     """Mutating live portfolio operations must be refused without valid authorization."""
     unauthorized_calls = [
         client.post("/api/funds", json={"name": "Illegal Fund"}),
+        client.post("/api/funds/bootstrap-demo"),
         client.post("/api/funds/port_1/rebalance", json={"target_weights": {"SPY": 1.0}, "rationale": "Valid rationale 123"}),
         client.post("/api/funds/port_1/orders", json={"symbol": "SPY", "side": "BUY", "amount": 1000.0, "rationale": "Valid rationale 123"}),
         client.post("/api/funds/port_1/cash", json={"amount": 5000.0, "rationale": "Valid rationale 123"}),
@@ -90,6 +91,51 @@ def test_unauthenticated_live_write_access_forbidden(client: TestClient) -> None
     for resp in unauthorized_calls:
         assert resp.status_code == 401
         assert "Accès refusé" in resp.json()["detail"]
+
+
+def test_arbitrary_long_bearer_token_is_rejected(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Token length alone must never grant access to mutating operations."""
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.delenv("SUPABASE_URL", raising=False)
+    monkeypatch.delenv("SUPABASE_ANON_KEY", raising=False)
+    monkeypatch.delenv("SUPABASE_SERVICE_ROLE_KEY", raising=False)
+
+    response = client.post(
+        "/api/funds/bootstrap-demo",
+        headers={"Authorization": f"Bearer {'x' * 128}"},
+    )
+
+    assert response.status_code == 401
+
+
+def test_verified_supabase_user_token_is_authorized(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A token confirmed by the Supabase Auth user endpoint grants access."""
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+    monkeypatch.setenv("SUPABASE_ANON_KEY", "public-anon-key")
+    monkeypatch.delenv("SUPABASE_SERVICE_ROLE_KEY", raising=False)
+
+    with patch("portfolio_engine.app.light_api.httpx.get") as get_user:
+        get_user.return_value.status_code = 200
+        get_user.return_value.json.return_value = {"id": "user-123"}
+        response = client.post(
+            "/api/funds/bootstrap-demo",
+            headers={"Authorization": "Bearer signed-user-access-token"},
+        )
+
+    assert response.status_code == 200
+    get_user.assert_called_once_with(
+        "https://example.supabase.co/auth/v1/user",
+        headers={
+            "Authorization": "Bearer signed-user-access-token",
+            "apikey": "public-anon-key",
+        },
+        timeout=5.0,
+    )
 
 
 def test_cron_secret_authorized_live_runner(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -157,6 +203,7 @@ def test_bootstrap_demo_funds(client: TestClient, monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr("portfolio_engine.app.light_api.get_portfolio_store", lambda: storage)
 
     # First call: creates the funds
+    monkeypatch.setenv("DEV_MODE", "1")
     resp1 = client.post("/api/funds/bootstrap-demo")
     assert resp1.status_code == 200
     data1 = resp1.json()
@@ -193,8 +240,13 @@ def test_heavy_research_routes_return_501(client: TestClient) -> None:
         assert "calculs intensifs" in resp.json()["detail"].lower()
 
 
-def test_notification_routes(client: TestClient) -> None:
+def test_notification_routes(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Test notification, rules catalogue, recipient, schedule, and test email REST endpoints."""
+    monkeypatch.setenv(
+        "SUPABASE_SERVICE_ROLE_KEY", "valid_service_role_secret_key_456"
+    )
     auth_headers = {"Authorization": "Bearer valid_service_role_secret_key_456"}
 
     # 1. Seed default rules
@@ -297,6 +349,4 @@ def test_notification_routes(client: TestClient) -> None:
     res_del_rec = client.delete("/api/notifications/recipients/rec_api_test", headers=auth_headers)
     assert res_del_rec.status_code == 200
     assert res_del_rec.json()["deleted"] is True
-
-
 
