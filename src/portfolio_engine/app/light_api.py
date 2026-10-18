@@ -24,6 +24,11 @@ from portfolio_engine.app.assets_data import (
     PRESET_PORTFOLIOS,
 )
 from portfolio_engine.app.light_macro import (
+    as_timeseries,
+    calendar_change,
+    fetch_fred_series,
+    latest,
+    period_points,
     simple_indicator,
 )
 from portfolio_engine.app.schemas import (
@@ -36,6 +41,7 @@ from portfolio_engine.app.schemas import (
     MacroRegimeAnalysis,
     RebalanceFundRequest,
     RunEodPipelineRequest,
+    VixHistoryResponse,
 )
 from portfolio_engine.portfolio.managed import (
     MandateRules,
@@ -330,6 +336,52 @@ def api_refresh_macro_regimes(start_year: int = 1960) -> dict[str, Any]:
             "Le rafraîchissement PIT ALFRED reste réservé au moteur de recherche local."
         ),
     }
+
+
+def _round_change(value: float | None) -> float | None:
+    return round(value, 2) if value is not None else None
+
+
+@app.get("/api/vix-history", response_model=VixHistoryResponse)
+def api_vix_history(period: str = "1Y") -> VixHistoryResponse:
+    """Return FRED VIX history in the same contract as the local engine."""
+    normalized = period.strip().upper()
+    try:
+        all_points = fetch_fred_series("VIXCLS")
+    except (httpx.HTTPError, RuntimeError) as exc:
+        return VixHistoryResponse(
+            period=normalized,
+            regime_label="Données indisponibles",
+            regime_color="#94A3B8",
+            observations_count=0,
+            timeseries=[],
+            data_status="unavailable",
+            unavailability_reason=str(exc),
+        )
+    points = period_points(all_points, normalized)
+    current_date, current_value = latest(points)
+    if current_value < 15:
+        label, color = "Complaisance (<15)", "#10B981"
+    elif current_value <= 20:
+        label, color = "Volatilité normale (15-20)", "#3B82F6"
+    elif current_value <= 30:
+        label, color = "Tension / nervosité (20-30)", "#F59E0B"
+    else:
+        label, color = "Panique / stress extrême (>30)", "#EF4444"
+    return VixHistoryResponse(
+        current_value=round(current_value, 2),
+        current_date=current_date.isoformat(),
+        period=normalized,
+        period_avg=round(sum(value for _, value in points) / len(points), 2),
+        period_min=round(min(value for _, value in points), 2),
+        period_max=round(max(value for _, value in points), 2),
+        change_1m=_round_change(calendar_change(all_points, 1)),
+        change_1y=_round_change(calendar_change(all_points, 12)),
+        regime_label=label,
+        regime_color=color,
+        observations_count=len(points),
+        timeseries=as_timeseries(points),
+    )
 
 
 @app.get("/api/fear-and-greed", response_model=FearAndGreedResponse)
