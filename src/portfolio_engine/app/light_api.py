@@ -19,6 +19,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
+from portfolio_engine.app.assets_data import (
+    ASSET_DATABASE,
+    PRESET_PORTFOLIOS,
+)
+from portfolio_engine.app.light_macro import (
+    simple_indicator,
+)
 from portfolio_engine.app.schemas import (
     AdjustCashRequest,
     CreateFundRequest,
@@ -26,12 +33,9 @@ from portfolio_engine.app.schemas import (
     ExecuteTradeRequest,
     FearAndGreedResponse,
     FundFixingRequest,
+    MacroRegimeAnalysis,
     RebalanceFundRequest,
     RunEodPipelineRequest,
-)
-from portfolio_engine.app.assets_data import (
-    ASSET_DATABASE,
-    PRESET_PORTFOLIOS,
 )
 from portfolio_engine.portfolio.managed import (
     MandateRules,
@@ -217,6 +221,115 @@ def api_list_assets() -> list[Any]:
 def api_list_presets() -> list[Any]:
     """Preconfigured benchmark and allocation templates."""
     return PRESET_PORTFOLIOS
+
+
+_CLOUD_MACRO_SERIES = (
+    ("T10Y2Y", "Écart 10Y - 2Y", "Taux & Courbe", "%", "Journalier"),
+    ("T10Y3M", "Écart 10Y - 3M", "Taux & Courbe", "%", "Journalier"),
+    ("DGS10", "Rendement du Trésor US 10 Ans", "Taux & Courbe", "%", "Journalier"),
+    ("DGS2", "Rendement du Trésor US 2 Ans", "Taux & Courbe", "%", "Journalier"),
+    ("DFII10", "Taux Réel US 10 Ans", "Taux & Courbe", "%", "Journalier"),
+    ("FEDFUNDS", "Taux Directeur FED", "Politique Monétaire", "%", "Mensuel"),
+    ("CPIAUCSL", "Indice des Prix à la Consommation", "Inflation", "Indice", "Mensuel"),
+    ("T5YIE", "Anticipations d'Inflation à 5 Ans", "Inflation", "%", "Journalier"),
+    ("INDPRO", "Production Industrielle US", "Croissance", "Indice", "Mensuel"),
+    ("UNRATE", "Taux de Chômage US", "Croissance", "%", "Mensuel"),
+    ("VIXCLS", "Volatilité CBOE (VIX)", "Volatilité", "Points", "Journalier"),
+    ("BAMLH0A0HYM2", "Spread High Yield US", "Crédit & Liquidité", "%", "Journalier"),
+)
+
+
+def _latest_indicator_value(
+    indicators: list[dict[str, Any]], series_id: str
+) -> float | None:
+    indicator = next(
+        (item for item in indicators if item["series_id"] == series_id), None
+    )
+    return None if indicator is None else indicator.get("latest_value")
+
+
+@app.get("/api/macro-regimes", response_model=MacroRegimeAnalysis)
+def api_macro_regimes() -> dict[str, Any]:
+    """Serve current FRED macro data without DuckDB or scientific dependencies."""
+    indicators = [simple_indicator(*spec) for spec in _CLOUD_MACRO_SERIES]
+    values = {
+        series_id: _latest_indicator_value(indicators, series_id)
+        for series_id, *_ in _CLOUD_MACRO_SERIES
+    }
+    required = ("T10Y2Y", "T10Y3M", "CPIAUCSL", "T5YIE", "INDPRO", "UNRATE")
+    missing = [series_id for series_id in required if values[series_id] is None]
+    if missing:
+        return {
+            "growth_status": "Indisponible",
+            "inflation_status": "Indisponible",
+            "active_quadrant": "unavailable",
+            "quadrant_label": "Régime macro indisponible",
+            "quadrant_description": "Séries FRED indisponibles : " + ", ".join(missing),
+            "favorable_assets": [],
+            "unfavorable_assets": [],
+            "data_status": "partial",
+            "unavailability_reason": (
+                "Le fournisseur FRED n'a pas répondu pour toutes les séries requises."
+            ),
+            "indicators": indicators,
+        }
+
+    curve = float(values["T10Y2Y"])
+    growth_score = (0.2 if curve > 0.3 else -0.3 if curve < 0 else 0.0)
+    inflation_score = float(values["T5YIE"]) - 2.0
+    expanding = growth_score >= 0.0
+    reflating = inflation_score >= 0.0
+    quadrant = (
+        ("goldilocks", "Régime 1 : Goldilocks & Expansion")
+        if expanding and not reflating
+        else ("overheating", "Régime 2 : Surchauffe & Reflation")
+        if expanding
+        else ("stagflation", "Régime 3 : Stagflation")
+        if reflating
+        else ("deflation", "Régime 4 : Contraction / Déflation")
+    )
+    return {
+        "growth_status": "Expansion" if expanding else "Ralentissement",
+        "inflation_status": (
+            "Inflation en hausse" if reflating else "Désinflation / modérée"
+        ),
+        "growth_score": growth_score,
+        "inflation_score": inflation_score,
+        "active_quadrant": quadrant[0],
+        "quadrant_label": quadrant[1],
+        "quadrant_description": (
+            "Lecture courante fondée sur les séries FRED disponibles."
+        ),
+        "favorable_assets": (
+            ["Actions mondiales", "Crédit IG"]
+            if expanding
+            else ["Obligations souveraines", "Monétaire"]
+        ),
+        "unfavorable_assets": ["Cash"] if expanding else ["Actions cycliques"],
+        "yield_curve_spread_10y_2y": curve,
+        "yield_curve_inverted": curve < 0.0,
+        "fed_funds_rate": values["FEDFUNDS"],
+        "vix_index": values["VIXCLS"],
+        "credit_spread_hy": values["BAMLH0A0HYM2"],
+        "real_yield_10y": values["DFII10"],
+        "financial_stress_alert": bool(
+            (values["VIXCLS"] or 0.0) > 25.0
+            or (values["BAMLH0A0HYM2"] or 0.0) > 5.5
+        ),
+        "indicators": indicators,
+    }
+
+
+@app.post("/api/macro-regimes/refresh")
+def api_refresh_macro_regimes(start_year: int = 1960) -> dict[str, Any]:
+    """Preserve PIT safety: cloud data is current FRED, not ALFRED vintages."""
+    return {
+        "status": "REQUIRES_EXPLICIT_VINTAGES",
+        "earliest_requested_year": start_year,
+        "message": (
+            "Le rafraîchissement PIT ALFRED reste réservé au moteur de recherche local."
+        ),
+    }
 
 
 @app.get("/api/fear-and-greed", response_model=FearAndGreedResponse)
@@ -1260,4 +1373,3 @@ def api_preview_notification(
         obs = collect_latest_indicator_observations(p_store)
         subj, html, text = generate_morning_briefing(observations=obs, active_alerts=events)
     return {"status": "SUCCESS", "report_type": rtype.value, "subject": subj, "html": html, "text": text}
-
