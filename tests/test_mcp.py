@@ -286,6 +286,7 @@ async def test_mcp_macro_tools(mem_store: DataStore) -> None:
     res_err = await server.call_tool("get_macro_series", {"series_ids": []})
     assert isinstance(res_err, CallToolResult)
     assert res_err.structured_content["status"] == "error"
+    assert res_err.structured_content["error_code"] == "INVALID_ARGUMENTS"
 
     # 4. Test get_vix_history
     res_vix = await server.call_tool("get_vix_history", {"period": "1Y"})
@@ -684,7 +685,6 @@ async def test_mcp_portfolio_correlation(mem_store: DataStore) -> None:
     assert not res_alias.is_error
     assert res_alias.structured_content["status"] == "SUCCESS"
     assert res_alias.structured_content["symbols"] == ["SPY", "TLT"]
-
 
 
 

@@ -2511,7 +2511,7 @@ def create_mcp_server(
 
             if not series_ids:
                 return McpError(
-                    code=McpErrorCode.VALIDATION_ERROR,
+                    code=McpErrorCode.INVALID_ARGUMENTS,
                     message="At least one series identifier must be provided.",
                 ).to_dict()
 
@@ -4583,5 +4583,4 @@ def create_mcp_server(
             return McpError(code=McpErrorCode.INTERNAL_ERROR, message=f"Failed to list deliveries: {exc}").to_dict()
 
     return mcp
-
 
