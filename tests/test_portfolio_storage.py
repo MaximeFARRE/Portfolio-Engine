@@ -31,6 +31,8 @@ def memory_duckdb_store() -> DuckDBPortfolioStore:
     ds = DataStore(":memory:")
     store = DuckDBPortfolioStore(ds)
     store.save_market_bar("EURUSD=X", market_date="2026-10-15", close=1.085)
+    for sym, px in [("SPY", 500.0), ("TLT", 95.0), ("GLD", 220.0), ("VGK", 65.0), ("EWJ", 70.0)]:
+        store.save_market_bar(sym, market_date="2026-10-15", close=px)
     return store
 
 
