@@ -4,7 +4,11 @@ property logFile : "/tmp/portfolio-engine-studio.log"
 property studioURL : "http://127.0.0.1:8000"
 
 on run
-	set choice to button returned of (display dialog "Portfolio Engine Studio" with title "Portfolio Engine" buttons {"Quitter", "Arrêter", "Ouvrir", "Démarrer"} default button "Démarrer" cancel button "Quitter")
+	try
+		set choice to button returned of (display dialog "Portfolio Engine Studio" with title "Portfolio Engine" buttons {"Arrêter", "Ouvrir", "Démarrer"} default button "Démarrer")
+	on error number -128
+		return
+	end try
 
 	if choice is "Démarrer" then
 		set status to do shell script "if [ -f " & quoted form of pidFile & " ] && kill -0 $(cat " & quoted form of pidFile & ") 2>/dev/null; then echo running; else rm -f " & quoted form of pidFile & "; cd " & quoted form of projectPath & "; nohup /bin/zsh -lc 'exec uv run python -m portfolio_engine.app.cli' > " & quoted form of logFile & " 2>&1 & echo $! > " & quoted form of pidFile & "; echo started; fi"
