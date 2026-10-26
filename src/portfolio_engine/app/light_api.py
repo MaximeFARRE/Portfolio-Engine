@@ -10,7 +10,7 @@ import logging
 import os
 import re
 import secrets
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -34,7 +34,11 @@ from portfolio_engine.app.light_macro import (
 from portfolio_engine.app.schemas import (
     AdjustCashRequest,
     CreateFundRequest,
+    EconomicCalendarDay,
+    EconomicEventItem,
     EconomicCalendarResponse,
+    FearAndGreedComponent,
+    FearAndGreedHistoricalPoint,
     ExecuteTradeRequest,
     FearAndGreedResponse,
     FundFixingRequest,
@@ -517,36 +521,121 @@ def api_monetary_policy_history(period: str = "1Y") -> MonetaryPolicyHistoryResp
     )
 
 
+def _fear_rating(score: float) -> tuple[str, str]:
+    if score <= 25:
+        return "Extreme Fear", "#EF4444"
+    if score <= 45:
+        return "Fear", "#F97316"
+    if score <= 55:
+        return "Neutral", "#EAB308"
+    if score <= 75:
+        return "Greed", "#84CC16"
+    return "Extreme Greed", "#10B981"
+
+
 @app.get("/api/fear-and-greed", response_model=FearAndGreedResponse)
 def api_fear_and_greed(period: str = "1Y") -> FearAndGreedResponse:
-    """CNN Fear and Greed sentiment index."""
+    """Serve the public CNN sentiment feed without local scientific dependencies."""
+    normalized = period.strip().upper()
     try:
-        from portfolio_engine.app.services import get_fear_and_greed_service
+        import json
+        from urllib.request import Request, urlopen
 
-        return get_fear_and_greed_service(period=period)
-    except (ImportError, ModuleNotFoundError):
-        raise HTTPException(
-            status_code=501,
-            detail="Fear and Greed service requires local research dependencies (numpy/pandas).",
+        request = Request(
+            "https://production.dataviz.cnn.io/index/fearandgreed/graphdata/"
+            f"{(date.today() - timedelta(days=366)).isoformat()}",
+            headers={
+                "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36",
+                "Accept": "application/json, text/plain, */*",
+                "Accept-Language": "en-US,en;q=0.9",
+                "Referer": "https://www.cnn.com/markets/fear-and-greed",
+            },
         )
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        with urlopen(request, timeout=10) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+        summary = payload["fear_and_greed"]
+        score = float(summary["score"])
+        windows = {"1M": 31, "3M": 92, "6M": 184, "1Y": 366, "3Y": 1096}
+        cutoff = datetime.now(UTC).timestamp() * 1000 - windows.get(normalized, 366) * 86400000
+        history = [
+            FearAndGreedHistoricalPoint(
+                date=datetime.fromtimestamp(float(point["x"]) / 1000, UTC).date().isoformat(),
+                score=round(float(point["y"]), 1),
+                rating=str(point.get("rating", "neutral")).lower().replace(" ", "_"),
+            )
+            for point in payload.get("fear_and_greed_historical", {}).get("data", [])
+            if float(point.get("x", 0)) >= cutoff
+        ]
+        label, color = _fear_rating(score)
+        components = []
+        for key, name in (
+            ("market_momentum_sp500", "Momentum S&P 500"),
+            ("stock_price_strength", "Force des prix"),
+            ("stock_price_breadth", "Largeur du marché"),
+            ("put_call_options", "Ratio Put / Call"),
+            ("market_volatility_vix", "Volatilité (VIX)"),
+            ("junk_bond_demand", "Demande High Yield"),
+            ("safe_haven_demand", "Demande valeurs refuges"),
+        ):
+            item = payload.get(key) or {}
+            if item.get("score") is not None:
+                components.append(FearAndGreedComponent(name=name, score=round(float(item["score"]), 1), rating=str(item.get("rating", "neutral")).lower().replace(" ", "_"), description="Source CNN Fear & Greed."))
+        scores = [point.score for point in history]
+        return FearAndGreedResponse(
+            current_score=round(score, 1), current_rating=str(summary.get("rating", "neutral")).lower().replace(" ", "_"), current_rating_label=label, rating_color=color,
+            previous_close=float(summary.get("previous_close", score)), avg_7d=round(sum(scores[-5:]) / min(5, len(scores)), 1) if scores else None,
+            avg_30d=round(sum(scores[-21:]) / min(21, len(scores)), 1) if scores else None,
+            previous_1_year=summary.get("previous_1_year"), updated_at=str(summary.get("timestamp", "")) or None,
+            period=normalized, observations_count=len(history), components=components, history=history,
+        )
+    except (OSError, httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
+        return FearAndGreedResponse(current_rating="unavailable", current_rating_label="Données indisponibles", rating_color="#94A3B8", period=normalized, observations_count=0, data_status="unavailable", unavailability_reason=str(exc))
+
+
+_CALENDAR_COUNTRIES = {"US": ("États-Unis", "🇺🇸"), "EU": ("Zone euro", "🇪🇺"), "DE": ("Allemagne", "🇩🇪"), "FR": ("France", "🇫🇷"), "GB": ("Royaume-Uni", "🇬🇧"), "JP": ("Japon", "🇯🇵")}
 
 
 @app.get("/api/economic-calendar", response_model=EconomicCalendarResponse)
 def api_economic_calendar(force_refresh: bool = False) -> EconomicCalendarResponse:
-    """Finnhub economic events calendar."""
+    """Serve a key-event calendar from TradingView's public calendar feed."""
+    del force_refresh
+    today = date.today()
+    start, end = today - timedelta(days=7), today + timedelta(days=7)
+    url = "https://economic-calendar.tradingview.com/events"
     try:
-        from portfolio_engine.app.services import get_economic_calendar_service
-
-        return get_economic_calendar_service(force_refresh=force_refresh)
-    except (ImportError, ModuleNotFoundError):
-        raise HTTPException(
-            status_code=501,
-            detail="Economic calendar service requires local research dependencies (numpy/pandas).",
-        )
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Economic calendar retrieval failed: {exc}") from exc
+        response = httpx.get(url, params={"from": f"{start}T00:00:00.000Z", "to": f"{end}T23:59:59.000Z", "countries": ",".join(_CALENDAR_COUNTRIES)}, headers={"Origin": "https://www.tradingview.com", "User-Agent": "Mozilla/5.0"}, timeout=10.0)
+        response.raise_for_status()
+        raw_events = response.json().get("result", [])
+    except (httpx.HTTPError, ValueError) as exc:
+        raw_events = []
+        error = str(exc)
+    else:
+        error = None
+    events: list[EconomicEventItem] = []
+    for index, raw in enumerate(raw_events):
+        country = str(raw.get("country", "US")).upper()
+        if country not in _CALENDAR_COUNTRIES or int(raw.get("importance", 0) or 0) < 1:
+            continue
+        title = str(raw.get("title", "Publication économique")).strip()
+        lowered = title.lower()
+        category = "inflation" if any(word in lowered for word in ("cpi", "inflation")) else "employment" if any(word in lowered for word in ("employment", "payroll", "unemployment")) else "central_bank" if any(word in lowered for word in ("interest rate", "fed", "ecb", "bank of")) else "activity_pmi" if "pmi" in lowered else "growth"
+        event_time = str(raw.get("date", ""))
+        try:
+            observed = datetime.fromisoformat(event_time.replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        actual, forecast = raw.get("actual"), raw.get("forecast")
+        published = actual is not None
+        impact = "pending" if not published else "neutral"
+        events.append(EconomicEventItem(id=f"tv-{index}", date=observed.date().isoformat(), time=observed.strftime("%H:%M"), timestamp=observed.isoformat(), region=country, country_name=_CALENDAR_COUNTRIES[country][0], flag=_CALENDAR_COUNTRIES[country][1], event_name=title, raw_event=title, category=category, category_label=category.replace("_", " ").title(), importance=3 if int(raw.get("importance", 0) or 0) >= 1 else 2, actual=float(actual) if actual is not None else None, forecast=float(forecast) if forecast is not None else None, previous=float(raw["previous"]) if raw.get("previous") is not None else None, unit=str(raw.get("unit") or "%"), is_published=published, market_impact=impact, market_impact_label="En attente" if impact == "pending" else "Neutre", explanation="Calendrier TradingView : interprétation à compléter après publication."))
+    events.sort(key=lambda item: item.timestamp)
+    days = []
+    for offset in range(15):
+        current = start + timedelta(days=offset)
+        day_events = [item for item in events if item.date == current.isoformat()]
+        days.append(EconomicCalendarDay(date=current.isoformat(), day_name=current.strftime("%A"), day_label=current.strftime("%d/%m"), is_today=current == today, is_past=current < today, is_future=current > today, events_count=len(day_events), events=day_events))
+    return EconomicCalendarResponse(start_date=start.isoformat(), end_date=end.isoformat(), today_date=today.isoformat(), total_events=len(events), published_count=sum(event.is_published for event in events), upcoming_count=sum(not event.is_published for event in events), positive_count=0, negative_count=0, neutral_count=sum(event.is_published for event in events), next_key_event=next((event for event in events if not event.is_published), None), days=days, all_events=events, data_status="available" if events else "unavailable", unavailability_reason=error or ("Aucun événement fourni par TradingView." if not events else None))
 
 
 # ============================================================================
