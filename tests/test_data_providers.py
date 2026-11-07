@@ -137,7 +137,7 @@ def test_alfred_provider_stores_the_requested_vintage_as_availability_date() -> 
     assert points[0].publication_date.isoformat() == "2024-02-15T00:00:00+00:00"
 
 
-def test_ecb_provider_parses_estr_and_uses_next_weekday_publication() -> None:
+def test_ecb_provider_parses_estr_and_uses_final_target_publication() -> None:
     csv_content = """KEY,FREQ,TIME_PERIOD,OBS_VALUE
 EST.B.EU000A2X2A25.WT,B,2026-10-02,2.440
 EST.B.EU000A2X2A25.WT,B,2026-10-05,
@@ -156,8 +156,29 @@ EST.B.EU000A2X2A25.WT,B,2026-10-05,
     assert points[0].series_id == "ESTR"
     assert points[0].provider == "ecb"
     assert points[0].observation_date == date(2026, 10, 2)
-    assert points[0].publication_date.isoformat() == "2026-10-05T08:00:00+02:00"
+    assert points[0].publication_date.isoformat() == "2026-10-05T09:00:00+01:00"
     assert "EST/B.EU000A2X2A25.WT" in mock_open.call_args.args[0].full_url
+
+
+def test_ecb_provider_estr_skips_target_holidays() -> None:
+    csv_content = """KEY,FREQ,TIME_PERIOD,OBS_VALUE
+EST.B.EU000A2X2A25.WT,B,2026-04-02,2.440
+EST.B.EU000A2X2A25.WT,B,2026-12-24,2.445
+"""
+    provider = EcbProvider()
+    mock_response = MagicMock()
+    mock_response.read.return_value = csv_content.encode("utf-8")
+    mock_response.__enter__.return_value = mock_response
+
+    with patch("urllib.request.urlopen", return_value=mock_response):
+        points = provider.fetch_macro_series(
+            "ESTR", date(2026, 4, 1), date(2026, 12, 29)
+        )
+
+    assert [point.publication_date.isoformat() for point in points] == [
+        "2026-04-07T09:00:00+01:00",
+        "2026-12-28T09:00:00+01:00",
+    ]
 
 
 def test_ecb_provider_parses_usd_per_eur_reference_rate() -> None:
@@ -176,7 +197,7 @@ EXR.D.USD.EUR.SP00.A,D,2026-10-01,1.1298
 
     assert len(points) == 1
     assert points[0].value == 1.1298
-    assert points[0].publication_date.isoformat() == "2026-10-01T16:00:00+02:00"
+    assert points[0].publication_date.isoformat() == "2026-10-01T16:00:00+01:00"
     assert "EXR/D.USD.EUR.SP00.A" in mock_open.call_args.args[0].full_url
 
 

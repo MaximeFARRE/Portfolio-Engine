@@ -253,6 +253,28 @@ def test_data_store_routes_estr_to_ecb_provider() -> None:
     assert cached.iloc[0]["provider"] == "ecb"
 
 
+def test_data_store_hides_estr_until_final_publication() -> None:
+    store = DataStore()
+    point = MacroPoint(
+        series_id="ESTR",
+        observation_date=date(2026, 4, 2),
+        publication_date=datetime(2026, 4, 7, 8, 0, tzinfo=UTC),
+        value=2.44,
+        provider="ecb",
+    )
+    store.insert_macro_series([point])
+
+    before_publication = store.get_macro_series(
+        "ESTR", as_of=datetime(2026, 4, 7, 7, 59, tzinfo=UTC)
+    )
+    at_publication = store.get_macro_series(
+        "ESTR", as_of=datetime(2026, 4, 7, 8, 0, tzinfo=UTC)
+    )
+
+    assert before_publication.empty
+    assert len(at_publication) == 1
+
+
 
 def test_data_store_export_to_parquet(tmp_path: Path) -> None:
     store = DataStore()
