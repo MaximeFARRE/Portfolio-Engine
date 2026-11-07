@@ -610,6 +610,35 @@ def test_macro_regime_rejects_insufficient_history() -> None:
     assert result.growth_score is None
 
 
+def test_macro_regimes_exposes_ecb_series_with_availability_notes() -> None:
+    ecb_points = {
+        "ESTR": 2.442,
+        "EURUSD": 1.1165,
+    }
+
+    class EcbMacroStore:
+        def ensure_macro_series(self, *args: object, **kwargs: object) -> None:
+            return None
+
+        def get_macro_series(self, series_id: str) -> pd.DataFrame:
+            value = ecb_points.get(series_id)
+            if value is None:
+                return pd.DataFrame()
+            return pd.DataFrame(
+                {"observation_date": [date(2026, 11, 6)], "value": [value]}
+            )
+
+    result = compute_macro_regimes(data_store=EcbMacroStore())
+    indicators = {indicator.series_id: indicator for indicator in result.indicators}
+
+    assert indicators["ESTR"].source == "BCE (Data Portal)"
+    assert indicators["ESTR"].availability_note is not None
+    assert "J+1 ouvré TARGET" in indicators["ESTR"].availability_note
+    assert indicators["EURUSD"].unit == "USD par EUR"
+    assert indicators["EURUSD"].availability_note is not None
+    assert "16:00 CET" in indicators["EURUSD"].availability_note
+
+
 def test_vix_history_endpoint() -> None:
     client = TestClient(app)
     response = client.get("/api/vix-history?period=1Y")
