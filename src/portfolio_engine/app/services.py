@@ -1777,6 +1777,28 @@ def compute_macro_regimes(data_store: Any = None) -> MacroRegimeAnalysis:
             "unit": "%",
             "frequency": "Journalier",
         },
+        {
+            "id": "ESTR",
+            "name": "Taux à Court Terme Euro (€STR)",
+            "category": "Monétaire EUR",
+            "unit": "% annuel",
+            "frequency": "Journalier TARGET",
+            "source": "BCE (Data Portal)",
+            "availability_note": (
+                "Observation t disponible à J+1 ouvré TARGET vers 08:00 CET."
+            ),
+        },
+        {
+            "id": "EURUSD",
+            "name": "EUR/USD — Référence BCE",
+            "category": "Change & EUR",
+            "unit": "USD par EUR",
+            "frequency": "Journalier",
+            "source": "BCE (Data Portal)",
+            "availability_note": (
+                "Référence BCE publiée vers 16:00 CET le jour d'observation."
+            ),
+        },
         # Famille 2 : Inflation & Anticipations
         {
             "id": "CPIAUCSL",
@@ -1884,6 +1906,8 @@ def compute_macro_regimes(data_store: Any = None) -> MacroRegimeAnalysis:
         series_data_map[sid] = df_pts
 
         freq = str(meta.get("frequency", "Journalier"))
+        source = str(meta.get("source", "St. Louis Fed (FRED)"))
+        availability_note = meta.get("availability_note")
 
         if df_pts.empty:
             indicators.append(
@@ -1899,10 +1923,13 @@ def compute_macro_regimes(data_store: Any = None) -> MacroRegimeAnalysis:
                     status_label="Données indisponibles (erreur source)",
                     status_color="#94A3B8",
                     frequency=freq,
-                    source="St. Louis Fed (FRED)",
+                    source=source,
+                    availability_note=availability_note,
                     data_freshness_days=None,
                     data_status="unavailable",
-                    unavailability_reason="Aucune observation n'est disponible dans le cache FRED.",
+                    unavailability_reason=(
+                        "Aucune observation n'est disponible dans le cache local."
+                    ),
                     timeseries=[],
                 )
             )
@@ -1976,6 +2003,12 @@ def compute_macro_regimes(data_store: Any = None) -> MacroRegimeAnalysis:
             else:
                 status_label = "Politique Accommodante"
                 status_color = "#10B981"
+        elif sid == "ESTR":
+            status_label = "Publication J+1 ouvré TARGET"
+            status_color = "#2563EB"
+        elif sid == "EURUSD":
+            status_label = "Référence BCE (16:00 CET)"
+            status_color = "#2563EB"
         elif sid == "VIXCLS":
             if latest_val < 16.0:
                 status_label = "Marché Complaisant (<16)"
@@ -2013,7 +2046,8 @@ def compute_macro_regimes(data_store: Any = None) -> MacroRegimeAnalysis:
                 status_label=status_label,
                 status_color=status_color,
                 frequency=freq,
-                source="St. Louis Fed (FRED)",
+                source=source,
+                availability_note=availability_note,
                 data_freshness_days=freshness_days,
                 timeseries=dto_list,
             )

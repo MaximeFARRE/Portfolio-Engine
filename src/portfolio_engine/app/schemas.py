@@ -384,6 +384,7 @@ class MacroIndicatorSeries(BaseModel):
     status_color: str
     frequency: str = "Journalier"
     source: str = "St. Louis Fed (FRED)"
+    availability_note: str | None = None
     data_freshness_days: int | None = None
     data_status: Literal["available", "partial", "unavailable"] = "available"
     unavailability_reason: str | None = None
