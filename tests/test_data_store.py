@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime
 from pathlib import Path
 from threading import Barrier
+from unittest.mock import patch
 
 import pandas as pd
 
@@ -228,6 +229,28 @@ def test_data_store_ensure_macro_series() -> None:
     assert len(df) == 2
     assert df.iloc[-1]["value"] == 0.44
     assert pd.to_datetime(df.iloc[-1]["observation_date"]).date() == date(2026, 10, 9)
+
+
+def test_data_store_routes_estr_to_ecb_provider() -> None:
+    store = DataStore()
+    point = MacroPoint(
+        series_id="ESTR",
+        observation_date=date(2026, 10, 2),
+        publication_date=datetime(2026, 10, 5, 6, 0, tzinfo=UTC),
+        value=2.44,
+        provider="ecb",
+    )
+
+    with patch(
+        "portfolio_engine.data.providers.EcbProvider.fetch_macro_series",
+        return_value=[point],
+    ) as fetch_macro_series:
+        store.ensure_macro_series("ESTR", date(2026, 10, 1), date(2026, 10, 6))
+
+    fetch_macro_series.assert_called_once()
+    cached = store.get_macro_series("ESTR")
+    assert len(cached) == 1
+    assert cached.iloc[0]["provider"] == "ecb"
 
 
 
