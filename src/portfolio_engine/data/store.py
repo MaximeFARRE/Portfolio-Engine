@@ -468,7 +468,7 @@ class DataStore:
         table. Point-in-time ALFRED ingestion must provide an explicit provider and
         vintage date; it is intentionally not inferred here.
         """
-        from portfolio_engine.data.providers import FredProvider
+        from portfolio_engine.data.providers import EcbProvider, FredProvider
 
         series_list: list[str] = (
             [series_ids] if isinstance(series_ids, str) else [str(s) for s in series_ids]
@@ -509,6 +509,8 @@ class DataStore:
                     from portfolio_engine.data.providers import ShillerProvider
 
                     fetcher = ShillerProvider()
+                elif clean_id in {"ESTR", "EURUSD"}:
+                    fetcher = EcbProvider()
                 else:
                     if active_provider is None:
                         active_provider = FredProvider()

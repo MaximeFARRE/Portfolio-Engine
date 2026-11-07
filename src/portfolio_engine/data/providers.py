@@ -12,6 +12,7 @@ from abc import ABC, abstractmethod
 from datetime import UTC, date, datetime, timedelta
 
 from typing import Any
+from zoneinfo import ZoneInfo
 
 logger = logging.getLogger(__name__)
 
@@ -389,6 +390,114 @@ class AlfredProvider(FredProvider):
                 )
             )
         return points
+
+
+class EcbProvider(BaseDataProvider):
+    """European Central Bank SDMX provider for selected EUR macro series."""
+
+    _SERIES = {
+        "ESTR": ("EST", "B.EU000A2X2A25.WT"),
+        "EURUSD": ("EXR", "D.USD.EUR.SP00.A"),
+    }
+    _PARIS = ZoneInfo("Europe/Paris")
+
+    @property
+    def name(self) -> str:
+        return "ecb"
+
+    def fetch_bars(self, symbol: str, start: date, end: date) -> list[MarketBar]:
+        return []
+
+    def fetch_macro_series(
+        self, series_id: str, start: date, end: date
+    ) -> list[MacroPoint]:
+        """Fetch €STR or the ECB USD-per-EUR reference exchange rate.
+
+        €STR is published on the following TARGET business day. The provider uses
+        the next weekday as a conservative approximation pending a historical
+        TARGET calendar, so it must not yet be used as a PIT backtest input.
+        """
+        clean_id = series_id.strip().upper()
+        try:
+            dataflow, key = self._SERIES[clean_id]
+        except KeyError as err:
+            supported = ", ".join(sorted(self._SERIES))
+            raise ValueError(
+                f"Unsupported ECB series '{series_id}'. Supported: {supported}."
+            ) from err
+
+        query = urllib.parse.urlencode(
+            {
+                "format": "csvdata",
+                "startPeriod": start.isoformat(),
+                "endPeriod": (end - timedelta(days=1)).isoformat(),
+            }
+        )
+        url = f"https://data-api.ecb.europa.eu/service/data/{dataflow}/{key}?{query}"
+        req = urllib.request.Request(
+            url,
+            headers={
+                "Accept": "text/csv",
+                "User-Agent": "PortfolioEngine/0.1",
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=15) as response:
+                content = response.read().decode("utf-8")
+        except Exception as err:
+            raise RuntimeError(
+                f"Failed to fetch ECB series '{series_id}': {err}"
+            ) from err
+
+        if not content or not content.strip():
+            return []
+
+        df = pd.read_csv(io.StringIO(content))
+        if df.empty or not {"TIME_PERIOD", "OBS_VALUE"}.issubset(df.columns):
+            return []
+
+        points: list[MacroPoint] = []
+        for _, row in df.iterrows():
+            try:
+                obs_date = pd.to_datetime(row["TIME_PERIOD"]).date()
+                if pd.isna(row["OBS_VALUE"]):
+                    continue
+                value = float(row["OBS_VALUE"])
+            except (TypeError, ValueError):
+                continue
+            if obs_date < start or obs_date >= end:
+                continue
+
+            if clean_id == "ESTR":
+                publication_date = self._estr_publication_date(obs_date)
+            else:
+                publication_date = datetime(
+                    obs_date.year, obs_date.month, obs_date.day, 16, tzinfo=self._PARIS
+                )
+            points.append(
+                MacroPoint(
+                    series_id=clean_id,
+                    observation_date=obs_date,
+                    publication_date=publication_date,
+                    value=value,
+                    provider=self.name,
+                )
+            )
+        return points
+
+    @classmethod
+    def _estr_publication_date(cls, observation_date: date) -> datetime:
+        """Return the next weekday at the ECB's standard €STR publication time."""
+        publication_date = observation_date + timedelta(days=1)
+        while publication_date.weekday() >= 5:
+            publication_date += timedelta(days=1)
+        return datetime(
+            publication_date.year,
+            publication_date.month,
+            publication_date.day,
+            8,
+            tzinfo=cls._PARIS,
+        )
 
 
 class FinnhubProvider(BaseDataProvider):

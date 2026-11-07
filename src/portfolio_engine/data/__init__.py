@@ -14,6 +14,7 @@ try:
         AlfredProvider,
         BaseDataProvider,
         CFTCProvider,
+        EcbProvider,
         FinnhubProvider,
         FredProvider,
         ShillerProvider,
@@ -25,6 +26,7 @@ except (ImportError, ModuleNotFoundError):
     AlfredProvider = None  # type: ignore[assignment]
     BaseDataProvider = None  # type: ignore[assignment]
     CFTCProvider = None  # type: ignore[assignment]
+    EcbProvider = None  # type: ignore[assignment]
     FinnhubProvider = None  # type: ignore[assignment]
     FredProvider = None  # type: ignore[assignment]
     ShillerProvider = None  # type: ignore[assignment]
@@ -81,6 +83,7 @@ __all__ = [
     "CorporateActionType",
     "COTReportPoint",
     "DataStore",
+    "EcbProvider",
     "FinnhubProvider",
     "FredProvider",
     "LiveQuote",
