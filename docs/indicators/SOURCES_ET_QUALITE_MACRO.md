@@ -15,7 +15,7 @@ de backtest tant que leur disponibilité et leurs millésimes ne sont pas qualif
 | Crédit ICE | `BAML*`, dont HY US / Europe | FRED | Observation récente uniquement | Historique FRED de trois ans et conditions de réutilisation ICE. |
 | Banque centrale / masse monétaire | `WALCL`, `WM2NS`, `ECBDFR`, `ECBMRRFR` | FRED | Diagnostics actuels | Calendrier, définition et révisions à confirmer série par série. |
 | FX EUR/USD | `DEXUSEU` | FRED | Monitor régional EUR/USD | Ne remplace pas la série BCE demandée ; convention et disponibilité à documenter. |
-| BCE officielle | `ESTR`, `EURUSD` | `EcbProvider` / API SDMX BCE | Ingestion locale et diagnostic après persistance | €STR utilise provisoirement le jour ouvré suivant, pas le calendrier TARGET complet. |
+| BCE officielle | `ESTR`, `EURUSD` | `EcbProvider` / API SDMX BCE | €STR admis en backtest à partir de 2019-10 | €STR est visible seulement après 09:00 CET le J+1 TARGET ; EUR/USD reste à qualifier historiquement. |
 
 Les téléchargements FRED actuels passent par `FredProvider.fetch_macro_series`.
 Ils utilisent le CSV public actuel et attribuent une disponibilité générique :
@@ -28,6 +28,13 @@ officielles. Un contrôle sans écriture le 2026-11-07 a renvoyé trois valeurs 
 (3–5 novembre) et quatre références EUR/USD (3–6 novembre). Le provider conserve
 la convention EUR/USD « USD pour 1 EUR » ; une valeur en USD se convertira donc
 en EUR par division, jamais par multiplication.
+
+Pour l'€STR, `EcbProvider` calcule le premier jour ouvré TARGET strictement
+postérieur à l'observation, en couvrant les fermetures standard : week-ends,
+1er janvier, Vendredi saint, lundi de Pâques, 1er mai, 25 et 26 décembre. Par
+prudence PIT, la valeur devient disponible à 09:00 CET, après la publication
+finale éventuelle. Le test du store vérifie qu'elle demeure invisible juste
+avant cet instant. La série ne commence qu'en octobre 2019.
 
 ## Dépendances locales constatées
 
