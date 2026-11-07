@@ -40,7 +40,7 @@ ses millésimes.
 | `FRED_BAMLHE00EHYIOAS` | FRED | 2023-10-10 → 2026-10-23, 805 lignes | `EXISTANT_A_CORRIGER` | Descriptif/récent uniquement ; interdit pour backtest long. |
 | `VIX` | `VIXCLS`, FRED | 1990-01-02 → 2026-10-23, 9 604 lignes | `EXISTANT_A_CORRIGER` | Indicateur affiché ; source Cboe, heure de disponibilité et contrôle direct à valider. |
 | `VIX3M`, `VIX9D`, `VVIX`, `VXEEM` | Aucun identifiant correspondant | — | `MANQUANT_REALISABLE` | Étudier un connecteur Cboe dédié, sans interpolation ni proxy silencieux. |
-| `ECB_ESTR` | `EcbProvider`, série BCE `EST.B.EU000A2X2A25.WT` | Flux réel validé du 2026-11-03 au 2026-11-05 | `EXISTANT_A_CORRIGER` | Source officielle intégrée ; disponibilité au jour ouvré suivant 08:00 CET, calendrier TARGET historique encore requis pour le backtest. |
+| `ECB_ESTR` | `EcbProvider`, série BCE `EST.B.EU000A2X2A25.WT` | Flux réel validé du 2026-11-03 au 2026-11-05 | `EXISTANT_A_CORRIGER` | Source officielle intégrée ; disponibilité estimée J+1 à 08:00 CET, calendrier TARGET historique requis avant le backtest. |
 | `ECB_EURUSD` | `EcbProvider`, série BCE `EXR.D.USD.EUR.SP00.A` | Flux réel validé du 2026-11-03 au 2026-11-06 | `EXISTANT_A_CORRIGER` | USD par EUR, publié à 16:00 CET ; utilisable pour affichage après persistance/QA, pas encore pour un signal historique. |
 | `ECB_ECB_EUR_YC` | Aucun connecteur de courbe BCE | — | `MANQUANT_REALISABLE` | Étudier les dimensions SDMX avant toute implémentation. |
 | `CASH_RATE_EUR_DAILY` | Aucun calcul dérivé | — | `MANQUANT_REALISABLE` | Ne pas dériver de rendement avant convention ACT/360 et calendrier TARGET explicites. |
