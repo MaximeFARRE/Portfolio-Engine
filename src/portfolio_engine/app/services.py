@@ -1785,7 +1785,7 @@ def compute_macro_regimes(data_store: Any = None) -> MacroRegimeAnalysis:
             "frequency": "Journalier TARGET",
             "source": "BCE (Data Portal)",
             "availability_note": (
-                "Publication estimée J+1 à 08:00 CET ; calendrier TARGET à valider."
+                "Observation t disponible à J+1 TARGET après 09:00 CET (publication finale)."
             ),
         },
         {
@@ -2004,7 +2004,7 @@ def compute_macro_regimes(data_store: Any = None) -> MacroRegimeAnalysis:
                 status_label = "Politique Accommodante"
                 status_color = "#10B981"
         elif sid == "ESTR":
-            status_label = "Publication J+1 ouvré TARGET"
+            status_label = "Publication finale J+1 TARGET (09:00 CET)"
             status_color = "#2563EB"
         elif sid == "EURUSD":
             status_label = "Référence BCE (16:00 CET)"

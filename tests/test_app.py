@@ -633,7 +633,7 @@ def test_macro_regimes_exposes_ecb_series_with_availability_notes() -> None:
 
     assert indicators["ESTR"].source == "BCE (Data Portal)"
     assert indicators["ESTR"].availability_note is not None
-    assert "Publication estimée J+1" in indicators["ESTR"].availability_note
+    assert "J+1 TARGET après 09:00 CET" in indicators["ESTR"].availability_note
     assert indicators["EURUSD"].unit == "USD par EUR"
     assert indicators["EURUSD"].availability_note is not None
     assert "16:00 CET" in indicators["EURUSD"].availability_note
