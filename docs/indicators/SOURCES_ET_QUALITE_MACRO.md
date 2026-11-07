@@ -1,0 +1,65 @@
+# Sources, qualité et consommateurs — macro locale
+
+**Périmètre :** application locale uniquement, audit du 2026-11-07.
+**Décision générale :** les séries FRED actuellement chargées sont admises pour
+le diagnostic et l'affichage courant. Elles ne sont pas admises comme entrées
+de backtest tant que leur disponibilité et leurs millésimes ne sont pas qualifiés.
+
+## Source actuelle et niveau de qualité
+
+| Famille | Séries locales | Source stockée | Usage actuel admis | Limite bloquante |
+|---|---|---|---|---|
+| Marché US | `DGS*`, `T10Y2Y`, `T10Y3M`, `DFII10`, `T5YIE`, `VIXCLS`, `DTWEXBGS` | FRED | Affichage, diagnostics contemporains | Heure de disponibilité générique dans `FredProvider`; provenance Cboe non directe pour VIX. |
+| Macro révisable | `CPIAUCSL`, `UNRATE`, `INDPRO`, `PCEPILFE`, `FEDFUNDS` | FRED, ALFRED très partiel | Affichage descriptif | Pas de chaîne de millésimes moderne couvrant la période de recherche. |
+| Conditions financières | `NFCI`, `ANFCI` | FRED | Affichage descriptif | Publication mercredi pour la semaine précédente et révisions non encodées par le provider actuel. |
+| Crédit ICE | `BAML*`, dont HY US / Europe | FRED | Observation récente uniquement | Historique FRED de trois ans et conditions de réutilisation ICE. |
+| Banque centrale / masse monétaire | `WALCL`, `WM2NS`, `ECBDFR`, `ECBMRRFR` | FRED | Diagnostics actuels | Calendrier, définition et révisions à confirmer série par série. |
+| FX EUR/USD | `DEXUSEU` | FRED | Monitor régional EUR/USD | Ne remplace pas la série BCE demandée ; convention et disponibilité à documenter. |
+
+Les téléchargements FRED actuels passent par `FredProvider.fetch_macro_series`.
+Ils utilisent le CSV public actuel et attribuent une disponibilité générique :
+15:30 UTC+1/2 le jour d'observation, ou le 15 du mois suivant pour une courte
+liste de séries mensuelles. Cette règle est insuffisante pour NFCI/ANFCI et ne
+constitue pas une preuve de disponibilité historique pour les séries révisables.
+
+## Dépendances locales constatées
+
+| Consommateur | Séries principales | État observé | Consigne d'audit |
+|---|---|---|---|
+| `app/services.py::compute_macro_regimes` et page Macro | Catalogue de 18 séries FRED | Rafraîchit/cache des données courantes et affiche un régime | Conserver pour lecture courante ; marquer les futures séries selon leur qualité. |
+| `attribution/macro_regimes.py` | CPI, chômage, production, Sahm, courbe, inflation anticipée, HY, VIX | Exige que toutes les observations soient `alfred`; sinon renvoie vide | Garde-fou PIT sain, à préserver. |
+| `analytics/regional_equity.py` | Taux, HY, CLI OCDE, `DEXUSEU` | Lit les dernières observations disponibles | Diagnostic seulement tant que le statut PIT n'est pas promu. |
+| `analytics/fixed_income_monitor.py` | Courbe, crédit, inflation, NFCI/ANFCI | Utilise des observations macro en cache | Conserver les libellés de qualité ; ne pas qualifier l'historique ICE de long. |
+| `analytics/commodity_monitor.py` | `DFII10`, `DTWEXBGS`, CPI | Analyse de moteurs macro | `DTWEXBGS` doit rester « dollar broad », jamais DXY. |
+| MCP `get_macro_series` | Séries FRED locales | Expose un filtre `as_of` du store | Ne pas promettre un PIT historique complet avant ingestion de vintages. |
+
+## Anomalies et actions avant connecteurs
+
+1. Le commentaire de `regional_equity.py` décrivant le HY US comme « full depth »
+   ne correspond pas à la couverture FRED locale (2023-10-10 → 2026-10-23) ni à
+   la restriction ICE documentée. C'est une correction documentaire à prévoir.
+2. La page Macro ne doit pas appeler « temps réel » des observations quotidiennes
+   arrêtées au 2026-10-23 et des NFCI/ANFCI arrêtés au 2026-10-16.
+3. `WM2NS` existe, mais n'est pas une validation de `M2SL`; aucune substitution
+   de fréquence ou de définition ne sera faite.
+4. Le connecteur ALFRED existe déjà : le besoin futur est un calendrier de
+   millésimes et une persistance complète, pas un nouveau fournisseur parallèle.
+
+## Sources externes vérifiées
+
+- FRED indique que les requêtes par défaut reflètent les informations connues
+  aujourd'hui, tandis que les périodes temps réel peuvent être paramétrées :
+  [FRED Real-Time Periods](https://fred.stlouisfed.org/docs/api/fred/realtime_period.html).
+- La Chicago Fed confirme que NFCI/ANFCI sont publiés à 08:30 ET le mercredi,
+  pour les données arrêtées au vendredi précédent, avec révisions possibles :
+  [NFCI Current Data](https://www.chicagofed.org/research/data/nfci/current-data).
+- FRED confirme la restriction de trois ans à compter d'avril 2026 pour l'OAS HY
+  ICE BofA et ses conditions de réutilisation :
+  [BAMLH0A0HYM2](https://fred.stlouisfed.org/series/BAMLH0A0HYM2).
+
+## Prochaine porte de promotion
+
+Avant de promouvoir une série existante dans un backtest, ajouter des tests
+offline couvrant sa date/heure réelle de publication, le comportement à une
+révision, le décalage vers l'exécution suivante et l'absence de fuite future.
+Les connecteurs BCE et Cboe restent l'étape suivante, séparée de ces corrections.
