@@ -15,12 +15,19 @@ de backtest tant que leur disponibilité et leurs millésimes ne sont pas qualif
 | Crédit ICE | `BAML*`, dont HY US / Europe | FRED | Observation récente uniquement | Historique FRED de trois ans et conditions de réutilisation ICE. |
 | Banque centrale / masse monétaire | `WALCL`, `WM2NS`, `ECBDFR`, `ECBMRRFR` | FRED | Diagnostics actuels | Calendrier, définition et révisions à confirmer série par série. |
 | FX EUR/USD | `DEXUSEU` | FRED | Monitor régional EUR/USD | Ne remplace pas la série BCE demandée ; convention et disponibilité à documenter. |
+| BCE officielle | `ESTR`, `EURUSD` | `EcbProvider` / API SDMX BCE | Ingestion locale et diagnostic après persistance | €STR utilise provisoirement le jour ouvré suivant, pas le calendrier TARGET complet. |
 
 Les téléchargements FRED actuels passent par `FredProvider.fetch_macro_series`.
 Ils utilisent le CSV public actuel et attribuent une disponibilité générique :
 15:30 UTC+1/2 le jour d'observation, ou le 15 du mois suivant pour une courte
 liste de séries mensuelles. Cette règle est insuffisante pour NFCI/ANFCI et ne
 constitue pas une preuve de disponibilité historique pour les séries révisables.
+
+`EcbProvider` utilise les réponses SDMX `TIME_PERIOD` et `OBS_VALUE` des séries
+officielles. Un contrôle sans écriture le 2026-11-07 a renvoyé trois valeurs €STR
+(3–5 novembre) et quatre références EUR/USD (3–6 novembre). Le provider conserve
+la convention EUR/USD « USD pour 1 EUR » ; une valeur en USD se convertira donc
+en EUR par division, jamais par multiplication.
 
 ## Dépendances locales constatées
 

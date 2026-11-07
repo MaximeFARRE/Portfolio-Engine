@@ -40,7 +40,10 @@ ses millésimes.
 | `FRED_BAMLHE00EHYIOAS` | FRED | 2023-10-10 → 2026-10-23, 805 lignes | `EXISTANT_A_CORRIGER` | Descriptif/récent uniquement ; interdit pour backtest long. |
 | `VIX` | `VIXCLS`, FRED | 1990-01-02 → 2026-10-23, 9 604 lignes | `EXISTANT_A_CORRIGER` | Indicateur affiché ; source Cboe, heure de disponibilité et contrôle direct à valider. |
 | `VIX3M`, `VIX9D`, `VVIX`, `VXEEM` | Aucun identifiant correspondant | — | `MANQUANT_REALISABLE` | Étudier un connecteur Cboe dédié, sans interpolation ni proxy silencieux. |
-| `ECB_ESTR`, `ECB_EURUSD`, `ECB_ECB_EUR_YC`, `CASH_RATE_EUR_DAILY` | Aucun identifiant BCE correspondant | — | `MANQUANT_REALISABLE` | Étudier un connecteur BCE ; aucune approximation à partir d'un ETF monétaire. |
+| `ECB_ESTR` | `EcbProvider`, série BCE `EST.B.EU000A2X2A25.WT` | Flux réel validé du 2026-11-03 au 2026-11-05 | `EXISTANT_A_CORRIGER` | Source officielle intégrée ; disponibilité au jour ouvré suivant 08:00 CET, calendrier TARGET historique encore requis pour le backtest. |
+| `ECB_EURUSD` | `EcbProvider`, série BCE `EXR.D.USD.EUR.SP00.A` | Flux réel validé du 2026-11-03 au 2026-11-06 | `EXISTANT_A_CORRIGER` | USD par EUR, publié à 16:00 CET ; utilisable pour affichage après persistance/QA, pas encore pour un signal historique. |
+| `ECB_ECB_EUR_YC` | Aucun connecteur de courbe BCE | — | `MANQUANT_REALISABLE` | Étudier les dimensions SDMX avant toute implémentation. |
+| `CASH_RATE_EUR_DAILY` | Aucun calcul dérivé | — | `MANQUANT_REALISABLE` | Ne pas dériver de rendement avant convention ACT/360 et calendrier TARGET explicites. |
 
 ## Contrôles effectués
 
@@ -67,6 +70,11 @@ ses millésimes.
 - FRED confirme que les OAS ICE ne conservent plus que trois ans d'historique à
   partir d'avril 2026 et impose des restrictions de réutilisation :
   [note BAMLH0A0HYM2](https://fred.stlouisfed.org/series/BAMLH0A0HYM2).
+- Le provider BCE emploie les endpoints SDMX officiels et a été validé sans
+  persistance le 2026-11-07. L'€STR est publié à 08:00 CET le jour ouvré TARGET
+  suivant ; le taux EUR/USD de référence est publié vers 16:00 CET :
+  [€STR](https://www.ecb.europa.eu/stats/financial_markets_and_interest_rates/euro_short-term_rate/html/index.en.html),
+  [change EUR](https://www.ecb.europa.eu/stats/exchange_rates/html/index.en.html).
 
 Une série passera à `EXISTANT_VALIDE` seulement après : source et unité vérifiées,
 calendrier de disponibilité testé, couverture suffisante pour l'usage ciblé,
