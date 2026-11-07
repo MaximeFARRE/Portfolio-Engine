@@ -3801,7 +3801,7 @@ class PortfolioStudioApp {
     // 4. Update Portfolio Macro Sensitivities
     this.updateMacroPortfolioSensitivities();
 
-    // 5. Render Full 18 Indicators Catalog Table
+    // 5. Render Full 20 Indicators Catalog Table
     if (this.macroIndicatorsTbody && data.indicators) {
       this.macroIndicatorsTbody.innerHTML = data.indicators.map((ind) => {
         const mChg = ind.change_1m;
@@ -3842,6 +3842,7 @@ class PortfolioStudioApp {
             <td>
               <span class="macro-badge" style="color: ${ind.status_color}; border: 1px solid ${ind.status_color}44; background: ${ind.status_color}18; font-size: 11px; padding: 2px 8px; border-radius: 6px;">${ind.status_label}</span>
             </td>
+            <td style="font-size: 11px; line-height: 1.35; color: var(--text-secondary); max-width: 190px;">${ind.availability_note || 'Publication selon la fréquence de la série.'}</td>
             <td style="text-align: center;">
               <span title="Dernière observation : ${ind.latest_date}" style="font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 4px; background: ${freshBg}; color: ${freshCol};">${freshnessBadge}</span>
             </td>
