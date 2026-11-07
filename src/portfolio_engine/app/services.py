@@ -1785,7 +1785,7 @@ def compute_macro_regimes(data_store: Any = None) -> MacroRegimeAnalysis:
             "frequency": "Journalier TARGET",
             "source": "BCE (Data Portal)",
             "availability_note": (
-                "Observation t disponible à J+1 ouvré TARGET vers 08:00 CET."
+                "Publication estimée J+1 à 08:00 CET ; calendrier TARGET à valider."
             ),
         },
         {

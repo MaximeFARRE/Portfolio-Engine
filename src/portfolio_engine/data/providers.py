@@ -414,8 +414,8 @@ class EcbProvider(BaseDataProvider):
         """Fetch €STR or the ECB USD-per-EUR reference exchange rate.
 
         €STR is published on the following TARGET business day. The provider uses
-        the next weekday as a conservative approximation pending a historical
-        TARGET calendar, so it must not yet be used as a PIT backtest input.
+        the next weekday as an interim approximation pending a historical TARGET
+        calendar, so it must not yet be used as a PIT backtest input.
         """
         clean_id = series_id.strip().upper()
         try:
