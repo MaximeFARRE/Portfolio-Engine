@@ -1,0 +1,74 @@
+# État des lieux — indicateurs macro existants
+
+**Périmètre :** audit local initial des séries macro du registre ETF.
+**Date d'audit :** 2026-11-07.
+**Statut du document :** phase A uniquement. Aucun provider, schéma, calcul ou
+stratégie n'a été modifié.
+
+## Décision de qualification
+
+`macro_series` contient 272 626 observations réparties sur 56 séries. La table
+conserve bien `observation_date`, `publication_date` et `provider`, et
+`DataStore.get_macro_series(..., as_of=...)` applique le filtre PIT attendu.
+Cependant, le chargement FRED courant conserve principalement une seule valeur
+révisée par observation et des heures de publication génériques. À la date de
+l'audit, les millésimes ALFRED modernes ne sont pas présents en volume : les
+quelques lignes ALFRED de CPI, chômage et activité s'arrêtent autour de 1960.
+
+Donc, une série marquée `EXISTANT_A_CORRIGER` est utilisable pour l'affichage
+actuel et l'analyse descriptive, mais est exclue de tout signal/backtest jusqu'à
+la validation de son calendrier de disponibilité et, si elle est révisable, de
+ses millésimes.
+
+| ID registre | Preuve locale | Couverture observée | Statut | Décision |
+|---|---|---|---|---|
+| `FRED_NFCI` | `macro_series`, `NFCI`, FRED | 1980-01-04 → 2026-10-16, 2 442 lignes | `EXISTANT_A_CORRIGER` | Affichage seulement : publication effective mercredi 08:30 ET pour la semaine finie vendredi ; séries révisables. |
+| `FRED_ANFCI` | `macro_series`, `ANFCI`, FRED | 1980-01-04 → 2026-10-16, 2 442 lignes | `EXISTANT_A_CORRIGER` | Même contrainte NFCI ; pas de signal avant un calendrier/vintage validé. |
+| `FRED_BAA10Y` | Aucun identifiant `BAA10Y` en base | — | `MANQUANT_REALISABLE` | Ajouter ultérieurement comme spread Baa, sans le renommer High Yield. |
+| `FRED_DGS2` | `DGS2`, FRED | 1976-06-01 → 2026-10-23, 13 149 lignes | `EXISTANT_A_CORRIGER` | Taux en % annuel ; disponibilité de clôture à qualifier pour tout usage décisionnel. |
+| `FRED_DGS10` | `DGS10`, FRED | 1962-01-02 → 2026-10-23, 16 909 lignes | `EXISTANT_A_CORRIGER` | Même règle que `DGS2`. |
+| `FRED_DGS3MO` | `DGS3MO`, FRED | 1981-09-01 → 2026-10-23, 11 779 lignes | `EXISTANT_A_CORRIGER` | Taux en % annuel ; présent mais absent du catalogue visuel. |
+| `FRED_DGS1` | `DGS1`, FRED | 1980-01-01 → 2026-10-23, 12 214 lignes | `EXISTANT_A_CORRIGER` | Taux en % annuel ; présent mais absent du catalogue visuel. |
+| `FRED_T10Y2Y` | `T10Y2Y`, FRED | 1976-06-01 → 2026-10-23, 13 149 lignes | `EXISTANT_A_CORRIGER` | Déjà affiché ; valeur négative économiquement valide, pas une anomalie. |
+| `FRED_DFII10` | `DFII10`, FRED | 2003-01-02 → 2026-10-23, 6 212 lignes | `EXISTANT_A_CORRIGER` | Taux réel en % annuel ; valeurs négatives possibles et observées. |
+| `FRED_DTWEXBGS` | `DTWEXBGS`, FRED | 2006-01-02 → 2026-10-23, 5 430 lignes | `EXISTANT_A_CORRIGER` | Nom obligatoire : dollar US broad trade-weighted, jamais DXY. |
+| `FRED_WALCL` | `WALCL`, FRED | 2002-12-18 → 2026-10-21, 1 245 lignes | `EXISTANT_A_CORRIGER` | Hebdomadaire ; publication/éventuelles révisions à qualifier. |
+| `FRED_M2SL` | Aucun identifiant `M2SL`; `WM2NS` existe | `WM2NS` : 1981-01-05 → 2026-08-31 | `MANQUANT_REALISABLE` | Ne pas substituer `WM2NS` à `M2SL` sans définition, fréquence et disponibilité documentées. |
+| `FRED_CPIAUCSL` | `CPIAUCSL`, FRED + ALFRED partiel | FRED 1960-01 → 2026-09 ; ALFRED 1950-1959 | `EXISTANT_A_CORRIGER` | Série révisable : affichage descriptif seulement ; ALFRED doit couvrir les périodes étudiées. |
+| `FRED_UNRATE` | `UNRATE`, FRED + ALFRED partiel | FRED 1960-01 → 2026-09 ; ALFRED 1950-1959 | `EXISTANT_A_CORRIGER` | Même exigence de millésimes que CPI. |
+| `FRED_BAMLH0A0HYM2` | FRED | 2023-10-10 → 2026-10-23, 805 lignes | `EXISTANT_A_CORRIGER` | Descriptif/récent uniquement ; interdit pour backtest long. |
+| `FRED_BAMLHE00EHYIOAS` | FRED | 2023-10-10 → 2026-10-23, 805 lignes | `EXISTANT_A_CORRIGER` | Descriptif/récent uniquement ; interdit pour backtest long. |
+| `VIX` | `VIXCLS`, FRED | 1990-01-02 → 2026-10-23, 9 604 lignes | `EXISTANT_A_CORRIGER` | Indicateur affiché ; source Cboe, heure de disponibilité et contrôle direct à valider. |
+| `VIX3M`, `VIX9D`, `VVIX`, `VXEEM` | Aucun identifiant correspondant | — | `MANQUANT_REALISABLE` | Étudier un connecteur Cboe dédié, sans interpolation ni proxy silencieux. |
+| `ECB_ESTR`, `ECB_EURUSD`, `ECB_ECB_EUR_YC`, `CASH_RATE_EUR_DAILY` | Aucun identifiant BCE correspondant | — | `MANQUANT_REALISABLE` | Étudier un connecteur BCE ; aucune approximation à partir d'un ETF monétaire. |
+
+## Contrôles effectués
+
+- Les séries ci-dessus n'ont pas de doublon par `series_id`, `provider` et date
+  d'observation ; les valeurs négatives de NFCI/ANFCI, pente 10Y–2Y et taux réel
+  sont compatibles avec leur définition économique.
+- Les observations quotidiennes les plus récentes s'arrêtent majoritairement au
+  2026-10-23 ; NFCI/ANFCI au 2026-10-16. Elles sont donc périmées au jour de cet
+  audit et ne doivent pas être présentées comme temps réel.
+- Les tests existants couvrent le filtre PIT du store, l'exigence de millésime
+  ALFRED et le refus d'une attribution historique stricte alimentée par FRED
+  courant. Ils ne couvrent pas encore les calendriers série par série.
+
+## Sources et règles de promotion
+
+- L'API FRED permet de demander observations et périodes temps réel ; par défaut,
+  elle renvoie ce qui est connu aujourd'hui. Les séries révisables exigent donc
+  ALFRED ou une requête FRED avec période temps réel explicite avant promotion :
+  [documentation FRED](https://fred.stlouisfed.org/docs/api/fred/series_observations.html),
+  [périodes temps réel](https://fred.stlouisfed.org/docs/api/fred/realtime_period.html).
+- La Chicago Fed publie NFCI et ANFCI le mercredi à 08:30 ET pour la semaine
+  terminée le vendredi précédent, avec révisions possibles :
+  [calendrier NFCI](https://www.chicagofed.org/research/data/nfci/current-data).
+- FRED confirme que les OAS ICE ne conservent plus que trois ans d'historique à
+  partir d'avril 2026 et impose des restrictions de réutilisation :
+  [note BAMLH0A0HYM2](https://fred.stlouisfed.org/series/BAMLH0A0HYM2).
+
+Une série passera à `EXISTANT_VALIDE` seulement après : source et unité vérifiées,
+calendrier de disponibilité testé, couverture suffisante pour l'usage ciblé,
+fraîcheur contrôlée, et test de non-fuite déterministe. Pour les séries révisables,
+la conservation de millésimes couvrant la période du backtest est obligatoire.
