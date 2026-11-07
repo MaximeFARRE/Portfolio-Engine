@@ -9,11 +9,9 @@ import os
 import urllib.parse
 import urllib.request
 from abc import ABC, abstractmethod
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta, timezone
 
 from typing import Any
-from zoneinfo import ZoneInfo
-
 logger = logging.getLogger(__name__)
 
 import pandas as pd
@@ -399,7 +397,7 @@ class EcbProvider(BaseDataProvider):
         "ESTR": ("EST", "B.EU000A2X2A25.WT"),
         "EURUSD": ("EXR", "D.USD.EUR.SP00.A"),
     }
-    _PARIS = ZoneInfo("Europe/Paris")
+    _CET = timezone(timedelta(hours=1))
 
     @property
     def name(self) -> str:
@@ -413,9 +411,8 @@ class EcbProvider(BaseDataProvider):
     ) -> list[MacroPoint]:
         """Fetch €STR or the ECB USD-per-EUR reference exchange rate.
 
-        €STR is published on the following TARGET business day. The provider uses
-        the next weekday as an interim approximation pending a historical TARGET
-        calendar, so it must not yet be used as a PIT backtest input.
+        €STR is available after the ECB's final 09:00 CET publication on the
+        following TARGET business day. EUR/USD is available at 16:00 CET.
         """
         clean_id = series_id.strip().upper()
         try:
@@ -472,7 +469,7 @@ class EcbProvider(BaseDataProvider):
                 publication_date = self._estr_publication_date(obs_date)
             else:
                 publication_date = datetime(
-                    obs_date.year, obs_date.month, obs_date.day, 16, tzinfo=self._PARIS
+                    obs_date.year, obs_date.month, obs_date.day, 16, tzinfo=self._CET
                 )
             points.append(
                 MacroPoint(
@@ -487,17 +484,54 @@ class EcbProvider(BaseDataProvider):
 
     @classmethod
     def _estr_publication_date(cls, observation_date: date) -> datetime:
-        """Return the next weekday at the ECB's standard €STR publication time."""
-        publication_date = observation_date + timedelta(days=1)
-        while publication_date.weekday() >= 5:
-            publication_date += timedelta(days=1)
+        """Return the final €STR publication time on the next TARGET business day."""
+        publication_date = cls._next_target_business_day(observation_date)
         return datetime(
             publication_date.year,
             publication_date.month,
             publication_date.day,
-            8,
-            tzinfo=cls._PARIS,
+            9,
+            tzinfo=cls._CET,
         )
+
+    @classmethod
+    def _next_target_business_day(cls, observation_date: date) -> date:
+        """Return the first TARGET business day strictly after ``observation_date``."""
+        candidate = observation_date + timedelta(days=1)
+        while cls._is_target_closing_day(candidate):
+            candidate += timedelta(days=1)
+        return candidate
+
+    @classmethod
+    def _is_target_closing_day(cls, candidate: date) -> bool:
+        """Return whether a date is a standard TARGET euro closing day."""
+        if candidate.weekday() >= 5 or (candidate.month, candidate.day) in {
+            (1, 1),
+            (5, 1),
+            (12, 25),
+            (12, 26),
+        }:
+            return True
+        easter_sunday = cls._easter_sunday(candidate.year)
+        return candidate in {
+            easter_sunday - timedelta(days=2),
+            easter_sunday + timedelta(days=1),
+        }
+
+    @staticmethod
+    def _easter_sunday(year: int) -> date:
+        """Calculate Gregorian Easter Sunday using the Meeus/Jones/Butcher algorithm."""
+        a = year % 19
+        b, c = divmod(year, 100)
+        d, e = divmod(b, 4)
+        f = (b + 8) // 25
+        g = (b - f + 1) // 3
+        h = (19 * a + b - d - g + 15) % 30
+        i, k = divmod(c, 4)
+        l = (32 + 2 * e + 2 * i - h - k) % 7
+        m = (a + 11 * h + 22 * l) // 451
+        month, day = divmod(h + l - 7 * m + 114, 31)
+        return date(year, month, day + 1)
 
 
 class FinnhubProvider(BaseDataProvider):
