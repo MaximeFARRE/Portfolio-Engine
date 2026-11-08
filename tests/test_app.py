@@ -108,6 +108,18 @@ def test_market_indicators_service_imports_canonical_prices_and_vix(
     response = get_market_indicators_service(data_store=store)
 
     assert response["status"] == "available"
+    summary = {section["id"]: section for section in response["summary"]}
+    assert set(summary) == {"world_equity", "leverage_context", "fixed_income_context"}
+    assert [item["key"] for item in summary["world_equity"]["metrics"]] == [
+        "distance_sma_200d",
+        "sma_200_slope_60d",
+        "momentum_12_1m",
+        "drawdown_252d",
+        "realized_volatility_20d",
+    ]
+    assert summary["leverage_context"]["status"] == "research_only"
+    assert "ETF x2" in summary["leverage_context"]["description"]
+    assert response["details"]["groups"] == response["groups"]
     assert response["groups"][0]["status"] == "research_only"
     groups = {group["id"]: group for group in response["groups"]}
     price_metrics = groups["price"]["metrics"]

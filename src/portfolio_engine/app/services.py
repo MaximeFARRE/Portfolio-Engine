@@ -2252,10 +2252,7 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
             ],
         ]
 
-    return {
-        "status": "available" if price_metrics or vix_metrics else "partial",
-        "as_of": vix_as_of,
-        "groups": [
+    groups = [
             {
                 "id": "price",
                 "title": "MSCI World · tendance, momentum & risque",
@@ -2319,29 +2316,98 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
                 "metrics": curve_metrics,
                 "empty_reason": "Historique de courbe BCE insuffisant.",
             },
-        ],
-        "catalog": [
-            "Rendements 1/5/20/60/126/252",
-            "SMA 20/50/100/200 et distances",
-            "Momentum absolu MSCI World",
-            "Volatilité réalisée 10/20/60/126",
-            "RSI Wilder 14, z-scores 60/120, drawdowns ATH/252",
-            "VIX Cboe, percentiles 252/756, VIX/RV20",
-            "P1 Cboe : VIX3M, VIX9D, VVIX, VIX9D/VIX et VIX/VIX3M",
-            "P1 prix : EMA, pente SMA200, momentum 12–1 et écart SMA50/SMA200",
-            "P1 risque : semi-volatilité, vol-of-vol et EWMA",
-            "P1 OHLC : ATR relatif et ADX Wilder 14",
-            "EUR/USD : rendements et volatilités réalisées",
-            "€STR : niveau et variations en points de base",
-            "Courbe AAA EUR : 2Y, 10Y, pente et variations",
-        ],
-        "source_note": (
-            "IWDA.L : proxy investissable du MSCI World Total Return, clôtures Yahoo "
-            "mises en cache et rendement total reconstruit localement, affichage de "
-            "recherche. SPY est utilisé seulement pour VIX/RV20. VIX : Cboe direct PIT "
-            "à 16:15 ET. EUR/USD, "
-            "€STR et courbe AAA EUR : BCE PIT."
+    ]
+
+    metrics_by_key = {
+        item["key"]: item
+        for group in groups
+        for item in group["metrics"]
+    }
+
+    def summary_section(
+        section_id: str,
+        title: str,
+        description: str,
+        keys: tuple[str, ...],
+        source: str,
+        as_of: str | None,
+    ) -> dict[str, Any]:
+        return {
+            "id": section_id,
+            "title": title,
+            "description": description,
+            "metrics": [metrics_by_key[key] for key in keys if key in metrics_by_key],
+            "source": source,
+            "as_of": as_of,
+            "status": "research_only",
+        }
+
+    world_as_of = world.index[-1].isoformat() if not world.empty else None
+    bce_as_of = min(
+        (series.index[-1].isoformat() for series in (estr, euro_curve_2y, euro_curve_10y) if not series.empty),
+        default=None,
+    )
+    leverage_as_of = min(
+        (timestamp for timestamp in (vix_as_of, world_as_of) if timestamp is not None),
+        default=None,
+    )
+    summary = [
+        summary_section(
+            "world_equity",
+            "Exposition actions monde",
+            "Tendance, momentum et risque du proxy World ; aucune règle d'allocation.",
+            ("distance_sma_200d", "sma_200_slope_60d", "momentum_12_1m", "drawdown_252d", "realized_volatility_20d"),
+            "Yahoo Finance · IWDA.L · proxy investissable MSCI World Total Return",
+            world_as_of,
         ),
+        summary_section(
+            "leverage_context",
+            "Contexte de volatilité pour le levier",
+            "Lecture du risque systémique ; aucun ETF x2 ni recommandation n'est inféré.",
+            ("vix", "vix_percentile_252d", "vix_to_sp500_rv20", "vix9d_to_vix", "adx_14d"),
+            "Cboe VIX et Yahoo Finance SPY/IWDA.L",
+            leverage_as_of,
+        ),
+        summary_section(
+            "fixed_income_context",
+            "Obligations et monétaire EUR",
+            "Contexte de taux et de courbe ; aucune allocation obligataire n'est produite.",
+            ("estr_level", "euro_curve_2y_level", "euro_curve_10y_level", "euro_curve_10y2y_level"),
+            "BCE Data Portal",
+            bce_as_of,
+        ),
+    ]
+
+    catalog = [
+        "Rendements 1/5/20/60/126/252",
+        "SMA 20/50/100/200 et distances",
+        "Momentum absolu MSCI World",
+        "Volatilité réalisée 10/20/60/126",
+        "RSI Wilder 14, z-scores 60/120, drawdowns ATH/252",
+        "VIX Cboe, percentiles 252/756, VIX/RV20",
+        "P1 Cboe : VIX3M, VIX9D, VVIX, VIX9D/VIX et VIX/VIX3M",
+        "P1 prix : EMA, pente SMA200, momentum 12–1 et écart SMA50/SMA200",
+        "P1 risque : semi-volatilité, vol-of-vol et EWMA",
+        "P1 OHLC : ATR relatif et ADX Wilder 14",
+        "EUR/USD : rendements et volatilités réalisées",
+        "€STR : niveau et variations en points de base",
+        "Courbe AAA EUR : 2Y, 10Y, pente et variations",
+    ]
+    source_note = (
+        "IWDA.L : proxy investissable du MSCI World Total Return, clôtures Yahoo "
+        "mises en cache et rendement total reconstruit localement, affichage de "
+        "recherche. SPY est utilisé seulement pour VIX/RV20. VIX : Cboe direct PIT "
+        "à 16:15 ET. EUR/USD, "
+        "€STR et courbe AAA EUR : BCE PIT."
+    )
+    return {
+        "status": "available" if price_metrics or vix_metrics else "partial",
+        "as_of": vix_as_of,
+        "summary": summary,
+        "groups": groups,
+        "details": {"groups": groups, "catalog": catalog, "source_note": source_note},
+        "catalog": catalog,
+        "source_note": source_note,
     }
 
 
