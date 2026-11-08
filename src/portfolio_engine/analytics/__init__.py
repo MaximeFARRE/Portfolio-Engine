@@ -12,6 +12,7 @@ from portfolio_engine.analytics.commodity_monitor import (
     compute_relative_ratios,
 )
 from portfolio_engine.analytics.price_indicators import calculate_price_indicators
+from portfolio_engine.analytics.ohlc_indicators import calculate_adjusted_ohlc_indicators
 from portfolio_engine.analytics.bce_market_indicators import (
     calculate_bce_market_indicators,
 )
@@ -57,6 +58,7 @@ __all__ = [
     "annualized_arithmetic_return",
     "annualized_volatility",
     "calculate_bce_market_indicators",
+    "calculate_adjusted_ohlc_indicators",
     "calculate_vix_curve_indicators",
     "cagr",
     "calculate_price_indicators",
