@@ -15,7 +15,7 @@ de backtest tant que leur disponibilité et leurs millésimes ne sont pas qualif
 | Crédit ICE | `BAML*`, dont HY US / Europe | FRED | Observation récente uniquement | Historique FRED de trois ans et conditions de réutilisation ICE. |
 | Banque centrale / masse monétaire | `WALCL`, `WM2NS`, `ECBDFR`, `ECBMRRFR` | FRED | Diagnostics actuels | Calendrier, définition et révisions à confirmer série par série. |
 | FX EUR/USD | `DEXUSEU` | FRED | Monitor régional EUR/USD | Ne remplace pas la série BCE demandée ; convention et disponibilité à documenter. |
-| BCE officielle | `ESTR`, `EURUSD` | `EcbProvider` / API SDMX BCE | €STR admis en backtest à partir de 2019-10 | €STR est visible seulement après 09:00 CET le J+1 TARGET ; EUR/USD reste à qualifier historiquement. |
+| BCE officielle | `ESTR`, `EURUSD` | `EcbProvider` / API SDMX BCE | €STR admis dès 2019-10 ; EUR/USD dès 1999-01 | €STR est visible après 09:00 CET le J+1 TARGET ; EUR/USD, publié autour de 16:00, est décalé au J+1 TARGET par prudence PIT. |
 
 Les téléchargements FRED actuels passent par `FredProvider.fetch_macro_series`.
 Ils utilisent le CSV public actuel et attribuent une disponibilité générique :
@@ -35,6 +35,13 @@ postérieur à l'observation, en couvrant les fermetures standard : week-ends,
 prudence PIT, la valeur devient disponible à 09:00 CET, après la publication
 finale éventuelle. Le test du store vérifie qu'elle demeure invisible juste
 avant cet instant. La série ne commence qu'en octobre 2019.
+
+EUR/USD est une référence officielle « USD par EUR » disponible depuis janvier
+1999. La BCE la publie autour de 16:00 CET/CEST les jours ouvrés, hors fermetures
+TARGET ; cette heure n'étant pas une borne garantie, le provider l'expose au
+premier jour TARGET suivant. Le calendrier est le même que pour l'€STR et les
+tests contrôlent le passage de Pâques. Cette série peut être un indicateur macro
+ou de valorisation de référence, mais jamais un prix d'exécution FX.
 
 ## Dépendances locales constatées
 

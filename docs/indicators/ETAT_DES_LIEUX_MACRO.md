@@ -41,7 +41,7 @@ ses millésimes.
 | `VIX` | `VIXCLS`, FRED | 1990-01-02 → 2026-10-23, 9 604 lignes | `EXISTANT_A_CORRIGER` | Indicateur affiché ; source Cboe, heure de disponibilité et contrôle direct à valider. |
 | `VIX3M`, `VIX9D`, `VVIX`, `VXEEM` | Aucun identifiant correspondant | — | `MANQUANT_REALISABLE` | Étudier un connecteur Cboe dédié, sans interpolation ni proxy silencieux. |
 | `ECB_ESTR` | `EcbProvider`, série BCE `EST.B.EU000A2X2A25.WT` | Historique BCE depuis 2019-10 ; flux réel validé du 2026-11-03 au 2026-11-05 | `EXISTANT_VALIDE` | Source officielle ; disponible le J+1 TARGET après la publication finale de 09:00 CET. Utilisable seulement à partir de 2019-10, pour une décision/exécution strictement postérieure à cette heure. |
-| `ECB_EURUSD` | `EcbProvider`, série BCE `EXR.D.USD.EUR.SP00.A` | Flux réel validé du 2026-11-03 au 2026-11-06 | `EXISTANT_A_CORRIGER` | USD par EUR, publié à 16:00 CET ; utilisable pour affichage après persistance/QA, pas encore pour un signal historique. |
+| `ECB_EURUSD` | `EcbProvider`, série BCE `EXR.D.USD.EUR.SP00.A` | Historique BCE depuis 1999-01 ; flux réel validé du 2026-11-03 au 2026-11-06 | `EXISTANT_VALIDE` | USD par EUR, référence publiée vers 16:00 CET ; par prudence PIT, disponible en backtest au J+1 TARGET. Indicateur de référence, jamais prix d'exécution. |
 | `ECB_ECB_EUR_YC` | Aucun connecteur de courbe BCE | — | `MANQUANT_REALISABLE` | Étudier les dimensions SDMX avant toute implémentation. |
 | `CASH_RATE_EUR_DAILY` | Aucun calcul dérivé | — | `MANQUANT_REALISABLE` | Ne pas dériver de rendement avant convention ACT/360 et calendrier TARGET explicites. |
 
@@ -78,6 +78,11 @@ ses millésimes.
   publié vers 16:00 CET :
   [€STR](https://www.ecb.europa.eu/stats/financial_markets_and_interest_rates/euro_short-term_rate/html/index.en.html),
   [change EUR](https://www.ecb.europa.eu/stats/exchange_rates/html/index.en.html).
+
+  Pour EUR/USD, l'heure officielle étant « autour de » 16:00 et non une borne
+  garantie, le provider décale volontairement l'accessibilité PIT au prochain
+  jour TARGET. Cette référence BCE sert à l'analyse macro ; elle ne représente
+  pas un prix négociable ni une instruction d'exécution.
 
 Une série passera à `EXISTANT_VALIDE` seulement après : source et unité vérifiées,
 calendrier de disponibilité testé, couverture suffisante pour l'usage ciblé,
