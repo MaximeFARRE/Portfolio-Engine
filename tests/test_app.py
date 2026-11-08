@@ -104,7 +104,8 @@ def test_market_indicators_service_imports_canonical_prices_and_vix(
 
     assert response["status"] == "available"
     assert response["groups"][0]["status"] == "research_only"
-    price_metrics = response["groups"][0]["metrics"]
+    groups = {group["id"]: group for group in response["groups"]}
+    price_metrics = groups["price"]["metrics"]
     assert len(price_metrics) == 29
     assert {item["key"] for item in price_metrics} >= {
         "return_1d",
@@ -114,15 +115,17 @@ def test_market_indicators_service_imports_canonical_prices_and_vix(
         "zscore_120d",
         "drawdown_252d",
     }
-    assert {item["key"] for item in response["groups"][1]["metrics"]} == {
+    assert {item["key"] for item in groups["volatility"]["metrics"]} == {
         "vix",
         "vix_percentile_252d",
         "vix_percentile_756d",
         "vix_to_sp500_rv20",
     }
-    assert len(response["groups"][2]["metrics"]) == 9
-    assert len(response["groups"][3]["metrics"]) == 4
-    assert len(response["groups"][4]["metrics"]) == 12
+    assert len(groups["price_p1_trend"]["metrics"]) == 12
+    assert len(groups["price_p1_risk"]["metrics"]) == 13
+    assert len(groups["fx"]["metrics"]) == 9
+    assert len(groups["estr"]["metrics"]) == 4
+    assert len(groups["euro_curve"]["metrics"]) == 12
 
 
 def test_studio_identifies_results_as_in_sample_analysis() -> None:
