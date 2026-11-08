@@ -201,6 +201,23 @@ def test_studio_has_shared_visibility_and_accessible_status_styles() -> None:
     assert "analysis-expert-section:not([open])" in response.text
 
 
+def test_market_indicator_view_exposes_all_metrics_with_readable_styles() -> None:
+    client = TestClient(app)
+
+    index = client.get("/").text
+    script = client.get("/js/app.js").text
+    stylesheet = client.get("/css/app.css").text
+
+    assert 'id="market-summary"' in index
+    assert "Référentiel complet P0 / P1" in index
+    assert "allMetrics.length" in script
+    assert "market-metric-grid" in script
+    assert 'class="market-metric-value ${valueTone(item)}"' in script
+    assert ".market-metric-value" in stylesheet
+    assert "color: var(--text-primary);" in stylesheet
+    assert ".market-meter" in stylesheet
+
+
 def test_presets_endpoint() -> None:
     client = TestClient(app)
     response = client.get("/api/presets")
