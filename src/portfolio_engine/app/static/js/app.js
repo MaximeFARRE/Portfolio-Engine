@@ -3647,7 +3647,8 @@ class PortfolioStudioApp {
     const formatMetric = (item) => {
       if (!Number.isFinite(item.value)) return '—';
       const isPercentile = String(item.key || '').includes('percentile');
-      const value = (item.unit || '').includes('%') && !isPercentile ? item.value * 100 : item.value;
+      const isDecimalPercentage = ['%', '% annualisé'].includes(item.unit || '');
+      const value = isDecimalPercentage && !isPercentile ? item.value * 100 : item.value;
       return `${value.toFixed(2)} ${item.unit || ''}`.trim();
     };
     const valueTone = (item) => {

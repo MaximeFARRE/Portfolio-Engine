@@ -72,7 +72,7 @@ def test_health_check_endpoint() -> None:
     assert "version" in data
 
 
-def test_market_indicators_service_imports_canonical_prices_and_vix(
+def test_market_indicators_service_imports_canonical_indexes_and_vix(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     store = DataStore(":memory:")
@@ -84,8 +84,8 @@ def test_market_indicators_service_imports_canonical_prices_and_vix(
         spy = 400.0 + position
         world = 100.0 + position * 0.25
         bars.extend([
-            MarketBar("SPY", timestamp.to_pydatetime(), spy, spy, spy, spy, 1_000.0, "test"),
-            MarketBar("IWDA.L", timestamp.to_pydatetime(), world, world, world, world, 1_000.0, "test"),
+            MarketBar("^GSPC", timestamp.to_pydatetime(), spy, spy, spy, spy, 1_000.0, "test"),
+            MarketBar("MSCI:990100:NETR", timestamp.to_pydatetime(), world, world, world, world, 1_000.0, "test"),
         ])
         vix_points.append(MacroPoint("VIX", timestamp.date(), timestamp.to_pydatetime(), 15.0 + position % 20, "cboe"))
         vix_points.extend([
@@ -136,7 +136,7 @@ def test_market_indicators_service_imports_canonical_prices_and_vix(
     }
     return_252d = next(item for item in price_metrics if item["key"] == "return_252d")
     assert return_252d["value"] == pytest.approx((299.75 / 236.75) - 1.0)
-    assert "IWDA.L" in return_252d["note"]
+    assert "MSCI World USD Net Total Return" in return_252d["note"]
     assert return_252d["zone"] is None
     assert next(item for item in price_metrics if item["key"] == "rsi_14d")["zone"] == {
         "id": "overbought",
@@ -153,10 +153,8 @@ def test_market_indicators_service_imports_canonical_prices_and_vix(
     assert next(item for item in groups["volatility"]["metrics"] if item["key"] == "vix")["zone"]["id"] == "extreme_stress"
     assert len(groups["price_p1_trend"]["metrics"]) == 12
     assert len(groups["price_p1_risk"]["metrics"]) == 7
-    assert {item["key"] for item in groups["price_p1_ohlc"]["metrics"]} == {
-        "atr_pct_14d",
-        "adx_14d",
-    }
+    assert groups["price_p1_ohlc"]["metrics"] == []
+    assert "pas des OHLC" in groups["price_p1_ohlc"]["empty_reason"]
     assert {item["key"] for item in groups["cboe_curve"]["metrics"]} == {
         "vix3m",
         "vix9d",
@@ -241,6 +239,7 @@ def test_market_indicator_view_exposes_all_metrics_with_readable_styles() -> Non
     assert "payload?.detail" in script
     assert "market-error-state" in script
     assert "controller.abort(), 45_000" in script
+    assert "['%', '% annualisé']" in script
     assert "market-zone-${item.zone.tone}" in script
     assert 'class="market-metric-value ${valueTone(item)}"' in script
     assert "market-loading-state" in script

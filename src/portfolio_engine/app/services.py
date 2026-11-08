@@ -1764,18 +1764,17 @@ def _derive_euro_aaa_yield_curve_slope(
 def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
     """Return read-only quantitative market indicators from locally stored data.
 
-    IWDA.L is the central World proxy. SPY is loaded only for the VIX/RV20
-    context, as the VIX measures implied S&P 500 volatility.
+    The MSCI World USD Net Total Return index is the central World benchmark.
+    The S&P 500 price index is loaded only for the VIX/RV20 context.
     """
     from portfolio_engine.analytics import (
-        calculate_adjusted_ohlc_indicators,
         calculate_bce_market_indicators,
         calculate_price_indicators,
         calculate_vix_curve_indicators,
         calculate_vix_indicators,
     )
     from portfolio_engine.analytics.market_zones import classify_market_zone
-    from portfolio_engine.data.total_return import adjust_ohlc_to_total_return
+    from portfolio_engine.data.providers import MsciProvider, YahooProvider
     from portfolio_engine.data.store import get_default_datastore
 
     store = data_store or get_default_datastore()
@@ -1852,21 +1851,37 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
 
     world = pd.Series(dtype=float)
     spy_price = pd.Series(dtype=float)
-    world_adjusted_ohlc = pd.DataFrame()
+    world_symbol = "MSCI:990100:NETR"
+    sp500_symbol = "^GSPC"
     try:
-        market_prices, total_return_prices = store.get_aligned_prices(
-            ["SPY", "IWDA.L"], date(1993, 1, 1), refresh_end
+        store.ensure_market_data(
+            world_symbol, date(2000, 1, 1), refresh_end, provider=MsciProvider()
         )
-        world = total_return_prices["IWDA.L"]
-        spy_price = market_prices["SPY"]
-        raw_world_ohlc = store.get_market_bars(
-            "IWDA.L", start=date(1993, 1, 1), end=refresh_end
-        ).set_index("timestamp")
-        world_adjusted_ohlc = adjust_ohlc_to_total_return(
-            raw_world_ohlc.loc[world.index, ["open", "high", "low", "close"]], world
+        store.ensure_market_data(
+            sp500_symbol, date(1969, 1, 1), refresh_end, provider=YahooProvider()
         )
+        world_prices = store.get_prices(
+            world_symbol, start=date(2000, 1, 1), end=refresh_end
+        )
+        sp500_prices = store.get_prices(
+            sp500_symbol, start=date(1969, 1, 1), end=refresh_end
+        )
+        world = (
+            world_prices
+            if isinstance(world_prices, pd.Series)
+            else world_prices[world_symbol]
+        )
+        spy_price = (
+            sp500_prices
+            if isinstance(sp500_prices, pd.Series)
+            else sp500_prices[sp500_symbol]
+        )
+        world.index = pd.to_datetime(world.index, utc=True).normalize()
+        spy_price.index = pd.to_datetime(spy_price.index, utc=True).normalize()
+        world = world.groupby(level=0).last().sort_index()
+        spy_price = spy_price.groupby(level=0).last().sort_index()
     except Exception as err:
-        logger.warning("Could not refresh canonical P0 market series: %s", err)
+        logger.warning("Could not refresh canonical market index series: %s", err)
 
     price_metrics: list[dict[str, Any]] = []
     p1_trend_metrics: list[dict[str, Any]] = []
@@ -1882,7 +1897,7 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
                     f"Rendement {window} séances",
                     _finite(latest.get(f"return_{window}d")),
                     "%",
-                    "IWDA.L · proxy World capitalisant en USD",
+                    "MSCI World USD Net Total Return · MSCI code 990100",
                 )
                 for window in (1, 5, 20, 60, 126, 252)
             ],
@@ -1892,7 +1907,7 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
                     f"SMA {window}",
                     _finite(latest.get(f"sma_{window}d")),
                     "USD",
-                    "IWDA.L · proxy World capitalisant en USD",
+                    "MSCI World USD Net Total Return · MSCI code 990100",
                 )
                 for window in (20, 50, 100, 200)
             ],
@@ -1902,7 +1917,7 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
                     f"Distance SMA {window}",
                     _finite(latest.get(f"distance_sma_{window}d")),
                     "%",
-                    "IWDA.L · proxy World capitalisant en USD",
+                    "MSCI World USD Net Total Return · MSCI code 990100",
                 )
                 for window in (50, 200)
             ],
@@ -1912,7 +1927,7 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
                     f"Momentum {window} séances",
                     _finite(latest.get(f"absolute_momentum_{window}d")),
                     "%",
-                    "IWDA.L · proxy World capitalisant en USD",
+                    "MSCI World USD Net Total Return · MSCI code 990100",
                 )
                 for window in (21, 63, 126, 252)
             ],
@@ -1939,7 +1954,7 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
                     f"Z-score {window}",
                     _finite(latest.get(f"zscore_{window}d")),
                     "écarts-types",
-                    "IWDA.L · proxy World capitalisant en USD",
+                    "MSCI World USD Net Total Return · MSCI code 990100",
                 )
                 for window in (60, 120)
             ],
@@ -1965,7 +1980,7 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
                     f"EMA {window}",
                     _finite(latest.get(f"ema_{window}d")),
                     "USD",
-                    "IWDA.L · proxy World capitalisant en USD",
+                    "MSCI World USD Net Total Return · MSCI code 990100",
                 )
                 for window in (12, 26, 50, 200)
             ],
@@ -2057,25 +2072,6 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
                 for window in (63, 126)
             ],
         ]
-    if not world_adjusted_ohlc.empty:
-        ohlc_indicators = calculate_adjusted_ohlc_indicators(world_adjusted_ohlc)
-        p1_ohlc_metrics = [
-            metric(
-                "atr_pct_14d",
-                "ATR relatif 14",
-                _finite(ohlc_indicators["atr_pct_14d"].iloc[-1]),
-                "%",
-                "Wilder · IWDA.L sur échelle rendement total",
-            ),
-            metric(
-                "adx_14d",
-                "ADX Wilder 14",
-                _finite(ohlc_indicators["adx_14d"].iloc[-1]),
-                "points",
-                "Directional movement · IWDA.L sur échelle rendement total",
-            ),
-        ]
-
     vix_metrics: list[dict[str, Any]] = []
     if not vix.empty:
         vix_metrics.append(
@@ -2258,7 +2254,9 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
                 "title": "MSCI World · tendance, momentum & risque",
                 "status": "research_only",
                 "metrics": price_metrics,
-                "empty_reason": "Historique IWDA.L insuffisant.",
+                "empty_reason": (
+                    "Historique MSCI World Net Total Return insuffisant."
+                ),
             },
             {
                 "id": "volatility",
@@ -2279,21 +2277,25 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
                 "title": "P1 · Tendance & sur-régime",
                 "status": "research_only",
                 "metrics": p1_trend_metrics,
-                "empty_reason": "Historique IWDA.L insuffisant.",
+                "empty_reason": (
+                    "Historique MSCI World Net Total Return insuffisant."
+                ),
             },
             {
                 "id": "price_p1_risk",
                 "title": "P1 · Risque MSCI World",
                 "status": "research_only",
                 "metrics": p1_risk_metrics,
-                "empty_reason": "Historique IWDA.L insuffisant.",
+                "empty_reason": (
+                    "Historique MSCI World Net Total Return insuffisant."
+                ),
             },
             {
                 "id": "price_p1_ohlc",
                 "title": "P1 · Amplitude & tendance OHLC",
                 "status": "research_only",
                 "metrics": p1_ohlc_metrics,
-                "empty_reason": "OHLC IWDA.L cohérent avec le rendement total indisponible.",
+                "empty_reason": "L'API MSCI fournit des niveaux de clôture, pas des OHLC.",
             },
             {
                 "id": "fx",
@@ -2356,8 +2358,14 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
             "world_equity",
             "Exposition actions monde",
             "Tendance, momentum et risque du proxy World ; aucune règle d'allocation.",
-            ("distance_sma_200d", "sma_200_slope_60d", "momentum_12_1m", "drawdown_252d", "realized_volatility_20d"),
-            "Yahoo Finance · IWDA.L · proxy investissable MSCI World Total Return",
+            (
+                "distance_sma_200d",
+                "sma_200_slope_60d",
+                "momentum_12_1m",
+                "drawdown_252d",
+                "realized_volatility_20d",
+            ),
+            "MSCI · World USD Net Total Return · code 990100",
             world_as_of,
         ),
         summary_section(
@@ -2365,7 +2373,7 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
             "Contexte de volatilité pour le levier",
             "Lecture du risque systémique ; aucun ETF x2 ni recommandation n'est inféré.",
             ("vix", "vix_percentile_252d", "vix_to_sp500_rv20", "vix9d_to_vix", "adx_14d"),
-            "Cboe VIX et Yahoo Finance SPY/IWDA.L",
+            "Cboe VIX et Yahoo Finance ^GSPC",
             leverage_as_of,
         ),
         summary_section(
@@ -2394,9 +2402,9 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
         "Courbe AAA EUR : 2Y, 10Y, pente et variations",
     ]
     source_note = (
-        "IWDA.L : proxy investissable du MSCI World Total Return, clôtures Yahoo "
-        "mises en cache et rendement total reconstruit localement, affichage de "
-        "recherche. SPY est utilisé seulement pour VIX/RV20. VIX : Cboe direct PIT "
+        "MSCI World code 990100 : niveaux quotidiens Net Total Return USD depuis "
+        "MSCI, mis en cache pour la recherche. ^GSPC est utilisé seulement pour VIX/RV20. "
+        "VIX : Cboe direct PIT "
         "à 16:15 ET. EUR/USD, "
         "€STR et courbe AAA EUR : BCE PIT."
     )
