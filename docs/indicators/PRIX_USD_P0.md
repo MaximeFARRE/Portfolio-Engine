@@ -47,8 +47,8 @@ n'emploie que la valeur courante et ses observations antérieures :
 
 - rendement et momentum à ``N`` séances : ``P[t] / P[t-N] - 1`` ;
 - SMA : moyenne des ``N`` derniers niveaux ; distance : ``P[t] / SMA[t] - 1`` ;
-- momentum relatif World : ratio des rendements simples ETF et World sur les
-  mêmes dates observées ;
+- momentum relatif World : ``(1 + r_ETF) / (1 + r_World) - 1`` sur les mêmes
+  dates observées ;
 - volatilité réalisée : écart-type échantillonnal (`ddof=1`) des ``N`` derniers
   rendements simples, multiplié par ``sqrt(252)`` ;
 - RSI 14 : lissage de Wilder, initialisé après 14 variations ;
