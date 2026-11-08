@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import date
 from unittest.mock import MagicMock, patch
 
@@ -15,6 +16,7 @@ from portfolio_engine.data import (
     EcbProvider,
     FinnhubProvider,
     FredProvider,
+    MsciProvider,
     ShillerProvider,
     StooqProvider,
     TradingViewCalendarProvider,
@@ -40,6 +42,32 @@ def test_stooq_provider_parses_csv_correctly() -> None:
     assert bars[0].close == 472.0
     assert bars[1].close == 474.0
     assert bars[0].provider == "stooq"
+
+
+def test_msci_provider_parses_daily_net_total_return_levels() -> None:
+    payload = {
+        "ISO_currency_symbol": "USD",
+        "indexes": {
+            "INDEX_LEVELS": [
+                {"calc_date": "20260102", "level_eod": 14001.25},
+                {"calc_date": "20260103", "level_eod": None},
+            ]
+        },
+    }
+    mock_response = MagicMock()
+    mock_response.read.return_value = json.dumps(payload).encode("utf-8")
+    mock_response.__enter__.return_value = mock_response
+
+    with patch("urllib.request.urlopen", return_value=mock_response) as mock_open:
+        bars = MsciProvider().fetch_bars(
+            "MSCI:990100:NETR", date(2026, 1, 1), date(2026, 1, 4)
+        )
+
+    assert len(bars) == 1
+    assert bars[0].symbol == "MSCI:990100:NETR"
+    assert bars[0].close == 14001.25
+    assert bars[0].provider == "msci"
+    assert "index_variant=NETR" in mock_open.call_args.args[0].full_url
 
 
 def test_cboe_provider_parses_vix_and_sets_close_availability() -> None:

@@ -18,6 +18,7 @@ try:
         EcbProvider,
         FinnhubProvider,
         FredProvider,
+        MsciProvider,
         ShillerProvider,
         StooqProvider,
         TradingViewCalendarProvider,
@@ -31,6 +32,7 @@ except (ImportError, ModuleNotFoundError):
     EcbProvider = None  # type: ignore[assignment]
     FinnhubProvider = None  # type: ignore[assignment]
     FredProvider = None  # type: ignore[assignment]
+    MsciProvider = None  # type: ignore[assignment]
     ShillerProvider = None  # type: ignore[assignment]
     StooqProvider = None  # type: ignore[assignment]
     TradingViewCalendarProvider = None  # type: ignore[assignment]
@@ -105,6 +107,7 @@ __all__ = [
     "MacroPoint",
     "MarketBar",
     "MissingFxRateError",
+    "MsciProvider",
     "ResolvedListing",
     "get_fx_rate",
     "get_instrument_currency",

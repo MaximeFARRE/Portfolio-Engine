@@ -197,6 +197,91 @@ class YahooProvider(BaseDataProvider):
         return actions
 
 
+class MsciProvider(BaseDataProvider):
+    """MSCI public end-of-day index-level provider.
+
+    Symbols use ``MSCI:<index code>:<variant>``, for example
+    ``MSCI:990100:NETR`` for the MSCI World USD Net Total Return index.
+    The public endpoint supplies end-of-day levels only, not intraday OHLC.
+    """
+
+    _LEVELS_URL = (
+        "https://app2.msci.com/products/service/index/"
+        "indexmaster/getLevelDataForGraph"
+    )
+    _VALID_VARIANTS = {"STRD", "NETR", "GRTR"}
+
+    @property
+    def name(self) -> str:
+        return "msci"
+
+    @classmethod
+    def _parse_symbol(cls, symbol: str) -> tuple[str, str]:
+        parts = symbol.strip().upper().split(":")
+        if len(parts) != 3 or parts[0] != "MSCI" or not parts[1].isdigit():
+            raise ValueError(
+                "MSCI symbols must use the format MSCI:<index code>:<STRD|NETR|GRTR>."
+            )
+        if parts[2] not in cls._VALID_VARIANTS:
+            raise ValueError(f"Unsupported MSCI index variant: {parts[2]}")
+        return parts[1], parts[2]
+
+    def fetch_bars(self, symbol: str, start: date, end: date) -> list[MarketBar]:
+        index_code, variant = self._parse_symbol(symbol)
+        params = urllib.parse.urlencode(
+            {
+                "index_codes": index_code,
+                "currency_symbol": "USD",
+                "index_variant": variant,
+                "data_frequency": "DAILY",
+                "start_date": max(start, date(2000, 1, 1)).strftime("%Y%m%d"),
+                "end_date": end.strftime("%Y%m%d"),
+            }
+        )
+        request = urllib.request.Request(
+            f"{self._LEVELS_URL}?{params}",
+            headers={
+                "Accept": "application/json",
+                "Referer": "https://www.msci.com/",
+                "User-Agent": "PortfolioEngine/0.1",
+            },
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                payload = json.loads(response.read().decode("utf-8"))
+        except Exception as err:
+            raise RuntimeError(
+                f"Failed to fetch MSCI index '{symbol}': {err}"
+            ) from err
+
+        levels = payload.get("indexes", {}).get("INDEX_LEVELS", [])
+        bars: list[MarketBar] = []
+        for item in levels:
+            try:
+                observation_date = datetime.strptime(
+                    str(item["calc_date"]), "%Y%m%d"
+                ).date()
+                level = float(item["level_eod"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if not math.isfinite(level) or not start <= observation_date < end:
+                continue
+            timestamp = datetime.combine(observation_date, datetime.min.time(), UTC)
+            bars.append(
+                MarketBar(
+                    symbol=symbol.upper(),
+                    timestamp=timestamp,
+                    open=level,
+                    high=level,
+                    low=level,
+                    close=level,
+                    volume=0.0,
+                    provider=self.name,
+                )
+            )
+        return bars
+
+
 class CboeProvider(BaseDataProvider):
     """Direct Cboe provider for daily implied-volatility index closes."""
 
