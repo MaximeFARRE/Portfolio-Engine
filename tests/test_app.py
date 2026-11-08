@@ -636,7 +636,7 @@ def test_macro_regimes_exposes_ecb_series_with_availability_notes() -> None:
     assert "J+1 TARGET après 09:00 CET" in indicators["ESTR"].availability_note
     assert indicators["EURUSD"].unit == "USD par EUR"
     assert indicators["EURUSD"].availability_note is not None
-    assert "16:00 CET" in indicators["EURUSD"].availability_note
+    assert "J+1 TARGET" in indicators["EURUSD"].availability_note
 
 
 def test_vix_history_endpoint() -> None:

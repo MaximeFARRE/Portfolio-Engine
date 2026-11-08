@@ -1796,7 +1796,7 @@ def compute_macro_regimes(data_store: Any = None) -> MacroRegimeAnalysis:
             "frequency": "Journalier",
             "source": "BCE (Data Portal)",
             "availability_note": (
-                "Référence BCE publiée vers 16:00 CET le jour d'observation."
+                "Publiée vers 16:00 CET ; disponible en backtest au J+1 TARGET par prudence PIT."
             ),
         },
         # Famille 2 : Inflation & Anticipations
@@ -2007,7 +2007,7 @@ def compute_macro_regimes(data_store: Any = None) -> MacroRegimeAnalysis:
             status_label = "Publication finale J+1 TARGET (09:00 CET)"
             status_color = "#2563EB"
         elif sid == "EURUSD":
-            status_label = "Référence BCE (16:00 CET)"
+            status_label = "Référence BCE (J+1 TARGET en backtest)"
             status_color = "#2563EB"
         elif sid == "VIXCLS":
             if latest_val < 16.0:
