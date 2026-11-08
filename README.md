@@ -262,6 +262,7 @@ src/portfolio_engine/
 For in-depth references, consult the dedicated guides:
 - **[Data Providers & Cache Architecture](docs/DATA_PROVIDERS.md)** : Coverages, Finnhub free vs paid, ALFRED vintages, and DuckDB caching.
 - **[Regional Equity Monitor Methodology](docs/REGIONAL_EQUITY_MONITOR.md)** : The 7 analytical pillars, Fed model ERP, and OECD CLI dynamics.
+- **[Aggressive ETF Strategy Brief](docs/STRATEGIE_AGRESSIVE_ETF.md)** : Research objective, leveraged-ETF safeguards, and outstanding design decisions.
 - **[Financial Conventions & Mathematical Standards](FINANCIAL_CONVENTIONS.md)** : Authoritative financial calculations and formulas.
 - **[MCP Tool Catalog (29 Tools)](MCP_TOOLS.md)** : Complete reference signatures for autonomous AI agent tools.
 - **[Development Roadmap](ROADMAP.md)** : Detailed milestone history across all 16 phases.
