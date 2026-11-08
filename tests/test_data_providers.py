@@ -10,6 +10,7 @@ import pytest
 
 from portfolio_engine.data import (
     AlfredProvider,
+    CboeProvider,
     CFTCProvider,
     EcbProvider,
     FinnhubProvider,
@@ -39,6 +40,34 @@ def test_stooq_provider_parses_csv_correctly() -> None:
     assert bars[0].close == 472.0
     assert bars[1].close == 474.0
     assert bars[0].provider == "stooq"
+
+
+def test_cboe_provider_parses_vix_and_sets_close_availability() -> None:
+    csv_content = """DATE,OPEN,HIGH,LOW,CLOSE
+01/02/2026,17.24,18.01,16.96,17.50
+07/02/2026,18.00,19.00,17.00,18.25
+"""
+    mock_response = MagicMock()
+    mock_response.read.return_value = csv_content.encode("utf-8")
+    mock_response.__enter__.return_value = mock_response
+
+    with patch("urllib.request.urlopen", return_value=mock_response) as mock_open:
+        points = CboeProvider().fetch_macro_series(
+            "VIX", date(2026, 1, 1), date(2026, 7, 3)
+        )
+
+    assert len(points) == 2
+    assert points[0].series_id == "VIX"
+    assert points[0].provider == "cboe"
+    assert points[0].value == 17.5
+    assert points[0].publication_date.isoformat() == "2026-01-02T16:15:00-05:00"
+    assert points[1].publication_date.isoformat() == "2026-07-02T16:15:00-04:00"
+    assert "VIX_History.csv" in mock_open.call_args.args[0].full_url
+
+
+def test_cboe_provider_rejects_unknown_series() -> None:
+    with pytest.raises(ValueError, match="Unsupported Cboe series"):
+        CboeProvider().fetch_macro_series("VVIX", date(2026, 1, 1), date(2026, 2, 1))
 
 
 def test_fred_provider_parses_csv_correctly() -> None:
