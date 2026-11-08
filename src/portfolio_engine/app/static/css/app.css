@@ -6050,6 +6050,28 @@ summary:focus-visible {
   color: var(--text-secondary);
   padding: 20px;
 }
+
+.market-loading-state {
+  align-items: center;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  color: var(--text-secondary);
+  display: flex;
+  gap: 10px;
+  min-height: 104px;
+  padding: 20px;
+}
+
+.market-loading-state strong { color: var(--text-primary); }
+
+.market-loading-state::before {
+  background: var(--accent-primary);
+  border-radius: 50%;
+  content: "";
+  height: 9px;
+  width: 9px;
+}
 .market-catalog {
   display: grid;
   gap: 8px;

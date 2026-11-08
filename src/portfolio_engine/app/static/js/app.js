@@ -3595,6 +3595,10 @@ class PortfolioStudioApp {
       return;
     }
     const status = document.getElementById('market-data-status');
+    const groups = document.getElementById('market-indicator-groups');
+    if (groups) {
+      groups.innerHTML = '<div class="market-loading-state"><strong>Chargement des séries de marché…</strong><span>Les données locales et leurs disponibilités PIT sont vérifiées.</span></div>';
+    }
     try {
       const response = await fetch('/api/market-indicators');
       if (!response.ok) throw new Error('Échec du chargement des indicateurs de marché');
