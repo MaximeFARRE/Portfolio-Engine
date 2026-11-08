@@ -13,7 +13,7 @@ Objectif actuel : données et indicateurs descriptifs, reproductibles et PIT ;
 
 | Lot | Famille | État | Convention essentielle |
 |---|---|---|---|
-| P0 | Prix USD | livré | SPY rendement total reconstruit ; World `IWDA.L` USD capitalisant ; pas de remplissage. |
+| P0 | Prix USD | livré | World `IWDA.L` USD capitalisant, série centrale ; pas de remplissage. |
 | P0 | VIX | livré | CSV Cboe direct, 16:15 America/New_York ; percentiles 252/756 et VIX/RV20. |
 | P1 | Prix locaux | livré | EMA, SMA200 slope, 12–1, SMA50/200, risque, World, EWMA, Bollinger, high 252. |
 | P1 | BCE | livré | EUR/USD, €STR, courbe AAA 2Y/10Y/pente ; disponibilités BCE propres à chaque série. |
@@ -25,9 +25,11 @@ historiques : recherche/affichage, jamais preuve autonome de PIT révisé.
 
 ## Séries canoniques et disponibilité
 
+- `IWDA.L` : ETF World USD capitalisant ; proxy investissable documenté du
+  benchmark MSCI World Total Return et série centrale des indicateurs de prix.
 - `SPY` : barres Yahoo + corporate actions en `market_bars` /
-  `corporate_actions`; close de rendement total reconstruit localement.
-- `IWDA.L` : ETF World USD capitalisant, benchmark relatif World.
+  `corporate_actions`; utilisé uniquement comme dénominateur du ratio VIX/RV20,
+  qui décrit la volatilité implicite du S&P 500.
 - `VIX`, `VIX3M`, `VIX9D`, `VVIX` : `CboeProvider`, clôture disponible à
   16:15 heure de New York. Les ratios exigent les dates communes.
 - `ESTR` : BCE, J+1 TARGET après 09:00 CET.

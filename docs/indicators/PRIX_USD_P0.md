@@ -13,8 +13,8 @@ d'import n'est introduite.
 
 | Rôle | Symbole Yahoo | Nature | Convention de rendement |
 |---|---|---|---|
-| Actif actions US / dénominateur du ratio VIX-RV20 | `SPY` | ETF S&P 500 coté en USD | Clôtures et corporate actions Yahoo, série de rendement total reconstruite localement. |
-| Benchmark World du momentum relatif | `IWDA.L` | iShares Core MSCI World UCITS ETF USD (Acc) | Clôture de la part capitalisante en USD ; les distributions sont réinvesties dans la VL du fonds. |
+| Série centrale des indicateurs actions | `IWDA.L` | iShares Core MSCI World UCITS ETF USD (Acc) | Proxy investissable documenté du MSCI World Total Return ; clôture USD d'une part capitalisante. |
+| Dénominateur du ratio VIX-RV20 | `SPY` | ETF S&P 500 coté en USD | Clôtures et corporate actions Yahoo, série de rendement total reconstruite localement. |
 
 Yahoo est la source retenue pour ce lot malgré l'absence de millésimes
 historiques publiés. Les séries doivent donc conserver le fournisseur et la
@@ -52,10 +52,9 @@ validation de tracking difference et un libellé de proxy historique. Les frais,
 retenues fiscales, règles de rebalancement, horaires et calendriers peuvent
 différer.
 
-Le benchmark World requis par le momentum relatif est lui aussi USD. Il doit
-être une série World clairement définie et admissible selon ce même contrat ;
-il n'est pas une couverture de change ni une approximation de la performance
-future d'un portefeuille en EUR.
+`IWDA.L` est un proxy investissable du benchmark MSCI World Total Return, et
+non l'indice lui-même. Il n'est ni une couverture de change ni une approximation
+de la performance future d'un portefeuille en EUR.
 
 ## Conventions du moteur P0
 
@@ -65,8 +64,6 @@ n'emploie que la valeur courante et ses observations antérieures :
 
 - rendement et momentum à ``N`` séances : ``P[t] / P[t-N] - 1`` ;
 - SMA : moyenne des ``N`` derniers niveaux ; distance : ``P[t] / SMA[t] - 1`` ;
-- momentum relatif World : ``(1 + r_ETF) / (1 + r_World) - 1`` sur les mêmes
-  dates observées ;
 - volatilité réalisée : écart-type échantillonnal (`ddof=1`) des ``N`` derniers
   rendements simples, multiplié par ``sqrt(252)`` ;
 - RSI 14 : lissage de Wilder, initialisé après 14 variations ;
