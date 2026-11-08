@@ -42,7 +42,7 @@ ses millésimes.
 | `VIX3M`, `VIX9D`, `VVIX`, `VXEEM` | Aucun identifiant correspondant | — | `MANQUANT_REALISABLE` | Étudier un connecteur Cboe dédié, sans interpolation ni proxy silencieux. |
 | `ECB_ESTR` | `EcbProvider`, série BCE `EST.B.EU000A2X2A25.WT` | Historique BCE depuis 2019-10 ; flux réel validé du 2026-11-03 au 2026-11-05 | `EXISTANT_VALIDE` | Source officielle ; disponible le J+1 TARGET après la publication finale de 09:00 CET. Utilisable seulement à partir de 2019-10, pour une décision/exécution strictement postérieure à cette heure. |
 | `ECB_EURUSD` | `EcbProvider`, série BCE `EXR.D.USD.EUR.SP00.A` | Historique BCE depuis 1999-01 ; flux réel validé du 2026-11-03 au 2026-11-06 | `EXISTANT_VALIDE` | USD par EUR, référence publiée vers 16:00 CET ; par prudence PIT, disponible en backtest au J+1 TARGET. Indicateur de référence, jamais prix d'exécution. |
-| `ECB_ECB_EUR_YC` | Aucun connecteur de courbe BCE | — | `MANQUANT_REALISABLE` | Étudier les dimensions SDMX avant toute implémentation. |
+| `ECB_ECB_EUR_YC` | Aucun connecteur local ; dataset BCE `YC` qualifié | `YC` disponible depuis 2004-09-06, quotidien ouvré | `MANQUANT_REALISABLE` | Cible : courbe spot zéro-coupon AAA, `YC.B.U2.EUR.4F.G_N_A.SV_C_YM.SR_2Y` et `SR_10Y`, en % annuel. Rendements modélisés, pas prix tradables. |
 | `CASH_RATE_EUR_DAILY` | Aucun calcul dérivé | — | `MANQUANT_REALISABLE` | Ne pas dériver de rendement avant convention ACT/360 et calendrier TARGET explicites. |
 
 ## Contrôles effectués
@@ -79,10 +79,22 @@ ses millésimes.
   [€STR](https://www.ecb.europa.eu/stats/financial_markets_and_interest_rates/euro_short-term_rate/html/index.en.html),
   [change EUR](https://www.ecb.europa.eu/stats/exchange_rates/html/index.en.html).
 
+- La BCE documente le dataset `YC`, ses courbes estimées et sa couverture depuis
+  septembre 2004 : [méthodologie des courbes](https://data.ecb.europa.eu/methodology/yield-curves),
+  [série spot AAA 10 ans](https://data.ecb.europa.eu/data/datasets/YC/YC.B.U2.EUR.4F.G_N_A.SV_C_YM.SR_10Y).
+
   Pour EUR/USD, l'heure officielle étant « autour de » 16:00 et non une borne
   garantie, le provider décale volontairement l'accessibilité PIT au prochain
   jour TARGET. Cette référence BCE sert à l'analyse macro ; elle ne représente
   pas un prix négociable ni une instruction d'exécution.
+
+- La BCE publie le dataset `YC` chaque jour ouvré depuis le 6 septembre 2004.
+  La page méthodologique indique une mise à jour à 12:00 CET et précise qu'il
+  n'existe aucune observation lorsque la place de négociation est fermée. La
+  cible minimale est la pente `SR_10Y` moins `SR_2Y` de la courbe spot AAA de
+  la zone euro à composition changeante ; elle est estimée par Svensson à
+  partir d'obligations souveraines et ne représente donc pas une performance
+  d'obligation ou d'ETF.
 
 Une série passera à `EXISTANT_VALIDE` seulement après : source et unité vérifiées,
 calendrier de disponibilité testé, couverture suffisante pour l'usage ciblé,

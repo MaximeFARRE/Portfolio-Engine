@@ -16,6 +16,7 @@ de backtest tant que leur disponibilité et leurs millésimes ne sont pas qualif
 | Banque centrale / masse monétaire | `WALCL`, `WM2NS`, `ECBDFR`, `ECBMRRFR` | FRED | Diagnostics actuels | Calendrier, définition et révisions à confirmer série par série. |
 | FX EUR/USD | `DEXUSEU` | FRED | Monitor régional EUR/USD | Ne remplace pas la série BCE demandée ; convention et disponibilité à documenter. |
 | BCE officielle | `ESTR`, `EURUSD` | `EcbProvider` / API SDMX BCE | €STR admis dès 2019-10 ; EUR/USD dès 1999-01 | €STR est visible après 09:00 CET le J+1 TARGET ; EUR/USD, publié autour de 16:00, est décalé au J+1 TARGET par prudence PIT. |
+| Courbe souveraine euro | `ECB_ECB_EUR_YC` | Dataset BCE `YC`, API SDMX | À connecter ; historique depuis 2004-09-06 | Courbe spot Svensson, publication à 12:00 CET les jours ouvrés ; choisir explicitement AAA (`G_N_A`) ou tous émetteurs (`G_N_C`). |
 
 Les téléchargements FRED actuels passent par `FredProvider.fetch_macro_series`.
 Ils utilisent le CSV public actuel et attribuent une disponibilité générique :
@@ -42,6 +43,23 @@ TARGET ; cette heure n'étant pas une borne garantie, le provider l'expose au
 premier jour TARGET suivant. Le calendrier est le même que pour l'€STR et les
 tests contrôlent le passage de Pâques. Cette série peut être un indicateur macro
 ou de valorisation de référence, mais jamais un prix d'exécution FX.
+
+### Courbe souveraine euro — périmètre recommandé
+
+Le dataset officiel `YC` fournit des courbes spot, forward et par pour la zone
+euro à composition changeante (`U2`). Pour commencer, retenir deux séries spot
+AAA, en pourcentage annuel et estimation Svensson :
+
+- `YC.B.U2.EUR.4F.G_N_A.SV_C_YM.SR_2Y` ;
+- `YC.B.U2.EUR.4F.G_N_A.SV_C_YM.SR_10Y`.
+
+La pente 10Y–2Y sera calculée localement en points de pourcentage, sans
+interpolation des jours absents. La BCE indique une disponibilité quotidienne
+depuis le 6 septembre 2004 et une publication à 12:00 CET ; le futur connecteur
+devra stocker cette disponibilité et appliquer un filtre `as_of` strict.
+`G_N_A` désigne les obligations gouvernementales nominales des émetteurs AAA ;
+`G_N_C` (tous ratings) est une variante possible, mais ne doit pas être
+substituée silencieusement.
 
 ## Dépendances locales constatées
 
@@ -77,10 +95,14 @@ ou de valorisation de référence, mais jamais un prix d'exécution FX.
 - FRED confirme la restriction de trois ans à compter d'avril 2026 pour l'OAS HY
   ICE BofA et ses conditions de réutilisation :
   [BAMLH0A0HYM2](https://fred.stlouisfed.org/series/BAMLH0A0HYM2).
+- La BCE documente le dataset `YC`, les courbes Svensson et la disponibilité
+  depuis le 6 septembre 2004 : [méthodologie](https://data.ecb.europa.eu/methodology/yield-curves),
+  [série AAA 10 ans](https://data.ecb.europa.eu/data/datasets/YC/YC.B.U2.EUR.4F.G_N_A.SV_C_YM.SR_10Y).
 
 ## Prochaine porte de promotion
 
 Avant de promouvoir une série existante dans un backtest, ajouter des tests
 offline couvrant sa date/heure réelle de publication, le comportement à une
 révision, le décalage vers l'exécution suivante et l'absence de fuite future.
-Les connecteurs BCE et Cboe restent l'étape suivante, séparée de ces corrections.
+Le connecteur BCE `YC` reste l'étape suivante, séparée de ces corrections ; le
+connecteur Cboe viendra ensuite pour les volatilités absentes.
