@@ -11,6 +11,7 @@ from portfolio_engine.analytics.commodity_monitor import (
     compute_real_price_series,
     compute_relative_ratios,
 )
+from portfolio_engine.analytics.price_indicators import calculate_price_indicators
 from portfolio_engine.analytics.regional_equity import (
     RegionalEquityMonitorResult,
     RegionalEquityProfile,
@@ -49,6 +50,7 @@ __all__ = [
     "annualized_arithmetic_return",
     "annualized_volatility",
     "cagr",
+    "calculate_price_indicators",
     "calculate_percentile_vs_history",
     "calculate_zscore_vs_history",
     "calmar_ratio",
