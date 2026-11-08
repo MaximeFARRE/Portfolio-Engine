@@ -80,3 +80,28 @@ def compute_total_return_series(
         name=f"{raw_prices.name or 'Asset'}_TR",
         dtype=float,
     )
+
+
+def adjust_ohlc_to_total_return(
+    raw_ohlc: pd.DataFrame,
+    total_return_close: pd.Series[float],
+) -> pd.DataFrame:
+    """Put raw OHLC bars on the scale of a same-date total-return close.
+
+    The adjustment factor is ``total_return_close / raw close`` for each
+    observed session. It keeps all OHLC components coherent with the adjusted
+    close and never fills missing observations.
+    """
+    required_columns = {"open", "high", "low", "close"}
+    if not required_columns.issubset(raw_ohlc.columns):
+        raise ValueError("raw_ohlc must contain open, high, low and close")
+    if not raw_ohlc.index.equals(total_return_close.index):
+        raise ValueError("raw_ohlc and total_return_close must share an index")
+
+    ohlc = raw_ohlc.loc[:, ["open", "high", "low", "close"]].astype(float)
+    total_return = total_return_close.astype(float)
+    valid = ohlc.notna().all(axis=1) & total_return.notna() & (ohlc["close"] > 0.0)
+    adjusted = pd.DataFrame(np.nan, index=ohlc.index, columns=ohlc.columns)
+    factors = total_return.loc[valid] / ohlc.loc[valid, "close"]
+    adjusted.loc[valid] = ohlc.loc[valid].mul(factors, axis=0)
+    return adjusted

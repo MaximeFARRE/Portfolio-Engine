@@ -53,9 +53,13 @@ except (ImportError, ModuleNotFoundError):
     get_default_datastore = None  # type: ignore[assignment]
 
 try:
-    from portfolio_engine.data.total_return import compute_total_return_series
+    from portfolio_engine.data.total_return import (
+        adjust_ohlc_to_total_return,
+        compute_total_return_series,
+    )
 except (ImportError, ModuleNotFoundError):
     compute_total_return_series = None  # type: ignore[assignment]
+    adjust_ohlc_to_total_return = None  # type: ignore[assignment]
 from portfolio_engine.data.fx import (
     MissingFxRateError,
     get_fx_rate,
@@ -106,6 +110,7 @@ __all__ = [
     "get_instrument_currency",
     "StooqProvider",
     "TradingViewCalendarProvider",
+    "adjust_ohlc_to_total_return",
     "compute_total_return_series",
     "validate_isin",
     "YahooProvider",
