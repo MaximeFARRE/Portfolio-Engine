@@ -1764,8 +1764,8 @@ def _derive_euro_aaa_yield_curve_slope(
 def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
     """Return read-only quantitative market indicators from locally stored data.
 
-    The endpoint intentionally never downloads Yahoo prices.  Asset indicators
-    are descriptive until their source is promoted to a versioned PIT feed.
+    SPY and IWDA.L are loaded through the existing market-data cache.  Their
+    total-return levels come from stored Yahoo closes and corporate actions.
     """
     from portfolio_engine.analytics import (
         calculate_price_indicators,
@@ -1780,17 +1780,9 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
     except Exception as err:
         logger.warning("Could not refresh direct Cboe VIX: %s", err)
 
-    def daily_levels(symbol: str) -> pd.Series[float]:
-        raw = store.get_prices(symbol, field="close")
-        if not isinstance(raw, pd.Series) or raw.empty:
-            return pd.Series(dtype=float)
-        levels = pd.to_numeric(raw, errors="coerce").dropna()
-        if levels.empty:
-            return pd.Series(dtype=float)
-        levels.index = pd.to_datetime(levels.index, utc=True).normalize()
-        return levels.groupby(levels.index).last().sort_index()
-
-    def metric(key: str, label: str, value: float | None, unit: str, note: str) -> dict[str, Any]:
+    def metric(
+        key: str, label: str, value: float | None, unit: str, note: str
+    ) -> dict[str, Any]:
         return {"key": key, "label": label, "value": value, "unit": unit, "note": note}
 
     vix_frame = store.get_macro_series("VIX")
@@ -1799,49 +1791,198 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
     if not vix_frame.empty:
         vix_index = pd.to_datetime(vix_frame["observation_date"], utc=True)
         vix = pd.Series(vix_frame["value"].to_numpy(dtype=float), index=vix_index)
-        latest_publication = pd.to_datetime(vix_frame["publication_date"], utc=True).max()
-        vix_as_of = latest_publication.isoformat() if pd.notna(latest_publication) else None
+        latest_publication = pd.to_datetime(
+            vix_frame["publication_date"], utc=True
+        ).max()
+        vix_as_of = (
+            latest_publication.isoformat()
+            if pd.notna(latest_publication)
+            else None
+        )
 
-    spy = daily_levels("SPY")
-    world = daily_levels("IWDA.L")
+    spy = pd.Series(dtype=float)
+    world = pd.Series(dtype=float)
+    spy_price = pd.Series(dtype=float)
+    try:
+        market_prices, total_return_prices = store.get_aligned_prices(
+            ["SPY", "IWDA.L"], date(1993, 1, 1), today
+        )
+        spy = total_return_prices["SPY"]
+        world = total_return_prices["IWDA.L"]
+        spy_price = market_prices["SPY"]
+    except Exception as err:
+        logger.warning("Could not refresh canonical P0 market series: %s", err)
+
     price_metrics: list[dict[str, Any]] = []
     if len(spy) >= 252:
-        indicators = calculate_price_indicators(spy, world if len(world) >= 252 else None)
+        indicators = calculate_price_indicators(
+            spy, world if len(world) >= 252 else None
+        )
         latest = indicators.iloc[-1]
         price_metrics = [
-            metric("return_20d", "Rendement 20 séances", _finite(latest.get("return_20d")), "%", "SPY · clôture Yahoo non versionnée"),
-            metric("distance_sma_50d", "Distance SMA 50", _finite(latest.get("distance_sma_50d")), "%", "SPY · clôture Yahoo non versionnée"),
-            metric("absolute_momentum_252d", "Momentum 252 séances", _finite(latest.get("absolute_momentum_252d")), "%", "SPY · clôture Yahoo non versionnée"),
-            metric("realized_volatility_20d", "Volatilité réalisée 20", _finite(latest.get("realized_volatility_20d")), "% annualisé", "252 séances · ddof=1"),
-            metric("rsi_14d", "RSI 14 Wilder", _finite(latest.get("rsi_14d")), "points", "Wilder · sans remplissage"),
-            metric("drawdown_ath", "Drawdown ATH", _finite(latest.get("drawdown_ath")), "%", "Depuis le plus haut historique"),
+            *[
+                metric(
+                    f"return_{window}d",
+                    f"Rendement {window} séances",
+                    _finite(latest.get(f"return_{window}d")),
+                    "%",
+                    "SPY · rendement total Yahoo reconstruit",
+                )
+                for window in (1, 5, 20, 60, 126, 252)
+            ],
+            *[
+                metric(
+                    f"sma_{window}d",
+                    f"SMA {window}",
+                    _finite(latest.get(f"sma_{window}d")),
+                    "USD",
+                    "SPY · niveau de rendement total",
+                )
+                for window in (20, 50, 100, 200)
+            ],
+            *[
+                metric(
+                    f"distance_sma_{window}d",
+                    f"Distance SMA {window}",
+                    _finite(latest.get(f"distance_sma_{window}d")),
+                    "%",
+                    "SPY · rendement total Yahoo reconstruit",
+                )
+                for window in (50, 200)
+            ],
+            *[
+                metric(
+                    f"absolute_momentum_{window}d",
+                    f"Momentum {window} séances",
+                    _finite(latest.get(f"absolute_momentum_{window}d")),
+                    "%",
+                    "SPY · rendement total Yahoo reconstruit",
+                )
+                for window in (21, 63, 126, 252)
+            ],
+            *[
+                metric(
+                    f"relative_momentum_world_{window}d",
+                    f"Relatif World {window}",
+                    _finite(latest.get(f"relative_momentum_world_{window}d")),
+                    "%",
+                    "SPY vs IWDA.L · dates communes",
+                )
+                for window in (21, 63, 126, 252)
+            ],
+            *[
+                metric(
+                    f"realized_volatility_{window}d",
+                    f"Volatilité réalisée {window}",
+                    _finite(latest.get(f"realized_volatility_{window}d")),
+                    "% annualisé",
+                    "252 séances · ddof=1",
+                )
+                for window in (10, 20, 60, 126)
+            ],
+            metric(
+                "rsi_14d",
+                "RSI 14 Wilder",
+                _finite(latest.get("rsi_14d")),
+                "points",
+                "Wilder · sans remplissage",
+            ),
+            *[
+                metric(
+                    f"zscore_{window}d",
+                    f"Z-score {window}",
+                    _finite(latest.get(f"zscore_{window}d")),
+                    "écarts-types",
+                    "SPY · niveau de rendement total",
+                )
+                for window in (60, 120)
+            ],
+            metric(
+                "drawdown_ath",
+                "Drawdown ATH",
+                _finite(latest.get("drawdown_ath")),
+                "%",
+                "Depuis le plus haut historique",
+            ),
+            metric(
+                "drawdown_252d",
+                "Drawdown 252 séances",
+                _finite(latest.get("drawdown_252d")),
+                "%",
+                "Depuis le plus haut glissant",
+            ),
         ]
-        if "relative_momentum_world_252d" in latest:
-            price_metrics.append(metric("relative_momentum_world_252d", "Relatif World 252", _finite(latest.get("relative_momentum_world_252d")), "%", "SPY vs IWDA.L · dates communes"))
 
     vix_metrics: list[dict[str, Any]] = []
     if not vix.empty:
-        vix_metrics.append(metric("vix", "VIX Cboe", _finite(vix.iloc[-1]), "points", "Clôture Cboe · disponible 16:15 ET"))
-        if len(spy) >= 20:
-            vix_indicators = calculate_vix_indicators(vix, spy)
+        vix_metrics.append(
+            metric(
+                "vix",
+                "VIX Cboe",
+                _finite(vix.iloc[-1]),
+                "points",
+                "Clôture Cboe · disponible 16:15 ET",
+            )
+        )
+        if len(spy_price) >= 20:
+            vix_indicators = calculate_vix_indicators(vix, spy_price)
             latest_vix = vix_indicators.iloc[-1]
             vix_metrics.extend([
-                metric("vix_percentile_252d", "Percentile VIX 252", _finite(latest_vix["vix_percentile_252d"]), "%", "Rang empirique rétrospectif"),
-                metric("vix_percentile_756d", "Percentile VIX 756", _finite(latest_vix["vix_percentile_756d"]), "%", "Rang empirique rétrospectif"),
-                metric("vix_to_sp500_rv20", "VIX / RV20 S&P 500", _finite(latest_vix["vix_to_sp500_rv20"]), "x", "VIX décimal / vol. réalisée annualisée"),
+                metric(
+                    "vix_percentile_252d",
+                    "Percentile VIX 252",
+                    _finite(latest_vix["vix_percentile_252d"]),
+                    "%",
+                    "Rang empirique rétrospectif",
+                ),
+                metric(
+                    "vix_percentile_756d",
+                    "Percentile VIX 756",
+                    _finite(latest_vix["vix_percentile_756d"]),
+                    "%",
+                    "Rang empirique rétrospectif",
+                ),
+                metric(
+                    "vix_to_sp500_rv20",
+                    "VIX / RV20 S&P 500",
+                    _finite(latest_vix["vix_to_sp500_rv20"]),
+                    "x",
+                    "VIX décimal / vol. réalisée annualisée",
+                ),
             ])
 
     return {
         "status": "available" if price_metrics or vix_metrics else "partial",
         "as_of": vix_as_of,
         "groups": [
-            {"id": "price", "title": "Tendance, momentum & risque", "status": "research_only", "metrics": price_metrics, "empty_reason": "Historique SPY local insuffisant."},
-            {"id": "volatility", "title": "Volatilité & stress", "status": "pit_vix_research_sp500", "metrics": vix_metrics, "empty_reason": "VIX Cboe ou clôtures S&P 500 locales indisponibles."},
+            {
+                "id": "price",
+                "title": "Tendance, momentum & risque",
+                "status": "research_only",
+                "metrics": price_metrics,
+                "empty_reason": "Historique SPY / IWDA.L insuffisant.",
+            },
+            {
+                "id": "volatility",
+                "title": "Volatilité & stress",
+                "status": "pit_vix_research_sp500",
+                "metrics": vix_metrics,
+                "empty_reason": "VIX Cboe ou clôtures S&P 500 indisponibles.",
+            },
         ],
         "catalog": [
-            "Rendements 1/5/20/60/126/252", "SMA 20/50/100/200 et distances", "Momentum absolu et relatif World", "Volatilité réalisée 10/20/60/126", "RSI Wilder 14, z-scores 60/120, drawdowns ATH/252", "VIX Cboe, percentiles 252/756, VIX/RV20",
+            "Rendements 1/5/20/60/126/252",
+            "SMA 20/50/100/200 et distances",
+            "Momentum absolu et relatif World",
+            "Volatilité réalisée 10/20/60/126",
+            "RSI Wilder 14, z-scores 60/120, drawdowns ATH/252",
+            "VIX Cboe, percentiles 252/756, VIX/RV20",
         ],
-        "source_note": "VIX : Cboe direct PIT. Prix SPY/IWDA.L : Yahoo local non versionné, affichage descriptif seulement.",
+        "source_note": (
+            "VIX : Cboe direct PIT. SPY / IWDA.L : clôtures et corporate actions "
+            "Yahoo mises en cache ; rendement total reconstruit localement, "
+            "affichage de recherche."
+        ),
     }
 
 
