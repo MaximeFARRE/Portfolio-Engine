@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 from typing import Any, cast
 
@@ -87,6 +88,8 @@ from portfolio_engine.app.services import (
     run_tournament_service,
 )
 
+logger = logging.getLogger(__name__)
+
 app = FastAPI(
     title="Portfolio Engine Studio API",
     description="Quantitative Research, Risk & Optimization API.",
@@ -136,7 +139,10 @@ def api_market_indicators() -> dict[str, Any]:
     """Return read-only quantitative market indicators and data-quality labels."""
     try:
         result = get_market_indicators_service()
-        materialize_market_features_service(refresh_inputs=False)
+        try:
+            materialize_market_features_service(refresh_inputs=False)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Could not materialize market features: %s", exc)
         return result
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
