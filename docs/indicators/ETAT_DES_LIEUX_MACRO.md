@@ -2,8 +2,8 @@
 
 **Périmètre :** audit local initial des séries macro du registre ETF.
 **Date d'audit :** 2026-11-07.
-**Statut du document :** phase A uniquement. Aucun provider, schéma, calcul ou
-stratégie n'a été modifié.
+**Statut du document :** audit historique, complété par les lots P0/P1 livrés.
+Pour l'état canonique compact, lire `docs/indicators/README.md`.
 
 ## Décision de qualification
 
@@ -38,23 +38,24 @@ ses millésimes.
 | `FRED_UNRATE` | `UNRATE`, FRED + ALFRED partiel | FRED 1960-01 → 2026-09 ; ALFRED 1950-1959 | `EXISTANT_A_CORRIGER` | Même exigence de millésimes que CPI. |
 | `FRED_BAMLH0A0HYM2` | FRED | 2023-10-10 → 2026-10-23, 805 lignes | `EXISTANT_A_CORRIGER` | Descriptif/récent uniquement ; interdit pour backtest long. |
 | `FRED_BAMLHE00EHYIOAS` | FRED | 2023-10-10 → 2026-10-23, 805 lignes | `EXISTANT_A_CORRIGER` | Descriptif/récent uniquement ; interdit pour backtest long. |
-| `VIX` | `VIXCLS`, FRED | 1990-01-02 → 2026-10-23, 9 604 lignes | `EXISTANT_A_CORRIGER` | Indicateur affiché ; source Cboe, heure de disponibilité et contrôle direct à valider. |
-| `VIX3M`, `VIX9D`, `VVIX`, `VXEEM` | Aucun identifiant correspondant | — | `MANQUANT_REALISABLE` | Étudier un connecteur Cboe dédié, sans interpolation ni proxy silencieux. |
+| `VIX` | `CboeProvider`, `VIX_History.csv` | depuis 1990-01 | `EXISTANT_VALIDE` | Clôture Cboe, disponibilité PIT 16:15 ET ; percentiles et VIX/RV20 locaux. |
+| `VIX3M`, `VIX9D`, `VVIX` | `CboeProvider`, CSV Cboe dédiés | 2009-09 / 2011-01 / 2006-03 | `EXISTANT_VALIDE` | Clôtures PIT 16:15 ET ; ratios locaux sur dates communes. |
+| `VXEEM` | Aucun identifiant correspondant | — | `MANQUANT_REALISABLE` | Ne pas substituer une série voisine. |
 | `ECB_ESTR` | `EcbProvider`, série BCE `EST.B.EU000A2X2A25.WT` | Historique BCE depuis 2019-10 ; flux réel validé du 2026-11-03 au 2026-11-05 | `EXISTANT_VALIDE` | Source officielle ; disponible le J+1 TARGET après la publication finale de 09:00 CET. Utilisable seulement à partir de 2019-10, pour une décision/exécution strictement postérieure à cette heure. |
 | `ECB_EURUSD` | `EcbProvider`, série BCE `EXR.D.USD.EUR.SP00.A` | Historique BCE depuis 1999-01 ; flux réel validé du 2026-11-03 au 2026-11-06 | `EXISTANT_VALIDE` | USD par EUR, référence publiée vers 16:00 CET ; par prudence PIT, disponible en backtest au J+1 TARGET. Indicateur de référence, jamais prix d'exécution. |
-| `ECB_ECB_EUR_YC` | Aucun connecteur local ; dataset BCE `YC` qualifié | `YC` disponible depuis 2004-09-06, quotidien ouvré | `MANQUANT_REALISABLE` | Cible : courbe spot zéro-coupon AAA, `YC.B.U2.EUR.4F.G_N_A.SV_C_YM.SR_2Y` et `SR_10Y`, en % annuel. Rendements modélisés, pas prix tradables. |
+| `ECB_EUR_YC_2Y`, `ECB_EUR_YC_10Y` | `EcbProvider`, dataset BCE `YC` | depuis 2004-09-06, quotidien ouvré | `EXISTANT_VALIDE` | Spot AAA 2Y/10Y, publication 12:00 CET ; pente locale non persistée. |
 | `CASH_RATE_EUR_DAILY` | Aucun calcul dérivé | — | `MANQUANT_REALISABLE` | Ne pas dériver de rendement avant convention ACT/360 et calendrier TARGET explicites. |
 
-### Qualification Cboe VIX — lot P0
+### Qualification Cboe VIX — lot P0 livré
 
-La source primaire retenue pour le prochain connecteur est le CSV quotidien
+La source primaire est le CSV quotidien
 officiel Cboe `VIX_History.csv`, qui publie les clôtures du VIX de 1990 à
 aujourd'hui. Un contrôle sans écriture le 2026-11-08 retourne 9 312 lignes,
 avec les colonnes `DATE`, `OPEN`, `HIGH`, `LOW`, `CLOSE` et une première date
 au 1990-01-02.
 
 Cboe documente le calcul et la dissémination du VIX pendant la session RTH
-jusqu'à 16:15 ET. Le connecteur devra donc affecter à chaque clôture quotidienne
+jusqu'à 16:15 ET. Le connecteur affecte donc à chaque clôture quotidienne
 une disponibilité PIT à 16:15 heure de New York le jour d'observation, en
 tenant compte du changement d'heure. Cette convention interdit toute décision
 fondée sur la clôture avant cette heure ; la décision d'exécution relèvera

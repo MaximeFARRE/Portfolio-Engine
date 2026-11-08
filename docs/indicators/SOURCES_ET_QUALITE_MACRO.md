@@ -1,6 +1,7 @@
 # Sources, qualité et consommateurs — macro locale
 
-**Périmètre :** application locale uniquement, audit du 2026-11-07.
+**Périmètre :** application locale uniquement, audit du 2026-11-07 complété
+par les lots P0/P1. L'état compact canonique est `docs/indicators/README.md`.
 **Décision générale :** les séries FRED actuellement chargées sont admises pour
 le diagnostic et l'affichage courant. Elles ne sont pas admises comme entrées
 de backtest tant que leur disponibilité et leurs millésimes ne sont pas qualifiés.
@@ -9,14 +10,15 @@ de backtest tant que leur disponibilité et leurs millésimes ne sont pas qualif
 
 | Famille | Séries locales | Source stockée | Usage actuel admis | Limite bloquante |
 |---|---|---|---|---|
-| Marché US | `DGS*`, `T10Y2Y`, `T10Y3M`, `DFII10`, `T5YIE`, `VIXCLS`, `DTWEXBGS` | FRED | Affichage, diagnostics contemporains | Heure de disponibilité générique dans `FredProvider`; provenance Cboe non directe pour VIX. |
+| Marché US | `DGS*`, `T10Y2Y`, `T10Y3M`, `DFII10`, `T5YIE`, `DTWEXBGS` | FRED | Affichage, diagnostics contemporains | Heure de disponibilité générique dans `FredProvider`. |
+| Volatilité implicite US | `VIX`, `VIX3M`, `VIX9D`, `VVIX` | CSV officiels Cboe | Affichage descriptif PIT | Disponibilité uniforme 16:15 ET ; pas de millésimes intraday. |
 | Macro révisable | `CPIAUCSL`, `UNRATE`, `INDPRO`, `PCEPILFE`, `FEDFUNDS` | FRED, ALFRED très partiel | Affichage descriptif | Pas de chaîne de millésimes moderne couvrant la période de recherche. |
 | Conditions financières | `NFCI`, `ANFCI` | FRED | Affichage descriptif | Publication mercredi pour la semaine précédente et révisions non encodées par le provider actuel. |
 | Crédit ICE | `BAML*`, dont HY US / Europe | FRED | Observation récente uniquement | Historique FRED de trois ans et conditions de réutilisation ICE. |
 | Banque centrale / masse monétaire | `WALCL`, `WM2NS`, `ECBDFR`, `ECBMRRFR` | FRED | Diagnostics actuels | Calendrier, définition et révisions à confirmer série par série. |
 | FX EUR/USD | `DEXUSEU` | FRED | Monitor régional EUR/USD | Ne remplace pas la série BCE demandée ; convention et disponibilité à documenter. |
 | BCE officielle | `ESTR`, `EURUSD` | `EcbProvider` / API SDMX BCE | €STR admis dès 2019-10 ; EUR/USD dès 1999-01 | €STR est visible après 09:00 CET le J+1 TARGET ; EUR/USD, publié autour de 16:00, est décalé au J+1 TARGET par prudence PIT. |
-| Courbe souveraine euro | `ECB_ECB_EUR_YC` | Dataset BCE `YC`, API SDMX | À connecter ; historique depuis 2004-09-06 | Courbe spot Svensson, publication à 12:00 CET les jours ouvrés ; choisir explicitement AAA (`G_N_A`) ou tous émetteurs (`G_N_C`). |
+| Courbe souveraine euro | `ECB_EUR_YC_2Y`, `ECB_EUR_YC_10Y` | Dataset BCE `YC`, API SDMX | Affichage/PIT BCE | Courbe spot AAA Svensson, publication 12:00 CET ; pente locale non persistée. |
 
 Les téléchargements FRED actuels passent par `FredProvider.fetch_macro_series`.
 Ils utilisent le CSV public actuel et attribuent une disponibilité générique :
@@ -53,10 +55,9 @@ AAA, en pourcentage annuel et estimation Svensson :
 - `YC.B.U2.EUR.4F.G_N_A.SV_C_YM.SR_2Y` ;
 - `YC.B.U2.EUR.4F.G_N_A.SV_C_YM.SR_10Y`.
 
-La pente 10Y–2Y sera calculée localement en points de pourcentage, sans
-interpolation des jours absents. La BCE indique une disponibilité quotidienne
-depuis le 6 septembre 2004 et une publication à 12:00 CET ; le futur connecteur
-devra stocker cette disponibilité et appliquer un filtre `as_of` strict.
+La pente 10Y–2Y est calculée localement en points de pourcentage, sans
+interpolation des jours absents. Le connecteur stocke la disponibilité BCE à
+12:00 CET et le filtre `as_of` reste strict.
 `G_N_A` désigne les obligations gouvernementales nominales des émetteurs AAA ;
 `G_N_C` (tous ratings) est une variante possible, mais ne doit pas être
 substituée silencieusement. La pente `ECB_EUR_YC_10Y2Y` est désormais calculée
@@ -106,5 +107,5 @@ publication ; elle n'est jamais persistée dans `macro_series`.
 Avant de promouvoir une série existante dans un backtest, ajouter des tests
 offline couvrant sa date/heure réelle de publication, le comportement à une
 révision, le décalage vers l'exécution suivante et l'absence de fuite future.
-Le connecteur BCE `YC` reste l'étape suivante, séparée de ces corrections ; le
-connecteur Cboe viendra ensuite pour les volatilités absentes.
+Les connecteurs BCE `YC` et Cboe sont livrés. Les connecteurs supplémentaires
+exigent le même niveau de qualification.

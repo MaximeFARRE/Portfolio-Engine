@@ -35,6 +35,6 @@ chaque date, seules la valeur courante et les valeurs antérieures sont admises.
 Les séries ETF/World sont jointes uniquement sur leurs dates communes ; aucune
 valeur n'est remplie, interpolée ou interprétée comme une règle de trading.
 
-Les indicateurs du registre exigeant des OHLC ajustés cohérents, des Cboe
-additionnels, de la breadth, des holdings, ou des millésimes FRED restent hors
-de ce lot et conservent leur statut conditionnel.
+ADX/ATR et les Cboe additionnels ont leur contrat dédié et sont livrés. Restent
+conditionnels : breadth, holdings historiques et séries FRED/ALFRED sans
+calendrier de publication et millésimes complets.
