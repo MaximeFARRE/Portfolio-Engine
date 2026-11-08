@@ -171,6 +171,31 @@ def test_data_store_routes_vix_to_cboe_with_close_availability() -> None:
     assert after_close.iloc[0]["provider"] == "cboe"
 
 
+def test_data_store_routes_vix9d_to_cboe_with_close_availability() -> None:
+    store = DataStore()
+    point = MacroPoint(
+        series_id="VIX9D",
+        observation_date=date(2026, 1, 2),
+        publication_date=datetime(2026, 1, 2, 21, 15, tzinfo=UTC),
+        value=22.5,
+        provider="cboe",
+    )
+
+    with patch(
+        "portfolio_engine.data.providers.CboeProvider.fetch_macro_series",
+        return_value=[point],
+    ) as fetch:
+        store.ensure_macro_series("VIX9D", "2026-01-01", "2026-01-03")
+
+    fetch.assert_called_once_with("VIX9D", date(2026, 1, 1), date(2026, 1, 3))
+    assert store.get_macro_series(
+        "VIX9D", as_of=datetime(2026, 1, 2, 21, 14, tzinfo=UTC)
+    ).empty
+    assert store.get_macro_series(
+        "VIX9D", as_of=datetime(2026, 1, 2, 21, 15, tzinfo=UTC)
+    ).iloc[0]["value"] == 22.5
+
+
 def test_data_store_isolates_concurrent_macro_reads_by_thread() -> None:
     store = DataStore()
     expected_values = {
