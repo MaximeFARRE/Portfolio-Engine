@@ -614,6 +614,8 @@ def test_macro_regimes_exposes_ecb_series_with_availability_notes() -> None:
     ecb_points = {
         "ESTR": 2.442,
         "EURUSD": 1.1165,
+        "ECB_EUR_YC_2Y": 2.15,
+        "ECB_EUR_YC_10Y": 3.12,
     }
 
     class EcbMacroStore:
@@ -637,6 +639,8 @@ def test_macro_regimes_exposes_ecb_series_with_availability_notes() -> None:
     assert indicators["EURUSD"].unit == "USD par EUR"
     assert indicators["EURUSD"].availability_note is not None
     assert "J+1 TARGET" in indicators["EURUSD"].availability_note
+    assert indicators["ECB_EUR_YC_10Y"].source == "BCE (Data Portal)"
+    assert "12:00 CET" in indicators["ECB_EUR_YC_10Y"].availability_note
 
 
 def test_vix_history_endpoint() -> None:

@@ -1799,6 +1799,24 @@ def compute_macro_regimes(data_store: Any = None) -> MacroRegimeAnalysis:
                 "Publiée vers 16:00 CET ; disponible en backtest au J+1 TARGET par prudence PIT."
             ),
         },
+        {
+            "id": "ECB_EUR_YC_2Y",
+            "name": "Courbe souveraine euro AAA — Spot 2 ans",
+            "category": "Taux & Courbe",
+            "unit": "% annuel",
+            "frequency": "Journalier ouvré",
+            "source": "BCE (Data Portal)",
+            "availability_note": "Publication BCE à 12:00 CET ; filtre PIT à partir de cette heure.",
+        },
+        {
+            "id": "ECB_EUR_YC_10Y",
+            "name": "Courbe souveraine euro AAA — Spot 10 ans",
+            "category": "Taux & Courbe",
+            "unit": "% annuel",
+            "frequency": "Journalier ouvré",
+            "source": "BCE (Data Portal)",
+            "availability_note": "Publication BCE à 12:00 CET ; filtre PIT à partir de cette heure.",
+        },
         # Famille 2 : Inflation & Anticipations
         {
             "id": "CPIAUCSL",
@@ -2008,6 +2026,9 @@ def compute_macro_regimes(data_store: Any = None) -> MacroRegimeAnalysis:
             status_color = "#2563EB"
         elif sid == "EURUSD":
             status_label = "Référence BCE (J+1 TARGET en backtest)"
+            status_color = "#2563EB"
+        elif sid in {"ECB_EUR_YC_2Y", "ECB_EUR_YC_10Y"}:
+            status_label = "Courbe BCE (publication 12:00 CET)"
             status_color = "#2563EB"
         elif sid == "VIXCLS":
             if latest_val < 16.0:
