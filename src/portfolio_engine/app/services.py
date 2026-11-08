@@ -1844,9 +1844,11 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
         logger.warning("Could not refresh canonical P0 market series: %s", err)
 
     price_metrics: list[dict[str, Any]] = []
+    p1_trend_metrics: list[dict[str, Any]] = []
+    p1_risk_metrics: list[dict[str, Any]] = []
     if len(spy) >= 252:
         indicators = calculate_price_indicators(
-            spy, world if len(world) >= 252 else None
+            spy, world if len(world) >= 252 else None, include_p1=True
         )
         latest = indicators.iloc[-1]
         price_metrics = [
@@ -1941,6 +1943,116 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
                 "%",
                 "Depuis le plus haut glissant",
             ),
+        ]
+        p1_trend_metrics = [
+            *[
+                metric(
+                    f"ema_{window}d",
+                    f"EMA {window}",
+                    _finite(latest.get(f"ema_{window}d")),
+                    "USD",
+                    "SPY · rendement total Yahoo reconstruit",
+                )
+                for window in (12, 26, 50, 200)
+            ],
+            *[
+                metric(
+                    f"sma_200_slope_{window}d",
+                    f"Pente SMA200 · {window} séances",
+                    _finite(latest.get(f"sma_200_slope_{window}d")),
+                    "%",
+                    "Variation relative de la SMA200",
+                )
+                for window in (20, 60)
+            ],
+            metric(
+                "momentum_12_1m",
+                "Momentum 12–1 mois",
+                _finite(latest.get("momentum_12_1m")),
+                "%",
+                "Les 21 dernières séances sont exclues",
+            ),
+            metric(
+                "ma_cross_50_200",
+                "Écart SMA50 / SMA200",
+                _finite(latest.get("ma_cross_50_200")),
+                "%",
+                "Valeur continue, sans signal d'allocation",
+            ),
+            *[
+                metric(
+                    f"momentum_acceleration_{window}d",
+                    f"Accélération momentum · {window}",
+                    _finite(latest.get(f"momentum_acceleration_{window}d")),
+                    "%",
+                    "Variation du rendement 20 séances",
+                )
+                for window in (20, 60)
+            ],
+            metric(
+                "bollinger_zscore_20d",
+                "Z-score Bollinger 20",
+                _finite(latest.get("bollinger_zscore_20d")),
+                "écarts-types",
+                "Niveau versus SMA20 · ddof=1",
+            ),
+            metric(
+                "distance_high_252d",
+                "Distance au plus haut 252",
+                _finite(latest.get("distance_high_252d")),
+                "%",
+                "Même niveau que le drawdown 252j P0",
+            ),
+        ]
+        p1_risk_metrics = [
+            *[
+                metric(
+                    f"downside_volatility_{window}d",
+                    f"Semi-volatilité baissière {window}",
+                    _finite(latest.get(f"downside_volatility_{window}d")),
+                    "% annualisé",
+                    "Cible 0 · 252 séances",
+                )
+                for window in (20, 60)
+            ],
+            *[
+                metric(
+                    f"volatility_of_volatility_{window}d",
+                    f"Vol-of-vol RV20 · {window}",
+                    _finite(latest.get(f"volatility_of_volatility_{window}d")),
+                    "points de volatilité",
+                    "Écart-type échantillonnal de RV20",
+                )
+                for window in (20, 60)
+            ],
+            *[
+                metric(
+                    f"{statistic}_world_{window}d",
+                    f"{label} World · {window}",
+                    _finite(latest.get(f"{statistic}_world_{window}d")),
+                    "x" if statistic == "beta" else "corrélation",
+                    "SPY vs IWDA.L · rendements sur dates communes",
+                )
+                for statistic, label in (("correlation", "Corrélation"), ("beta", "Bêta"))
+                for window in (60, 120, 252)
+            ],
+            metric(
+                "ewma_volatility_lambda_094",
+                "Volatilité EWMA λ=.94",
+                _finite(latest.get("ewma_volatility_lambda_094")),
+                "% annualisé",
+                "Initialisation après 20 rendements",
+            ),
+            *[
+                metric(
+                    f"risk_adjusted_momentum_{window}d",
+                    f"Momentum ajusté du risque · {window}",
+                    _finite(latest.get(f"risk_adjusted_momentum_{window}d")),
+                    "ratio",
+                    "Momentum annualisé / volatilité de même horizon",
+                )
+                for window in (63, 126)
+            ],
         ]
 
     vix_metrics: list[dict[str, Any]] = []
@@ -2090,6 +2202,20 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
                 "empty_reason": "VIX Cboe ou clôtures S&P 500 indisponibles.",
             },
             {
+                "id": "price_p1_trend",
+                "title": "P1 · Tendance & sur-régime",
+                "status": "research_only",
+                "metrics": p1_trend_metrics,
+                "empty_reason": "Historique SPY / IWDA.L insuffisant.",
+            },
+            {
+                "id": "price_p1_risk",
+                "title": "P1 · Risque & relation World",
+                "status": "research_only",
+                "metrics": p1_risk_metrics,
+                "empty_reason": "Historique SPY / IWDA.L insuffisant.",
+            },
+            {
                 "id": "fx",
                 "title": "Change EUR/USD",
                 "status": "pit_bce",
@@ -2118,6 +2244,8 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
             "Volatilité réalisée 10/20/60/126",
             "RSI Wilder 14, z-scores 60/120, drawdowns ATH/252",
             "VIX Cboe, percentiles 252/756, VIX/RV20",
+            "P1 prix : EMA, pente SMA200, momentum 12–1 et écart SMA50/SMA200",
+            "P1 risque : semi-volatilité, vol-of-vol, corrélation/bêta World et EWMA",
             "EUR/USD : rendements et volatilités réalisées",
             "€STR : niveau et variations en points de base",
             "Courbe AAA EUR : 2Y, 10Y, pente et variations",
