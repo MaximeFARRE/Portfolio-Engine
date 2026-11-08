@@ -3618,8 +3618,6 @@ class PortfolioStudioApp {
     const catalog = document.getElementById('market-indicator-catalog');
     const sourceNote = document.getElementById('market-source-note');
     const marketGroups = data.groups || [];
-    const allMetrics = marketGroups.flatMap((group) => group.metrics || []);
-    const availableMetrics = allMetrics.filter((item) => Number.isFinite(item.value));
     const statusLabels = {
       research_only: 'Recherche descriptive',
       pit_bce: 'PIT BCE',
@@ -3652,11 +3650,13 @@ class PortfolioStudioApp {
     if (status) status.textContent = data.status === 'available' ? 'Données disponibles' : 'Données partielles';
     if (asOf) asOf.textContent = data.as_of ? new Date(data.as_of).toLocaleString('fr-FR') : '—';
     if (summary) {
-      summary.innerHTML = [
-        ['Métriques exposées', String(allMetrics.length), 'P0 et P1 · aucune métrique calculée n’est masquée'],
-        ['Valeurs disponibles', `${availableMetrics.length} / ${allMetrics.length}`, 'Les manquantes restent visibles avec leur convention'],
-        ['Familles', String(marketGroups.length), 'Prix, volatilité, BCE et OHLC'],
-      ].map(([label, value, note]) => `<div class="market-summary-item"><span class="market-summary-label">${label}</span><strong class="market-summary-value">${value}</strong><span class="market-metric-note">${note}</span></div>`).join('');
+      const sections = data.summary || [];
+      summary.innerHTML = sections.map((section) => {
+        const sectionMetrics = section.metrics || [];
+        const freshness = section.as_of ? new Date(section.as_of).toLocaleString('fr-FR') : 'Indisponible';
+        const metrics = sectionMetrics.map((item) => `<article class="market-research-metric"><span class="market-metric-label">${item.label}</span><strong class="market-research-value">${formatMetric(item)}</strong>${zone(item)}<span class="market-metric-note">${item.note}</span></article>`).join('');
+        return `<article class="market-research-section"><header><div><h3>${section.title}</h3><p>${section.description}</p></div><div class="market-research-provenance"><span>${section.source}</span><strong>${freshness}</strong></div></header><div class="market-research-metrics">${metrics || '<div class="market-empty-state">Métriques indisponibles.</div>'}</div></article>`;
+      }).join('');
     }
     if (groups) {
       groups.innerHTML = marketGroups.map((group) => {

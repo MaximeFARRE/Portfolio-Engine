@@ -234,8 +234,9 @@ def test_market_indicator_view_exposes_all_metrics_with_readable_styles() -> Non
     stylesheet = client.get("/css/app.css").text
 
     assert 'id="market-summary"' in index
-    assert "Référentiel complet P0 / P1" in index
-    assert "allMetrics.length" in script
+    assert 'id="market-details-title"' in index
+    assert "data.summary || []" in script
+    assert "market-research-section" in script
     assert "market-metric-grid" in script
     assert "market-zone-${item.zone.tone}" in script
     assert 'class="market-metric-value ${valueTone(item)}"' in script
@@ -244,6 +245,7 @@ def test_market_indicator_view_exposes_all_metrics_with_readable_styles() -> Non
     assert "color: var(--text-primary);" in stylesheet
     assert ".market-meter" in stylesheet
     assert ".market-zone" in stylesheet
+    assert ".market-research-summary" in stylesheet
     assert ".market-loading-state" in stylesheet
 
 
