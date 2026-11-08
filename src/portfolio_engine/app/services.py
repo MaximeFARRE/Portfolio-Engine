@@ -1774,6 +1774,7 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
         calculate_vix_curve_indicators,
         calculate_vix_indicators,
     )
+    from portfolio_engine.analytics.market_zones import classify_market_zone
     from portfolio_engine.data.total_return import adjust_ohlc_to_total_return
     from portfolio_engine.data.store import get_default_datastore
 
@@ -1801,7 +1802,15 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
     def metric(
         key: str, label: str, value: float | None, unit: str, note: str
     ) -> dict[str, Any]:
-        return {"key": key, "label": label, "value": value, "unit": unit, "note": note}
+        zone = classify_market_zone(key, value)
+        return {
+            "key": key,
+            "label": label,
+            "value": value,
+            "unit": unit,
+            "note": note,
+            "zone": zone.to_dict() if zone is not None else None,
+        }
 
     def macro_levels(series_id: str) -> pd.Series[float]:
         frame = store.get_macro_series(series_id)
