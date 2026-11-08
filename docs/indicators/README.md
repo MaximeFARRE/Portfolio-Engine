@@ -84,5 +84,6 @@ ADX/ATR, les Cboe P1 et les dérivés BCE sont déjà faits : ne pas les recrée
 - Prix P0 : `PRIX_USD_P0.md`; prix P1 : `PRIX_USD_P1.md`.
 - BCE : `BCE_MARCHE_P1.md`; Cboe : `CBOE_VOLATILITE_P1.md`; OHLC :
   `OHLC_AJUSTE_P1.md`.
+- Zones descriptives de la page Marchés : `ZONES_MARCHE.md`.
 - Registre et sources archivés : `reference_2026-11-07/`. Les décisions
   postérieures de ce README et des contrats spécialisés prévalent.
