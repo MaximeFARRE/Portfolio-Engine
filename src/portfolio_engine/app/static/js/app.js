@@ -3646,6 +3646,9 @@ class PortfolioStudioApp {
       const width = Math.max(0, Math.min(100, item.value));
       return `<div class="market-meter" aria-label="Position visuelle : ${width.toFixed(0)} sur 100"><span style="width:${width}%"></span></div>`;
     };
+    const zone = (item) => item.zone
+      ? `<span class="market-zone market-zone-${item.zone.tone}" title="${item.zone.description}">${item.zone.label}</span>`
+      : '';
     if (status) status.textContent = data.status === 'available' ? 'Données disponibles' : 'Données partielles';
     if (asOf) asOf.textContent = data.as_of ? new Date(data.as_of).toLocaleString('fr-FR') : '—';
     if (summary) {
@@ -3659,7 +3662,7 @@ class PortfolioStudioApp {
       groups.innerHTML = marketGroups.map((group) => {
         const metrics = group.metrics || [];
         const rows = metrics.length ? metrics.map((item) => {
-          return `<article class="market-metric"><div class="market-metric-label">${item.label}</div><strong class="market-metric-value ${valueTone(item)}">${formatMetric(item)}</strong>${meter(item)}<div class="market-metric-note">${item.note}</div></article>`;
+          return `<article class="market-metric"><div class="market-metric-label">${item.label}</div><strong class="market-metric-value ${valueTone(item)}">${formatMetric(item)}</strong>${zone(item)}${meter(item)}<div class="market-metric-note">${item.note}</div></article>`;
         }).join('') : `<div class="market-empty-state">${group.empty_reason}</div>`;
         const label = statusLabels[group.status] || 'Qualité documentée';
         const count = metrics.length === 1 ? '1 métrique' : `${metrics.length} métriques`;

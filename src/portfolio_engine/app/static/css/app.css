@@ -6026,6 +6026,20 @@ summary:focus-visible {
 .market-metric-value.caution { color: var(--accent-amber); }
 .market-metric-value.unavailable { color: var(--text-secondary); }
 
+.market-zone {
+  border-radius: var(--radius-full);
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 700;
+  margin-bottom: 7px;
+  padding: 3px 7px;
+}
+
+.market-zone-calm { background: var(--accent-emerald-bg); color: var(--accent-emerald); }
+.market-zone-neutral { background: var(--bg-elevated); color: var(--text-secondary); }
+.market-zone-caution { background: var(--accent-amber-bg); color: var(--accent-amber); }
+.market-zone-stress { background: var(--accent-rose-bg); color: var(--accent-rose); }
+
 .market-meter {
   background: var(--border-subtle);
   border-radius: var(--radius-full);
