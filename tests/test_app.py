@@ -111,15 +111,20 @@ def test_market_indicators_service_imports_canonical_prices_and_vix(
     assert response["groups"][0]["status"] == "research_only"
     groups = {group["id"]: group for group in response["groups"]}
     price_metrics = groups["price"]["metrics"]
-    assert len(price_metrics) == 29
+    assert len(price_metrics) == 25
     assert {item["key"] for item in price_metrics} >= {
         "return_1d",
         "sma_200d",
-        "relative_momentum_world_252d",
         "rsi_14d",
         "zscore_120d",
         "drawdown_252d",
     }
+    assert "relative_momentum_world_252d" not in {
+        item["key"] for item in price_metrics
+    }
+    return_252d = next(item for item in price_metrics if item["key"] == "return_252d")
+    assert return_252d["value"] == pytest.approx((299.75 / 236.75) - 1.0)
+    assert "IWDA.L" in return_252d["note"]
     assert {item["key"] for item in groups["volatility"]["metrics"]} == {
         "vix",
         "vix_percentile_252d",
@@ -127,7 +132,7 @@ def test_market_indicators_service_imports_canonical_prices_and_vix(
         "vix_to_sp500_rv20",
     }
     assert len(groups["price_p1_trend"]["metrics"]) == 12
-    assert len(groups["price_p1_risk"]["metrics"]) == 13
+    assert len(groups["price_p1_risk"]["metrics"]) == 7
     assert {item["key"] for item in groups["price_p1_ohlc"]["metrics"]} == {
         "atr_pct_14d",
         "adx_14d",

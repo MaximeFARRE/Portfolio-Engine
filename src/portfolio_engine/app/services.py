@@ -1764,8 +1764,8 @@ def _derive_euro_aaa_yield_curve_slope(
 def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
     """Return read-only quantitative market indicators from locally stored data.
 
-    SPY and IWDA.L are loaded through the existing market-data cache.  Their
-    total-return levels come from stored Yahoo closes and corporate actions.
+    IWDA.L is the central World proxy. SPY is loaded only for the VIX/RV20
+    context, as the VIX measures implied S&P 500 volatility.
     """
     from portfolio_engine.analytics import (
         calculate_adjusted_ohlc_indicators,
@@ -1841,22 +1841,20 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
     vix9d = macro_levels("VIX9D")
     vvix = macro_levels("VVIX")
 
-    spy = pd.Series(dtype=float)
     world = pd.Series(dtype=float)
     spy_price = pd.Series(dtype=float)
-    spy_adjusted_ohlc = pd.DataFrame()
+    world_adjusted_ohlc = pd.DataFrame()
     try:
         market_prices, total_return_prices = store.get_aligned_prices(
             ["SPY", "IWDA.L"], date(1993, 1, 1), refresh_end
         )
-        spy = total_return_prices["SPY"]
         world = total_return_prices["IWDA.L"]
         spy_price = market_prices["SPY"]
-        raw_spy_ohlc = store.get_market_bars(
-            "SPY", start=date(1993, 1, 1), end=refresh_end
+        raw_world_ohlc = store.get_market_bars(
+            "IWDA.L", start=date(1993, 1, 1), end=refresh_end
         ).set_index("timestamp")
-        spy_adjusted_ohlc = adjust_ohlc_to_total_return(
-            raw_spy_ohlc.loc[spy.index, ["open", "high", "low", "close"]], spy
+        world_adjusted_ohlc = adjust_ohlc_to_total_return(
+            raw_world_ohlc.loc[world.index, ["open", "high", "low", "close"]], world
         )
     except Exception as err:
         logger.warning("Could not refresh canonical P0 market series: %s", err)
@@ -1865,10 +1863,8 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
     p1_trend_metrics: list[dict[str, Any]] = []
     p1_risk_metrics: list[dict[str, Any]] = []
     p1_ohlc_metrics: list[dict[str, Any]] = []
-    if len(spy) >= 252:
-        indicators = calculate_price_indicators(
-            spy, world if len(world) >= 252 else None, include_p1=True
-        )
+    if len(world) >= 252:
+        indicators = calculate_price_indicators(world, include_p1=True)
         latest = indicators.iloc[-1]
         price_metrics = [
             *[
@@ -1877,7 +1873,7 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
                     f"Rendement {window} séances",
                     _finite(latest.get(f"return_{window}d")),
                     "%",
-                    "SPY · rendement total Yahoo reconstruit",
+                    "IWDA.L · proxy World capitalisant en USD",
                 )
                 for window in (1, 5, 20, 60, 126, 252)
             ],
@@ -1887,7 +1883,7 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
                     f"SMA {window}",
                     _finite(latest.get(f"sma_{window}d")),
                     "USD",
-                    "SPY · niveau de rendement total",
+                    "IWDA.L · proxy World capitalisant en USD",
                 )
                 for window in (20, 50, 100, 200)
             ],
@@ -1897,7 +1893,7 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
                     f"Distance SMA {window}",
                     _finite(latest.get(f"distance_sma_{window}d")),
                     "%",
-                    "SPY · rendement total Yahoo reconstruit",
+                    "IWDA.L · proxy World capitalisant en USD",
                 )
                 for window in (50, 200)
             ],
@@ -1907,17 +1903,7 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
                     f"Momentum {window} séances",
                     _finite(latest.get(f"absolute_momentum_{window}d")),
                     "%",
-                    "SPY · rendement total Yahoo reconstruit",
-                )
-                for window in (21, 63, 126, 252)
-            ],
-            *[
-                metric(
-                    f"relative_momentum_world_{window}d",
-                    f"Relatif World {window}",
-                    _finite(latest.get(f"relative_momentum_world_{window}d")),
-                    "%",
-                    "SPY vs IWDA.L · dates communes",
+                    "IWDA.L · proxy World capitalisant en USD",
                 )
                 for window in (21, 63, 126, 252)
             ],
@@ -1944,7 +1930,7 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
                     f"Z-score {window}",
                     _finite(latest.get(f"zscore_{window}d")),
                     "écarts-types",
-                    "SPY · niveau de rendement total",
+                    "IWDA.L · proxy World capitalisant en USD",
                 )
                 for window in (60, 120)
             ],
@@ -1970,7 +1956,7 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
                     f"EMA {window}",
                     _finite(latest.get(f"ema_{window}d")),
                     "USD",
-                    "SPY · rendement total Yahoo reconstruit",
+                    "IWDA.L · proxy World capitalisant en USD",
                 )
                 for window in (12, 26, 50, 200)
             ],
@@ -2044,17 +2030,6 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
                 )
                 for window in (20, 60)
             ],
-            *[
-                metric(
-                    f"{statistic}_world_{window}d",
-                    f"{label} World · {window}",
-                    _finite(latest.get(f"{statistic}_world_{window}d")),
-                    "x" if statistic == "beta" else "corrélation",
-                    "SPY vs IWDA.L · rendements sur dates communes",
-                )
-                for statistic, label in (("correlation", "Corrélation"), ("beta", "Bêta"))
-                for window in (60, 120, 252)
-            ],
             metric(
                 "ewma_volatility_lambda_094",
                 "Volatilité EWMA λ=.94",
@@ -2073,22 +2048,22 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
                 for window in (63, 126)
             ],
         ]
-    if not spy_adjusted_ohlc.empty:
-        ohlc_indicators = calculate_adjusted_ohlc_indicators(spy_adjusted_ohlc)
+    if not world_adjusted_ohlc.empty:
+        ohlc_indicators = calculate_adjusted_ohlc_indicators(world_adjusted_ohlc)
         p1_ohlc_metrics = [
             metric(
                 "atr_pct_14d",
                 "ATR relatif 14",
                 _finite(ohlc_indicators["atr_pct_14d"].iloc[-1]),
                 "%",
-                "Wilder · OHLC sur échelle rendement total",
+                "Wilder · IWDA.L sur échelle rendement total",
             ),
             metric(
                 "adx_14d",
                 "ADX Wilder 14",
                 _finite(ohlc_indicators["adx_14d"].iloc[-1]),
                 "points",
-                "Directional movement · OHLC sur échelle rendement total",
+                "Directional movement · IWDA.L sur échelle rendement total",
             ),
         ]
 
@@ -2274,10 +2249,10 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
         "groups": [
             {
                 "id": "price",
-                "title": "Tendance, momentum & risque",
+                "title": "MSCI World · tendance, momentum & risque",
                 "status": "research_only",
                 "metrics": price_metrics,
-                "empty_reason": "Historique SPY / IWDA.L insuffisant.",
+                "empty_reason": "Historique IWDA.L insuffisant.",
             },
             {
                 "id": "volatility",
@@ -2298,21 +2273,21 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
                 "title": "P1 · Tendance & sur-régime",
                 "status": "research_only",
                 "metrics": p1_trend_metrics,
-                "empty_reason": "Historique SPY / IWDA.L insuffisant.",
+                "empty_reason": "Historique IWDA.L insuffisant.",
             },
             {
                 "id": "price_p1_risk",
-                "title": "P1 · Risque & relation World",
+                "title": "P1 · Risque MSCI World",
                 "status": "research_only",
                 "metrics": p1_risk_metrics,
-                "empty_reason": "Historique SPY / IWDA.L insuffisant.",
+                "empty_reason": "Historique IWDA.L insuffisant.",
             },
             {
                 "id": "price_p1_ohlc",
                 "title": "P1 · Amplitude & tendance OHLC",
                 "status": "research_only",
                 "metrics": p1_ohlc_metrics,
-                "empty_reason": "OHLC SPY cohérent avec le rendement total indisponible.",
+                "empty_reason": "OHLC IWDA.L cohérent avec le rendement total indisponible.",
             },
             {
                 "id": "fx",
@@ -2339,22 +2314,23 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
         "catalog": [
             "Rendements 1/5/20/60/126/252",
             "SMA 20/50/100/200 et distances",
-            "Momentum absolu et relatif World",
+            "Momentum absolu MSCI World",
             "Volatilité réalisée 10/20/60/126",
             "RSI Wilder 14, z-scores 60/120, drawdowns ATH/252",
             "VIX Cboe, percentiles 252/756, VIX/RV20",
             "P1 Cboe : VIX3M, VIX9D, VVIX, VIX9D/VIX et VIX/VIX3M",
             "P1 prix : EMA, pente SMA200, momentum 12–1 et écart SMA50/SMA200",
-            "P1 risque : semi-volatilité, vol-of-vol, corrélation/bêta World et EWMA",
+            "P1 risque : semi-volatilité, vol-of-vol et EWMA",
             "P1 OHLC : ATR relatif et ADX Wilder 14",
             "EUR/USD : rendements et volatilités réalisées",
             "€STR : niveau et variations en points de base",
             "Courbe AAA EUR : 2Y, 10Y, pente et variations",
         ],
         "source_note": (
-            "VIX : Cboe direct PIT. SPY / IWDA.L : clôtures et corporate actions "
-            "Yahoo mises en cache ; rendement total reconstruit localement, "
-            "affichage de recherche. Cboe : clôtures PIT à 16:15 ET. EUR/USD, "
+            "IWDA.L : proxy investissable du MSCI World Total Return, clôtures Yahoo "
+            "mises en cache et rendement total reconstruit localement, affichage de "
+            "recherche. SPY est utilisé seulement pour VIX/RV20. VIX : Cboe direct PIT "
+            "à 16:15 ET. EUR/USD, "
             "€STR et courbe AAA EUR : BCE PIT."
         ),
     }
