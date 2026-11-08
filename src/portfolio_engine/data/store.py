@@ -509,7 +509,7 @@ class DataStore:
                     from portfolio_engine.data.providers import ShillerProvider
 
                     fetcher = ShillerProvider()
-                elif clean_id in {"ESTR", "EURUSD"}:
+                elif clean_id in {"ESTR", "EURUSD", "ECB_EUR_YC_2Y", "ECB_EUR_YC_10Y"}:
                     fetcher = EcbProvider()
                 else:
                     if active_provider is None:

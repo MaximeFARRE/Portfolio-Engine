@@ -396,6 +396,8 @@ class EcbProvider(BaseDataProvider):
     _SERIES = {
         "ESTR": ("EST", "B.EU000A2X2A25.WT"),
         "EURUSD": ("EXR", "D.USD.EUR.SP00.A"),
+        "ECB_EUR_YC_2Y": ("YC", "B.U2.EUR.4F.G_N_A.SV_C_YM.SR_2Y"),
+        "ECB_EUR_YC_10Y": ("YC", "B.U2.EUR.4F.G_N_A.SV_C_YM.SR_10Y"),
     }
     _CET = timezone(timedelta(hours=1))
 
@@ -409,12 +411,15 @@ class EcbProvider(BaseDataProvider):
     def fetch_macro_series(
         self, series_id: str, start: date, end: date
     ) -> list[MacroPoint]:
-        """Fetch €STR or the ECB USD-per-EUR reference exchange rate.
+        """Fetch selected ECB short-rate, FX, or euro yield-curve series.
 
         €STR is available after the ECB's final 09:00 CET publication on the
         following TARGET business day. As the EUR/USD reference rate is only
         published *around* 16:00 CET, it becomes available on the following
         TARGET business day for daily point-in-time research.
+        Yield-curve observations are released at 12:00 CET on the observation
+        day. The fixed CET timestamp is conservative for PIT filtering and the
+        source contains no observations on closed market days.
         """
         clean_id = series_id.strip().upper()
         try:
@@ -469,6 +474,8 @@ class EcbProvider(BaseDataProvider):
 
             if clean_id == "ESTR":
                 publication_date = self._estr_publication_date(obs_date)
+            elif clean_id.startswith("ECB_EUR_YC_"):
+                publication_date = self._yield_curve_publication_date(obs_date)
             else:
                 publication_date = self._eurusd_publication_date(obs_date)
             points.append(
@@ -507,6 +514,17 @@ class EcbProvider(BaseDataProvider):
             publication_date.year,
             publication_date.month,
             publication_date.day,
+            tzinfo=cls._CET,
+        )
+
+    @classmethod
+    def _yield_curve_publication_date(cls, observation_date: date) -> datetime:
+        """Return the ECB euro yield-curve release time for an observation."""
+        return datetime(
+            observation_date.year,
+            observation_date.month,
+            observation_date.day,
+            12,
             tzinfo=cls._CET,
         )
 
