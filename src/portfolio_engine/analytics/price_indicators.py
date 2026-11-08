@@ -18,6 +18,8 @@ _TRADING_DAYS_PER_YEAR = 252.0
 def calculate_price_indicators(
     prices: pd.Series[float] | pd.Series[int],
     world_prices: pd.Series[float] | pd.Series[int] | None = None,
+    *,
+    include_p1: bool = False,
 ) -> pd.DataFrame:
     """Calculate trailing P0 price indicators without filling observations.
 
@@ -77,6 +79,9 @@ def calculate_price_indicators(
             raise ValueError("world_prices must not be empty")
         _add_relative_momentum(indicators, prices, world_prices)
 
+    if include_p1:
+        _add_p1_indicators(indicators, prices, world_prices)
+
     return indicators
 
 
@@ -103,6 +108,121 @@ def _add_relative_momentum(
         indicators[f"relative_momentum_world_{window}d"] = relative_momentum.reindex(
             indicators.index
         )
+
+
+def _add_p1_indicators(
+    indicators: pd.DataFrame,
+    prices: pd.Series[float] | pd.Series[int],
+    world_prices: pd.Series[float] | pd.Series[int] | None,
+) -> None:
+    asset_returns = simple_returns(prices)
+    for window in (12, 26, 50, 200):
+        indicators[f"ema_{window}d"] = prices.ewm(
+            span=window, adjust=False, min_periods=window
+        ).mean()
+
+    sma_200 = indicators["sma_200d"]
+    for window in (20, 60):
+        indicators[f"sma_200_slope_{window}d"] = sma_200 / sma_200.shift(window) - 1.0
+
+    indicators["momentum_12_1m"] = prices.shift(21) / prices.shift(252) - 1.0
+    indicators["ma_cross_50_200"] = (
+        indicators["sma_50d"] / indicators["sma_200d"] - 1.0
+    )
+
+    for window in (20, 60):
+        downside_returns = asset_returns.clip(upper=0.0)
+        indicators[f"downside_volatility_{window}d"] = (
+            downside_returns.pow(2).rolling(window=window, min_periods=window).mean()
+            .pow(0.5)
+            * np.sqrt(_TRADING_DAYS_PER_YEAR)
+        )
+
+    rv_20 = indicators["realized_volatility_20d"]
+    for window in (20, 60):
+        indicators[f"volatility_of_volatility_{window}d"] = rv_20.rolling(
+            window=window, min_periods=window
+        ).std(ddof=1)
+
+    indicators["ewma_volatility_lambda_094"] = _ewma_volatility(asset_returns)
+    for window in (63, 126):
+        annualized_momentum = (
+            (prices / prices.shift(window)).pow(_TRADING_DAYS_PER_YEAR / window)
+            - 1.0
+        )
+        realized_volatility = (
+            asset_returns.rolling(window=window, min_periods=window).std(ddof=1)
+            * np.sqrt(_TRADING_DAYS_PER_YEAR)
+        )
+        indicators[f"risk_adjusted_momentum_{window}d"] = (
+            annualized_momentum / realized_volatility.replace(0.0, np.nan)
+        )
+
+    momentum_20 = indicators["return_20d"]
+    for window in (20, 60):
+        indicators[f"momentum_acceleration_{window}d"] = momentum_20 - momentum_20.shift(
+            window
+        )
+
+    rolling_20 = prices.rolling(window=20, min_periods=20)
+    std_20 = rolling_20.std(ddof=1).replace(0.0, np.nan)
+    indicators["bollinger_zscore_20d"] = (prices - rolling_20.mean()) / std_20
+    indicators["distance_high_252d"] = indicators["drawdown_252d"]
+
+    if world_prices is not None:
+        _add_world_correlation_and_beta(indicators, asset_returns, world_prices)
+
+
+def _add_world_correlation_and_beta(
+    indicators: pd.DataFrame,
+    asset_returns: pd.Series[float],
+    world_prices: pd.Series[float] | pd.Series[int],
+) -> None:
+    aligned_returns = pd.concat(
+        [asset_returns, simple_returns(world_prices)], axis=1, join="inner"
+    )
+    aligned_returns.columns = ["asset", "world"]
+    for window in (60, 120, 252):
+        correlation = aligned_returns["asset"].rolling(
+            window=window, min_periods=window
+        ).corr(aligned_returns["world"])
+        covariance = aligned_returns["asset"].rolling(
+            window=window, min_periods=window
+        ).cov(aligned_returns["world"])
+        variance = aligned_returns["world"].rolling(
+            window=window, min_periods=window
+        ).var(ddof=1)
+        indicators[f"correlation_world_{window}d"] = correlation.reindex(
+            indicators.index
+        )
+        indicators[f"beta_world_{window}d"] = (
+            covariance / variance.replace(0.0, np.nan)
+        ).replace([np.inf, -np.inf], np.nan).reindex(indicators.index)
+
+
+def _ewma_volatility(asset_returns: pd.Series[float]) -> pd.Series[float]:
+    result = pd.Series(np.nan, index=asset_returns.index, dtype=float)
+    squared_returns: list[float] = []
+    variance: float | None = None
+
+    for position, value in enumerate(asset_returns):
+        if pd.isna(value):
+            squared_returns = []
+            variance = None
+            continue
+
+        squared_returns.append(float(value) ** 2)
+        if len(squared_returns) < 20:
+            continue
+        if len(squared_returns) == 20:
+            variance = float(np.mean(squared_returns))
+        else:
+            assert variance is not None
+            variance = 0.94 * variance + 0.06 * squared_returns[-1]
+
+        result.iloc[position] = np.sqrt(variance * _TRADING_DAYS_PER_YEAR)
+
+    return result
 
 
 def _wilder_rsi(returns: pd.Series[float], period: int) -> pd.Series[float]:
