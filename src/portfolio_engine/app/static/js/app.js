@@ -3599,8 +3599,10 @@ class PortfolioStudioApp {
     if (groups) {
       groups.innerHTML = '<div class="market-loading-state"><strong>Chargement des séries de marché…</strong><span>Les données locales et leurs disponibilités PIT sont vérifiées.</span></div>';
     }
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 45_000);
     try {
-      const response = await fetch('/api/market-indicators');
+      const response = await fetch('/api/market-indicators', { signal: controller.signal });
       if (!response.ok) {
         const payload = await response.json().catch(() => null);
         const detail = payload?.detail || 'Échec du chargement des indicateurs de marché';
@@ -3615,9 +3617,15 @@ class PortfolioStudioApp {
       console.error(error);
       if (status) status.textContent = 'Données indisponibles';
       if (groups) {
-        const message = error instanceof Error ? error.message : 'Une erreur inattendue est survenue.';
+        const message = error instanceof DOMException && error.name === 'AbortError'
+          ? "Le chargement dépasse 45 secondes. Vérifiez la connexion aux fournisseurs de données, puis réessayez."
+          : error instanceof Error
+            ? error.message
+            : 'Une erreur inattendue est survenue.';
         groups.innerHTML = `<div class="market-empty-state market-error-state"><strong>Chargement impossible</strong><span>${this.escapeHtml(message)}</span></div>`;
       }
+    } finally {
+      window.clearTimeout(timeoutId);
     }
   }
 
