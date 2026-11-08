@@ -125,12 +125,20 @@ def test_market_indicators_service_imports_canonical_prices_and_vix(
     return_252d = next(item for item in price_metrics if item["key"] == "return_252d")
     assert return_252d["value"] == pytest.approx((299.75 / 236.75) - 1.0)
     assert "IWDA.L" in return_252d["note"]
+    assert return_252d["zone"] is None
+    assert next(item for item in price_metrics if item["key"] == "rsi_14d")["zone"] == {
+        "id": "overbought",
+        "label": "Surachat (>70)",
+        "description": "RSI Wilder en zone haute.",
+        "tone": "caution",
+    }
     assert {item["key"] for item in groups["volatility"]["metrics"]} == {
         "vix",
         "vix_percentile_252d",
         "vix_percentile_756d",
         "vix_to_sp500_rv20",
     }
+    assert next(item for item in groups["volatility"]["metrics"] if item["key"] == "vix")["zone"]["id"] == "extreme_stress"
     assert len(groups["price_p1_trend"]["metrics"]) == 12
     assert len(groups["price_p1_risk"]["metrics"]) == 7
     assert {item["key"] for item in groups["price_p1_ohlc"]["metrics"]} == {
