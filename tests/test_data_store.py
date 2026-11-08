@@ -253,6 +253,52 @@ def test_data_store_routes_estr_to_ecb_provider() -> None:
     assert cached.iloc[0]["provider"] == "ecb"
 
 
+def test_data_store_routes_euro_yield_curve_to_ecb_provider() -> None:
+    store = DataStore()
+    point = MacroPoint(
+        series_id="ECB_EUR_YC_10Y",
+        observation_date=date(2026, 10, 2),
+        publication_date=datetime(2026, 10, 2, 11, 0, tzinfo=UTC),
+        value=3.12,
+        provider="ecb",
+    )
+
+    with patch(
+        "portfolio_engine.data.providers.EcbProvider.fetch_macro_series",
+        return_value=[point],
+    ) as fetch_macro_series:
+        store.ensure_macro_series(
+            "ECB_EUR_YC_10Y", date(2026, 10, 1), date(2026, 10, 3)
+        )
+
+    fetch_macro_series.assert_called_once()
+    cached = store.get_macro_series("ECB_EUR_YC_10Y")
+    assert len(cached) == 1
+    assert cached.iloc[0]["provider"] == "ecb"
+
+
+def test_data_store_hides_euro_yield_curve_until_noon_release() -> None:
+    store = DataStore()
+    point = MacroPoint(
+        series_id="ECB_EUR_YC_10Y",
+        observation_date=date(2026, 10, 2),
+        publication_date=datetime(2026, 10, 2, 11, 0, tzinfo=UTC),
+        value=3.12,
+        provider="ecb",
+    )
+    store.insert_macro_series([point])
+
+    before_release = store.get_macro_series(
+        "ECB_EUR_YC_10Y", as_of=datetime(2026, 10, 2, 10, 59, tzinfo=UTC)
+    )
+    at_release = store.get_macro_series(
+        "ECB_EUR_YC_10Y", as_of=datetime(2026, 10, 2, 11, 0, tzinfo=UTC)
+    )
+
+    assert before_release.empty
+    assert len(at_release) == 1
+
+
 def test_data_store_hides_estr_until_final_publication() -> None:
     store = DataStore()
     point = MacroPoint(

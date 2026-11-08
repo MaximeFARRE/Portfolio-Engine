@@ -218,6 +218,27 @@ EXR.D.USD.EUR.SP00.A,D,2026-04-02,1.1298
     assert points[0].publication_date.isoformat() == "2026-04-07T00:00:00+01:00"
 
 
+def test_ecb_provider_parses_euro_yield_curve_spot_rate() -> None:
+    csv_content = """KEY,FREQ,TIME_PERIOD,OBS_VALUE
+YC.B.U2.EUR.4F.G_N_A.SV_C_YM.SR_10Y,B,2026-10-01,3.125000
+"""
+    provider = EcbProvider()
+    mock_response = MagicMock()
+    mock_response.read.return_value = csv_content.encode("utf-8")
+    mock_response.__enter__.return_value = mock_response
+
+    with patch("urllib.request.urlopen", return_value=mock_response) as mock_open:
+        points = provider.fetch_macro_series(
+            "ECB_EUR_YC_10Y", date(2026, 10, 1), date(2026, 10, 2)
+        )
+
+    assert len(points) == 1
+    assert points[0].series_id == "ECB_EUR_YC_10Y"
+    assert points[0].value == 3.125
+    assert points[0].publication_date.isoformat() == "2026-10-01T12:00:00+01:00"
+    assert "YC/B.U2.EUR.4F.G_N_A.SV_C_YM.SR_10Y" in mock_open.call_args.args[0].full_url
+
+
 def test_ecb_provider_rejects_unknown_series() -> None:
     with pytest.raises(ValueError, match="Unsupported ECB series"):
         EcbProvider().fetch_macro_series(
