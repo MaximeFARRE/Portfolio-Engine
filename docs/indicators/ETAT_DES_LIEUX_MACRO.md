@@ -64,6 +64,14 @@ Le CSV quotidien n'est pas une archive de millésimes intraday. Il convient pour
 un indicateur de clôture non révisable sous cette convention, mais une capture
 versionnée à l'ingestion reste nécessaire pour la reproductibilité stricte.
 
+Les dérivés locaux P0 associés sont : percentile empirique VIX sur 252 et 756
+clôtures, incluant la clôture courante, et ratio VIX/RV20. Les percentiles sont
+exprimés de 0 à 100 et ne sont publiés qu'une fois la fenêtre complète présente.
+Pour VIX/RV20, le numérateur VIX en points est converti en décimal avant sa
+division par l'écart-type échantillonnal annualisé (`sqrt(252)`) des 20 derniers
+rendements simples du **niveau prix** S&P 500. La série S&P 500 doit partager la
+date de clôture VIX ; aucune date n'est remplie ou interpolée.
+
 ## Contrôles effectués
 
 - Les séries ci-dessus n'ont pas de doublon par `series_id`, `provider` et date
