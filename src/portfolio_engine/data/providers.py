@@ -198,11 +198,26 @@ class YahooProvider(BaseDataProvider):
 
 
 class CboeProvider(BaseDataProvider):
-    """Direct Cboe provider for the daily VIX closing series."""
+    """Direct Cboe provider for daily implied-volatility index closes."""
 
-    _VIX_HISTORY_URL = (
-        "https://cdn.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv"
-    )
+    _HISTORY_SPECS = {
+        "VIX": (
+            "https://cdn.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv",
+            "CLOSE",
+        ),
+        "VIX3M": (
+            "https://cdn.cboe.com/api/global/us_indices/daily_prices/VIX3M_History.csv",
+            "CLOSE",
+        ),
+        "VIX9D": (
+            "https://cdn.cboe.com/api/global/us_indices/daily_prices/VIX9D_History.csv",
+            "CLOSE",
+        ),
+        "VVIX": (
+            "https://cdn.cboe.com/api/global/us_indices/daily_prices/VVIX_History.csv",
+            "VVIX",
+        ),
+    }
     _EASTERN = ZoneInfo("America/New_York")
 
     @property
@@ -215,29 +230,30 @@ class CboeProvider(BaseDataProvider):
     def fetch_macro_series(
         self, series_id: str, start: date, end: date
     ) -> list[MacroPoint]:
-        """Fetch VIX daily closes available at 16:15 America/New_York.
+        """Fetch daily Cboe implied-volatility closes at 16:15 New York time.
 
-        Cboe disseminates the VIX through 16:15 ET during its regular trading
-        session. The source CSV carries daily closes only, so this provider
-        uses that final dissemination time as the conservative availability
-        timestamp for each observation.
+        The source CSVs carry daily closes only, so the provider uses 16:15 ET
+        as one conservative availability timestamp across VIX, VIX3M, VIX9D
+        and VVIX. It must not be read as an intraday vintage archive.
         """
         clean_id = series_id.strip().upper()
-        if clean_id != "VIX":
+        spec = self._HISTORY_SPECS.get(clean_id)
+        if spec is None:
             raise ValueError(f"Unsupported Cboe series: {series_id}")
+        history_url, value_column = spec
 
         request = urllib.request.Request(
-            self._VIX_HISTORY_URL,
+            history_url,
             headers={"User-Agent": "Mozilla/5.0 (compatible; PortfolioEngine/0.1)"},
         )
         try:
             with urllib.request.urlopen(request, timeout=15) as response:
                 content = response.read().decode("utf-8")
         except Exception as err:
-            raise RuntimeError(f"Failed to fetch Cboe VIX history: {err}") from err
+            raise RuntimeError(f"Failed to fetch Cboe {clean_id} history: {err}") from err
 
         frame = pd.read_csv(io.StringIO(content))
-        expected_columns = {"DATE", "CLOSE"}
+        expected_columns = {"DATE", value_column}
         if frame.empty or not expected_columns.issubset(frame.columns):
             return []
 
@@ -246,7 +262,7 @@ class CboeProvider(BaseDataProvider):
             observation_date = pd.to_datetime(
                 row["DATE"], format="%m/%d/%Y", errors="coerce"
             )
-            close = pd.to_numeric(row["CLOSE"], errors="coerce")
+            close = pd.to_numeric(row[value_column], errors="coerce")
             if pd.isna(observation_date) or pd.isna(close):
                 continue
             obs_date = observation_date.date()

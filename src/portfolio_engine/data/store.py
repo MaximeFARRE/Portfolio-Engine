@@ -511,7 +511,7 @@ class DataStore:
                     fetcher = ShillerProvider()
                 elif clean_id in {"ESTR", "EURUSD", "ECB_EUR_YC_2Y", "ECB_EUR_YC_10Y"}:
                     fetcher = EcbProvider()
-                elif clean_id == "VIX":
+                elif clean_id in {"VIX", "VIX3M", "VIX9D", "VVIX"}:
                     fetcher = CboeProvider()
                 else:
                     if active_provider is None:
