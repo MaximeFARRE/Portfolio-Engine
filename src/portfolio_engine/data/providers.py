@@ -412,7 +412,9 @@ class EcbProvider(BaseDataProvider):
         """Fetch €STR or the ECB USD-per-EUR reference exchange rate.
 
         €STR is available after the ECB's final 09:00 CET publication on the
-        following TARGET business day. EUR/USD is available at 16:00 CET.
+        following TARGET business day. As the EUR/USD reference rate is only
+        published *around* 16:00 CET, it becomes available on the following
+        TARGET business day for daily point-in-time research.
         """
         clean_id = series_id.strip().upper()
         try:
@@ -468,9 +470,7 @@ class EcbProvider(BaseDataProvider):
             if clean_id == "ESTR":
                 publication_date = self._estr_publication_date(obs_date)
             else:
-                publication_date = datetime(
-                    obs_date.year, obs_date.month, obs_date.day, 16, tzinfo=self._CET
-                )
+                publication_date = self._eurusd_publication_date(obs_date)
             points.append(
                 MacroPoint(
                     series_id=clean_id,
@@ -491,6 +491,22 @@ class EcbProvider(BaseDataProvider):
             publication_date.month,
             publication_date.day,
             9,
+            tzinfo=cls._CET,
+        )
+
+    @classmethod
+    def _eurusd_publication_date(cls, observation_date: date) -> datetime:
+        """Return a conservative daily PIT availability time for ECB EUR/USD.
+
+        The ECB specifies publication around 16:00 CET/CEST, rather than an
+        exact timestamp. The following TARGET business day is therefore the
+        first safe daily availability date.
+        """
+        publication_date = cls._next_target_business_day(observation_date)
+        return datetime(
+            publication_date.year,
+            publication_date.month,
+            publication_date.day,
             tzinfo=cls._CET,
         )
 
