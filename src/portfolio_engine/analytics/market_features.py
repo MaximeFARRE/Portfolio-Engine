@@ -113,7 +113,7 @@ def _to_records(
     return stacked.loc[:, _record_columns()]
 def _market_close_availability(levels: pd.Series[float]) -> pd.Series[datetime]:
     index = pd.to_datetime(levels.index, utc=True).normalize()
-    return pd.Series(index + pd.Timedelta(hours=23, minutes=59), index=index)
+    return pd.Series(index + pd.to_timedelta("23:59:00"), index=index)
 def _max_availability(*series: pd.Series[datetime]) -> pd.Series[datetime]:
     return pd.concat(series, axis=1).max(axis=1)
 def _unit_for_feature(key: str) -> str:

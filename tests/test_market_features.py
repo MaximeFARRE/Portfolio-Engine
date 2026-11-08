@@ -1,10 +1,18 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pandas as pd
+import pytest
 
 from portfolio_engine.analytics.market_features import calculate_market_feature_values
+from portfolio_engine.analytics.market_feature_store import (
+    MARKET_FEATURE_VERSION,
+    load_market_feature_panel,
+    materialize_market_features,
+)
+from portfolio_engine.data.store import DataStore
+from portfolio_engine.data.types import MacroPoint, MarketBar
 
 
 def test_market_features_keep_source_availability_and_include_all_families() -> None:
@@ -22,7 +30,7 @@ def test_market_features_keep_source_availability_and_include_all_families() -> 
         "ECB_EUR_YC_10Y": pd.Series(3.0, index=dates),
     }
     macro_availability = {
-        key: pd.Series(dates + pd.Timedelta(hours=16, minutes=15), index=dates)
+        key: pd.Series(dates + pd.to_timedelta("16:15:00"), index=dates)
         for key in macro_levels
     }
 
@@ -42,3 +50,43 @@ def test_market_features_keep_source_availability_and_include_all_families() -> 
     assert vix["available_at"].hour == 16
     assert vix["available_at"].minute == 15
     assert values["value"].notna().all()
+
+
+def test_feature_store_materializes_and_loads_only_available_values() -> None:
+    store = DataStore(":memory:")
+    dates = pd.date_range("2020-01-01", periods=800, freq="B", tz="UTC")
+    bars: list[MarketBar] = []
+    points: list[MacroPoint] = []
+    macro_names = {
+        "VIX": 20.0, "VIX3M": 22.0, "VIX9D": 18.0, "VVIX": 100.0,
+        "EURUSD": 1.10, "ESTR": 2.0, "ECB_EUR_YC_2Y": 2.2,
+        "ECB_EUR_YC_10Y": 3.0,
+    }
+    for position, timestamp in enumerate(dates):
+        bars.extend([
+            MarketBar("MSCI:990100:NETR", timestamp.to_pydatetime(), 100 + position, 100 + position, 100 + position, 100 + position, 0.0, "test"),
+            MarketBar("^GSPC", timestamp.to_pydatetime(), 200 + position, 200 + position, 200 + position, 200 + position, 0.0, "test"),
+        ])
+        for name, base in macro_names.items():
+            points.append(
+                MacroPoint(
+                    name, timestamp.date(), timestamp.to_pydatetime() + timedelta(hours=16), base + position * 0.001, "test"
+                )
+            )
+    store.insert_market_bars(bars)
+    store.insert_macro_series(points)
+
+    first = materialize_market_features(store)
+    second = materialize_market_features(store)
+    panel = load_market_feature_panel(
+        store,
+        ["return_252d", "vix"],
+        pd.DatetimeIndex([dates[-1] + timedelta(hours=12), dates[-1] + timedelta(days=1)]),
+    )
+
+    assert first["rows_written"] > 0
+    assert second["rows_written"] == 0
+    assert store.get_latest_market_feature_observation(MARKET_FEATURE_VERSION) == dates[-1].date()
+    assert panel.iloc[0]["vix"] == pytest.approx(20.0 + 798 * 0.001)
+    assert panel.iloc[1]["vix"] == pytest.approx(20.0 + 799 * 0.001)
+    assert panel["return_252d"].notna().all()
