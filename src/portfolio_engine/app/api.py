@@ -76,6 +76,7 @@ from portfolio_engine.app.services import (
     get_commodity_market_monitor_service,
     get_fixed_income_monitor_service,
     get_market_indicators_service,
+    materialize_market_features_service,
     list_experiments_service,
     list_hub_assets_service,
     lookup_hub_asset_service,
@@ -134,7 +135,9 @@ def api_macro_regimes() -> MacroRegimeAnalysis:
 def api_market_indicators() -> dict[str, Any]:
     """Return read-only quantitative market indicators and data-quality labels."""
     try:
-        return get_market_indicators_service()
+        result = get_market_indicators_service()
+        materialize_market_features_service(refresh_inputs=False)
+        return result
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

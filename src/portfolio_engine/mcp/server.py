@@ -2012,6 +2012,68 @@ def create_mcp_server(
             ).to_dict()
 
     @tool()
+    def get_market_feature_history(
+        feature_keys: list[str],
+        start_date: str | None = None,
+        end_date: str | None = None,
+        available_at: str | None = None,
+        refresh: bool = False,
+    ) -> dict[str, Any]:
+        """Retrieve historical market features with optional PIT availability cut-off."""
+        t0 = time.perf_counter()
+        tool_name = "get_market_feature_history"
+        args = {
+            "feature_keys": feature_keys,
+            "start_date": start_date,
+            "end_date": end_date,
+            "available_at": available_at,
+            "refresh": refresh,
+        }
+        try:
+            check_permission(McpRole.READ, active_role)
+            if not feature_keys:
+                raise McpError(
+                    code=McpErrorCode.INVALID_ARGUMENTS,
+                    message="feature_keys cannot be empty.",
+                    suggestion="Provide one or more feature keys, e.g. ['return_252d', 'vix'].",
+                )
+            if refresh:
+                from portfolio_engine.app.services import materialize_market_features_service
+
+                materialize_market_features_service(data_store=data_store)
+            from portfolio_engine.analytics.market_features import MARKET_FEATURE_VERSION
+
+            values = data_store.get_market_feature_values(
+                feature_keys=feature_keys,
+                start=start_date,
+                end=end_date,
+                available_at=available_at,
+                calculation_version=MARKET_FEATURE_VERSION,
+            )
+            if not values.empty:
+                values["observation_date"] = values["observation_date"].astype(str)
+                for column in ("available_at", "computed_at"):
+                    values[column] = values[column].map(lambda value: value.isoformat())
+            result = {
+                "status": "COMPLETED",
+                "calculation_version": MARKET_FEATURE_VERSION,
+                "values": values.to_dict(orient="records"),
+            }
+            if audit:
+                audit.record(
+                    tool_name=tool_name, role=active_role.name, arguments=args,
+                    status="SUCCESS", duration_ms=(time.perf_counter() - t0) * 1000.0,
+                )
+            return result
+        except McpError as exc:
+            return exc.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            return McpError(
+                code=McpErrorCode.INTERNAL_ERROR,
+                message=f"Failed to retrieve market feature history: {exc}",
+            ).to_dict()
+
+    @tool()
     def get_vix_history(period: str = "1Y") -> dict[str, Any]:
         """Retrieve historical CBOE VIX daily curve, metrics and volatility regimes.
 

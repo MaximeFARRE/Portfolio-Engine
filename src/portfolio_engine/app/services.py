@@ -2419,6 +2419,19 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
     }
 
 
+def materialize_market_features_service(
+    data_store: Any = None, *, force: bool = False, refresh_inputs: bool = True
+) -> dict[str, object]:
+    """Refresh historical market features from qualified cached source series."""
+    from portfolio_engine.analytics.market_feature_store import materialize_market_features
+    from portfolio_engine.data.store import get_default_datastore
+
+    store = data_store or get_default_datastore()
+    if refresh_inputs:
+        get_market_indicators_service(data_store=store)
+    return materialize_market_features(store, force=force)
+
+
 def _finite(value: Any) -> float | None:
     try:
         numeric = float(value)
