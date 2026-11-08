@@ -128,6 +128,10 @@ def test_market_indicators_service_imports_canonical_prices_and_vix(
     }
     assert len(groups["price_p1_trend"]["metrics"]) == 12
     assert len(groups["price_p1_risk"]["metrics"]) == 13
+    assert {item["key"] for item in groups["price_p1_ohlc"]["metrics"]} == {
+        "atr_pct_14d",
+        "adx_14d",
+    }
     assert {item["key"] for item in groups["cboe_curve"]["metrics"]} == {
         "vix3m",
         "vix9d",
