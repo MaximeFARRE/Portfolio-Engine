@@ -13,8 +13,10 @@ from portfolio_engine.app.api import app
 from portfolio_engine.app.services import (
     _derive_euro_aaa_yield_curve_slope,
     compute_macro_regimes,
+    get_market_indicators_service,
     get_monetary_policy_history_service,
 )
+from portfolio_engine.data import DataStore, MacroPoint, MarketBar
 
 
 @pytest.fixture
@@ -68,6 +70,30 @@ def test_health_check_endpoint() -> None:
     data = response.json()
     assert data["status"] == "ok"
     assert "version" in data
+
+
+def test_market_indicators_service_reads_only_local_prices_and_vix() -> None:
+    store = DataStore(":memory:")
+    dates = pd.date_range(end=date.today(), periods=800, freq="B", tz="UTC")
+    bars: list[MarketBar] = []
+    vix_points: list[MacroPoint] = []
+    for position, timestamp in enumerate(dates):
+        spy = 400.0 + position
+        world = 100.0 + position * 0.25
+        bars.extend([
+            MarketBar("SPY", timestamp.to_pydatetime(), spy, spy, spy, spy, 1_000.0, "test"),
+            MarketBar("IWDA.L", timestamp.to_pydatetime(), world, world, world, world, 1_000.0, "test"),
+        ])
+        vix_points.append(MacroPoint("VIX", timestamp.date(), timestamp.to_pydatetime(), 15.0 + position % 20, "cboe"))
+    store.insert_market_bars(bars)
+    store.insert_macro_series(vix_points)
+
+    response = get_market_indicators_service(data_store=store)
+
+    assert response["status"] == "available"
+    assert response["groups"][0]["status"] == "research_only"
+    assert any(item["key"] == "rsi_14d" for item in response["groups"][0]["metrics"])
+    assert any(item["key"] == "vix_percentile_252d" for item in response["groups"][1]["metrics"])
 
 
 def test_studio_identifies_results_as_in_sample_analysis() -> None:
