@@ -559,13 +559,23 @@ class DataStore:
             clean_sym = sym.strip().upper()
             row = self._conn.execute(
                 """
-                SELECT COUNT(*)
+                SELECT COUNT(*), MIN(timestamp), MAX(timestamp)
                 FROM market_bars
                 WHERE symbol = ? AND timestamp >= ? AND timestamp < ?
                 """,
                 [clean_sym, start_ts, end_ts],
             ).fetchone()
             count = row[0] if row else 0
+            min_timestamp = row[1] if row else None
+            max_timestamp = row[2] if row else None
+            needs_older = (
+                min_timestamp is not None
+                and start_date < pd.Timestamp(min_timestamp).date()
+            )
+            is_stale = (
+                max_timestamp is None
+                or (end_date - pd.Timestamp(max_timestamp).date()).days > 5
+            )
             actions_row = self._conn.execute(
                 """
                 SELECT COUNT(*)
@@ -576,10 +586,10 @@ class DataStore:
             ).fetchone()
             actions_count = actions_row[0] if actions_row else 0
 
-            if count < 2 or actions_count == 0:
+            if count < 2 or needs_older or is_stale or actions_count == 0:
                 if active_provider is None:
                     active_provider = provider or YahooProvider()
-                if count < 2:
+                if count < 2 or needs_older or is_stale:
                     bars = active_provider.fetch_bars(clean_sym, start_date, end_date)
                     if bars:
                         self.insert_market_bars(bars)
