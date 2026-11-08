@@ -1725,6 +1725,42 @@ def generate_app_tearsheet(request: TearsheetRequest) -> dict[str, Any]:
     }
 
 
+def _derive_euro_aaa_yield_curve_slope(
+    ten_year: pd.DataFrame, two_year: pd.DataFrame
+) -> pd.DataFrame:
+    """Derive the ECB AAA 10Y–2Y slope without persisting a synthetic series."""
+    required_columns = {"observation_date", "publication_date", "value"}
+    if ten_year.empty or two_year.empty:
+        return pd.DataFrame(columns=["observation_date", "publication_date", "value"])
+    if not required_columns.issubset(ten_year.columns) or not required_columns.issubset(
+        two_year.columns
+    ):
+        return pd.DataFrame(columns=["observation_date", "publication_date", "value"])
+
+    ten = ten_year.loc[:, ["observation_date", "publication_date", "value"]].copy()
+    two = two_year.loc[:, ["observation_date", "publication_date", "value"]].copy()
+    ten["observation_date"] = pd.to_datetime(ten["observation_date"]).dt.date
+    two["observation_date"] = pd.to_datetime(two["observation_date"]).dt.date
+    merged = ten.merge(two, on="observation_date", how="inner", suffixes=("_10y", "_2y"))
+    if merged.empty:
+        return pd.DataFrame(columns=["observation_date", "publication_date", "value"])
+
+    publication_dates = pd.concat(
+        [
+            pd.to_datetime(merged["publication_date_10y"], utc=True),
+            pd.to_datetime(merged["publication_date_2y"], utc=True),
+        ],
+        axis=1,
+    )
+    return pd.DataFrame(
+        {
+            "observation_date": merged["observation_date"],
+            "publication_date": publication_dates.max(axis=1),
+            "value": merged["value_10y"].astype(float) - merged["value_2y"].astype(float),
+        }
+    ).sort_values("observation_date").reset_index(drop=True)
+
+
 def compute_macro_regimes(data_store: Any = None) -> MacroRegimeAnalysis:
     """Analyze macroeconomic indicators, yield curves and Dalio 4-regime quadrant."""
     from portfolio_engine.data.store import get_default_datastore
@@ -1816,6 +1852,18 @@ def compute_macro_regimes(data_store: Any = None) -> MacroRegimeAnalysis:
             "frequency": "Journalier ouvré",
             "source": "BCE (Data Portal)",
             "availability_note": "Publication BCE à 12:00 CET ; filtre PIT à partir de cette heure.",
+        },
+        {
+            "id": "ECB_EUR_YC_10Y2Y",
+            "name": "Pente souveraine euro AAA — 10Y moins 2Y",
+            "category": "Taux & Courbe",
+            "unit": "points de pourcentage",
+            "frequency": "Journalier ouvré",
+            "source": "Calcul local à partir de BCE (YC)",
+            "availability_note": (
+                "Calcul en mémoire sur les dates communes ; disponible après la plus tardive des deux publications BCE."
+            ),
+            "derived_from": ("ECB_EUR_YC_10Y", "ECB_EUR_YC_2Y"),
         },
         # Famille 2 : Inflation & Anticipations
         {
@@ -1910,7 +1958,7 @@ def compute_macro_regimes(data_store: Any = None) -> MacroRegimeAnalysis:
     # Ensure series are cached in DuckDB
     try:
         store.ensure_macro_series(
-            [meta["id"] for meta in series_meta], start_dt, today
+            [meta["id"] for meta in series_meta if "derived_from" not in meta], start_dt, today
         )
     except Exception as err:
         logger.warning("Failed to refresh macro series from external provider: %s", err)
@@ -1920,7 +1968,15 @@ def compute_macro_regimes(data_store: Any = None) -> MacroRegimeAnalysis:
 
     for meta in series_meta:
         sid = str(meta["id"])
-        df_pts = store.get_macro_series(sid)
+        derived_from = meta.get("derived_from")
+        if derived_from:
+            ten_year_id, two_year_id = derived_from
+            df_pts = _derive_euro_aaa_yield_curve_slope(
+                series_data_map.get(ten_year_id, pd.DataFrame()),
+                series_data_map.get(two_year_id, pd.DataFrame()),
+            )
+        else:
+            df_pts = store.get_macro_series(sid)
         series_data_map[sid] = df_pts
 
         freq = str(meta.get("frequency", "Journalier"))
@@ -2030,6 +2086,13 @@ def compute_macro_regimes(data_store: Any = None) -> MacroRegimeAnalysis:
         elif sid in {"ECB_EUR_YC_2Y", "ECB_EUR_YC_10Y"}:
             status_label = "Courbe BCE (publication 12:00 CET)"
             status_color = "#2563EB"
+        elif sid == "ECB_EUR_YC_10Y2Y":
+            if latest_val < 0.0:
+                status_label = "Courbe euro inversée"
+                status_color = "#DC2626"
+            else:
+                status_label = "Pente euro positive"
+                status_color = "#059669"
         elif sid == "VIXCLS":
             if latest_val < 16.0:
                 status_label = "Marché Complaisant (<16)"
