@@ -13,6 +13,7 @@ try:
     from portfolio_engine.data.providers import (
         AlfredProvider,
         BaseDataProvider,
+        CboeProvider,
         CFTCProvider,
         EcbProvider,
         FinnhubProvider,
@@ -25,6 +26,7 @@ try:
 except (ImportError, ModuleNotFoundError):
     AlfredProvider = None  # type: ignore[assignment]
     BaseDataProvider = None  # type: ignore[assignment]
+    CboeProvider = None  # type: ignore[assignment]
     CFTCProvider = None  # type: ignore[assignment]
     EcbProvider = None  # type: ignore[assignment]
     FinnhubProvider = None  # type: ignore[assignment]
@@ -78,6 +80,7 @@ __all__ = [
     "AlfredProvider",
     "AssetClass",
     "BaseDataProvider",
+    "CboeProvider",
     "CFTCProvider",
     "CorporateAction",
     "CorporateActionType",

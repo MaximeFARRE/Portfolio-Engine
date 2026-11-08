@@ -5,14 +5,14 @@ from __future__ import annotations
 import io
 import json
 import logging
+import math
 import os
 import urllib.parse
 import urllib.request
 from abc import ABC, abstractmethod
 from datetime import UTC, date, datetime, timedelta, timezone
-
 from typing import Any
-logger = logging.getLogger(__name__)
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 import yfinance as yf  # type: ignore[import-untyped]
@@ -23,6 +23,8 @@ from portfolio_engine.data.types import (
     MacroPoint,
     MarketBar,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class BaseDataProvider(ABC):
@@ -193,6 +195,82 @@ class YahooProvider(BaseDataProvider):
                     )
                 )
         return actions
+
+
+class CboeProvider(BaseDataProvider):
+    """Direct Cboe provider for the daily VIX closing series."""
+
+    _VIX_HISTORY_URL = (
+        "https://cdn.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv"
+    )
+    _EASTERN = ZoneInfo("America/New_York")
+
+    @property
+    def name(self) -> str:
+        return "cboe"
+
+    def fetch_bars(self, symbol: str, start: date, end: date) -> list[MarketBar]:
+        return []
+
+    def fetch_macro_series(
+        self, series_id: str, start: date, end: date
+    ) -> list[MacroPoint]:
+        """Fetch VIX daily closes available at 16:15 America/New_York.
+
+        Cboe disseminates the VIX through 16:15 ET during its regular trading
+        session. The source CSV carries daily closes only, so this provider
+        uses that final dissemination time as the conservative availability
+        timestamp for each observation.
+        """
+        clean_id = series_id.strip().upper()
+        if clean_id != "VIX":
+            raise ValueError(f"Unsupported Cboe series: {series_id}")
+
+        request = urllib.request.Request(
+            self._VIX_HISTORY_URL,
+            headers={"User-Agent": "Mozilla/5.0 (compatible; PortfolioEngine/0.1)"},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=15) as response:
+                content = response.read().decode("utf-8")
+        except Exception as err:
+            raise RuntimeError(f"Failed to fetch Cboe VIX history: {err}") from err
+
+        frame = pd.read_csv(io.StringIO(content))
+        expected_columns = {"DATE", "CLOSE"}
+        if frame.empty or not expected_columns.issubset(frame.columns):
+            return []
+
+        points: list[MacroPoint] = []
+        for _, row in frame.iterrows():
+            observation_date = pd.to_datetime(
+                row["DATE"], format="%m/%d/%Y", errors="coerce"
+            )
+            close = pd.to_numeric(row["CLOSE"], errors="coerce")
+            if pd.isna(observation_date) or pd.isna(close):
+                continue
+            obs_date = observation_date.date()
+            value = float(close)
+            if obs_date < start or obs_date >= end or not math.isfinite(value):
+                continue
+            publication_date = datetime(
+                obs_date.year,
+                obs_date.month,
+                obs_date.day,
+                16,
+                15,
+                tzinfo=self._EASTERN,
+            )
+            points.append(
+                MacroPoint(
+                    series_id=clean_id,
+                    observation_date=obs_date,
+                    publication_date=publication_date,
+                    value=value,
+                    provider=self.name,
+                )
+            )
+        return points
 
 
 class FredProvider(BaseDataProvider):
