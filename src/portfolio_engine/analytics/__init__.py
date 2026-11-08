@@ -16,6 +16,8 @@ from portfolio_engine.analytics.ohlc_indicators import calculate_adjusted_ohlc_i
 from portfolio_engine.analytics.bce_market_indicators import (
     calculate_bce_market_indicators,
 )
+from portfolio_engine.analytics.market_feature_store import load_market_feature_panel
+from portfolio_engine.analytics.market_features import MARKET_FEATURE_VERSION
 from portfolio_engine.analytics.regional_equity import (
     RegionalEquityMonitorResult,
     RegionalEquityProfile,
@@ -58,6 +60,8 @@ __all__ = [
     "annualized_arithmetic_return",
     "annualized_volatility",
     "calculate_bce_market_indicators",
+    "load_market_feature_panel",
+    "MARKET_FEATURE_VERSION",
     "calculate_adjusted_ohlc_indicators",
     "calculate_vix_curve_indicators",
     "cagr",
