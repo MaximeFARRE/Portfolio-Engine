@@ -5,6 +5,24 @@
 devise native USD. Cette décision ne définit pas la devise de valorisation,
 d'exécution ou de reporting d'un portefeuille futur.
 
+## Séries canoniques retenues
+
+Le lot P0 utilise les deux ETF USD suivants. Ils sont téléchargés et mis en
+cache via le flux Yahoo déjà utilisé par le `DataStore` ; aucune nouvelle voie
+d'import n'est introduite.
+
+| Rôle | Symbole Yahoo | Nature | Convention de rendement |
+|---|---|---|---|
+| Actif actions US / dénominateur du ratio VIX-RV20 | `SPY` | ETF S&P 500 coté en USD | Clôtures et corporate actions Yahoo, série de rendement total reconstruite localement. |
+| Benchmark World du momentum relatif | `IWDA.L` | iShares Core MSCI World UCITS ETF USD (Acc) | Clôture de la part capitalisante en USD ; les distributions sont réinvesties dans la VL du fonds. |
+
+Yahoo est la source retenue pour ce lot malgré l'absence de millésimes
+historiques publiés. Les séries doivent donc conserver le fournisseur et la
+date d'ingestion en base et restent des données de recherche, pas des preuves
+de disponibilité historique révisée. Les calculs locaux restent strictement
+sans remplissage et n'emploient jamais d'observation postérieure à la date de
+calcul.
+
 ## Séries admises
 
 Une série admise est l'un des deux objets suivants, documenté explicitement :
