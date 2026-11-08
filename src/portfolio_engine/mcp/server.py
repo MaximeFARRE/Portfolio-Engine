@@ -2018,6 +2018,7 @@ def create_mcp_server(
         end_date: str | None = None,
         available_at: str | None = None,
         refresh: bool = False,
+        force: bool = False,
     ) -> dict[str, Any]:
         """Retrieve historical market features with optional PIT availability cut-off."""
         t0 = time.perf_counter()
@@ -2028,6 +2029,7 @@ def create_mcp_server(
             "end_date": end_date,
             "available_at": available_at,
             "refresh": refresh,
+            "force": force,
         }
         try:
             check_permission(McpRole.READ, active_role)
@@ -2040,7 +2042,7 @@ def create_mcp_server(
             if refresh:
                 from portfolio_engine.app.services import materialize_market_features_service
 
-                materialize_market_features_service(data_store=data_store)
+                materialize_market_features_service(data_store=data_store, force=force)
             from portfolio_engine.analytics.market_features import MARKET_FEATURE_VERSION
 
             values = data_store.get_market_feature_values(
