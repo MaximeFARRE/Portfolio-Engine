@@ -494,6 +494,47 @@ def test_ensure_market_data_backfills_missing_actions_for_cached_prices() -> Non
     assert actions.iloc[0]["action_type"] == "dividend"
 
 
+def test_ensure_market_data_refreshes_truncated_or_stale_price_cache() -> None:
+    from portfolio_engine.data.providers import BaseDataProvider
+
+    class TrackingProvider(BaseDataProvider):
+        def __init__(self) -> None:
+            self.bar_requests: list[tuple[date, date]] = []
+
+        @property
+        def name(self) -> str:
+            return "tracking"
+
+        def fetch_bars(
+            self, symbol: str, start: date, end: date
+        ) -> list[MarketBar]:
+            self.bar_requests.append((start, end))
+            return []
+
+    store = DataStore(":memory:")
+    store.insert_market_bars(
+        [
+            MarketBar(
+                "SPY", datetime(2024, 1, 3, 16, tzinfo=UTC),
+                100.0, 100.0, 100.0, 100.0, 1.0, "test",
+            ),
+            MarketBar(
+                "SPY", datetime(2024, 1, 4, 16, tzinfo=UTC),
+                101.0, 101.0, 101.0, 101.0, 1.0, "test",
+            ),
+        ]
+    )
+    provider = TrackingProvider()
+
+    store.ensure_market_data("SPY", "2024-01-02", "2024-01-05", provider=provider)
+    store.ensure_market_data("SPY", "2024-01-03", "2024-01-12", provider=provider)
+
+    assert provider.bar_requests == [
+        (date(2024, 1, 2), date(2024, 1, 5)),
+        (date(2024, 1, 3), date(2024, 1, 12)),
+    ]
+
+
 def test_get_default_datastore_singleton(tmp_path: Path) -> None:
     from portfolio_engine.data.store import get_default_datastore
 
