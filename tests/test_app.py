@@ -88,6 +88,11 @@ def test_market_indicators_service_imports_canonical_prices_and_vix(
             MarketBar("IWDA.L", timestamp.to_pydatetime(), world, world, world, world, 1_000.0, "test"),
         ])
         vix_points.append(MacroPoint("VIX", timestamp.date(), timestamp.to_pydatetime(), 15.0 + position % 20, "cboe"))
+        vix_points.extend([
+            MacroPoint("VIX3M", timestamp.date(), timestamp.to_pydatetime(), 18.0 + position % 20, "cboe"),
+            MacroPoint("VIX9D", timestamp.date(), timestamp.to_pydatetime(), 16.0 + position % 20, "cboe"),
+            MacroPoint("VVIX", timestamp.date(), timestamp.to_pydatetime(), 90.0 + position % 20, "cboe"),
+        ])
         bce_points.extend([
             MacroPoint("EURUSD", timestamp.date(), timestamp.to_pydatetime(), 1.05 + position * 0.0001, "ecb"),
             MacroPoint("ESTR", timestamp.date(), timestamp.to_pydatetime(), 2.0 + position * 0.001, "ecb"),
@@ -123,6 +128,13 @@ def test_market_indicators_service_imports_canonical_prices_and_vix(
     }
     assert len(groups["price_p1_trend"]["metrics"]) == 12
     assert len(groups["price_p1_risk"]["metrics"]) == 13
+    assert {item["key"] for item in groups["cboe_curve"]["metrics"]} == {
+        "vix3m",
+        "vix9d",
+        "vvix",
+        "vix9d_to_vix",
+        "vix_to_vix3m",
+    }
     assert len(groups["fx"]["metrics"]) == 9
     assert len(groups["estr"]["metrics"]) == 4
     assert len(groups["euro_curve"]["metrics"]) == 12
