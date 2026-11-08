@@ -213,9 +213,11 @@ def test_market_indicator_view_exposes_all_metrics_with_readable_styles() -> Non
     assert "allMetrics.length" in script
     assert "market-metric-grid" in script
     assert 'class="market-metric-value ${valueTone(item)}"' in script
+    assert "market-loading-state" in script
     assert ".market-metric-value" in stylesheet
     assert "color: var(--text-primary);" in stylesheet
     assert ".market-meter" in stylesheet
+    assert ".market-loading-state" in stylesheet
 
 
 def test_presets_endpoint() -> None:
