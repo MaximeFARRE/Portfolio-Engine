@@ -1768,11 +1768,13 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
     total-return levels come from stored Yahoo closes and corporate actions.
     """
     from portfolio_engine.analytics import (
+        calculate_adjusted_ohlc_indicators,
         calculate_bce_market_indicators,
         calculate_price_indicators,
         calculate_vix_curve_indicators,
         calculate_vix_indicators,
     )
+    from portfolio_engine.data.total_return import adjust_ohlc_to_total_return
     from portfolio_engine.data.store import get_default_datastore
 
     store = data_store or get_default_datastore()
@@ -1841,6 +1843,7 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
     spy = pd.Series(dtype=float)
     world = pd.Series(dtype=float)
     spy_price = pd.Series(dtype=float)
+    spy_adjusted_ohlc = pd.DataFrame()
     try:
         market_prices, total_return_prices = store.get_aligned_prices(
             ["SPY", "IWDA.L"], date(1993, 1, 1), today
@@ -1848,12 +1851,19 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
         spy = total_return_prices["SPY"]
         world = total_return_prices["IWDA.L"]
         spy_price = market_prices["SPY"]
+        raw_spy_ohlc = store.get_market_bars(
+            "SPY", start=date(1993, 1, 1), end=today
+        ).set_index("timestamp")
+        spy_adjusted_ohlc = adjust_ohlc_to_total_return(
+            raw_spy_ohlc.loc[spy.index, ["open", "high", "low", "close"]], spy
+        )
     except Exception as err:
         logger.warning("Could not refresh canonical P0 market series: %s", err)
 
     price_metrics: list[dict[str, Any]] = []
     p1_trend_metrics: list[dict[str, Any]] = []
     p1_risk_metrics: list[dict[str, Any]] = []
+    p1_ohlc_metrics: list[dict[str, Any]] = []
     if len(spy) >= 252:
         indicators = calculate_price_indicators(
             spy, world if len(world) >= 252 else None, include_p1=True
@@ -2061,6 +2071,24 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
                 )
                 for window in (63, 126)
             ],
+        ]
+    if not spy_adjusted_ohlc.empty:
+        ohlc_indicators = calculate_adjusted_ohlc_indicators(spy_adjusted_ohlc)
+        p1_ohlc_metrics = [
+            metric(
+                "atr_pct_14d",
+                "ATR relatif 14",
+                _finite(ohlc_indicators["atr_pct_14d"].iloc[-1]),
+                "%",
+                "Wilder · OHLC sur échelle rendement total",
+            ),
+            metric(
+                "adx_14d",
+                "ADX Wilder 14",
+                _finite(ohlc_indicators["adx_14d"].iloc[-1]),
+                "points",
+                "Directional movement · OHLC sur échelle rendement total",
+            ),
         ]
 
     vix_metrics: list[dict[str, Any]] = []
@@ -2279,6 +2307,13 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
                 "empty_reason": "Historique SPY / IWDA.L insuffisant.",
             },
             {
+                "id": "price_p1_ohlc",
+                "title": "P1 · Amplitude & tendance OHLC",
+                "status": "research_only",
+                "metrics": p1_ohlc_metrics,
+                "empty_reason": "OHLC SPY cohérent avec le rendement total indisponible.",
+            },
+            {
                 "id": "fx",
                 "title": "Change EUR/USD",
                 "status": "pit_bce",
@@ -2310,6 +2345,7 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
             "P1 Cboe : VIX3M, VIX9D, VVIX, VIX9D/VIX et VIX/VIX3M",
             "P1 prix : EMA, pente SMA200, momentum 12–1 et écart SMA50/SMA200",
             "P1 risque : semi-volatilité, vol-of-vol, corrélation/bêta World et EWMA",
+            "P1 OHLC : ATR relatif et ADX Wilder 14",
             "EUR/USD : rendements et volatilités réalisées",
             "€STR : niveau et variations en points de base",
             "Courbe AAA EUR : 2Y, 10Y, pente et variations",
