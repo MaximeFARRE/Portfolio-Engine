@@ -1768,6 +1768,7 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
     total-return levels come from stored Yahoo closes and corporate actions.
     """
     from portfolio_engine.analytics import (
+        calculate_bce_market_indicators,
         calculate_price_indicators,
         calculate_vix_indicators,
     )
@@ -1780,10 +1781,34 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
     except Exception as err:
         logger.warning("Could not refresh direct Cboe VIX: %s", err)
 
+    try:
+        store.ensure_macro_series(
+            ["ESTR", "EURUSD", "ECB_EUR_YC_2Y", "ECB_EUR_YC_10Y"],
+            date(2004, 9, 6),
+            today,
+        )
+    except Exception as err:
+        logger.warning("Could not refresh BCE P1 market series: %s", err)
+
     def metric(
         key: str, label: str, value: float | None, unit: str, note: str
     ) -> dict[str, Any]:
         return {"key": key, "label": label, "value": value, "unit": unit, "note": note}
+
+    def macro_levels(series_id: str) -> pd.Series[float]:
+        frame = store.get_macro_series(series_id)
+        if frame.empty:
+            return pd.Series(dtype=float)
+        levels = frame.loc[:, ["observation_date", "publication_date", "value"]].copy()
+        levels["observation_date"] = pd.to_datetime(
+            levels["observation_date"], utc=True
+        ).dt.normalize()
+        levels["publication_date"] = pd.to_datetime(
+            levels["publication_date"], utc=True
+        )
+        levels["value"] = pd.to_numeric(levels["value"], errors="coerce")
+        levels = levels.dropna(subset=["value"]).sort_values("publication_date")
+        return levels.groupby("observation_date")["value"].last().sort_index()
 
     vix_frame = store.get_macro_series("VIX")
     vix = pd.Series(dtype=float)
@@ -1799,6 +1824,11 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
             if pd.notna(latest_publication)
             else None
         )
+
+    eur_usd = macro_levels("EURUSD")
+    estr = macro_levels("ESTR")
+    euro_curve_2y = macro_levels("ECB_EUR_YC_2Y")
+    euro_curve_10y = macro_levels("ECB_EUR_YC_10Y")
 
     spy = pd.Series(dtype=float)
     world = pd.Series(dtype=float)
@@ -1951,6 +1981,96 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
                 ),
             ])
 
+    fx_metrics: list[dict[str, Any]] = []
+    estr_metrics: list[dict[str, Any]] = []
+    curve_metrics: list[dict[str, Any]] = []
+    if all(not series.empty for series in (eur_usd, estr, euro_curve_2y, euro_curve_10y)):
+        bce_indicators = calculate_bce_market_indicators(
+            eur_usd, estr, euro_curve_2y, euro_curve_10y
+        )
+
+        def latest_bce_value(column: str) -> float | None:
+            values = bce_indicators[column].dropna()
+            return _finite(values.iloc[-1]) if not values.empty else None
+
+        fx_metrics = [
+            *[
+                metric(
+                    f"eurusd_return_{window}d",
+                    f"EUR/USD · rendement {window} séances",
+                    latest_bce_value(f"eurusd_return_{window}d"),
+                    "%",
+                    "BCE · USD par EUR · disponibilité J+1 TARGET",
+                )
+                for window in (1, 5, 20, 60, 126, 252)
+            ],
+            *[
+                metric(
+                    f"eurusd_realized_volatility_{window}d",
+                    f"EUR/USD · volatilité réalisée {window}",
+                    latest_bce_value(f"eurusd_realized_volatility_{window}d"),
+                    "% annualisé",
+                    "252 séances · ddof=1",
+                )
+                for window in (20, 60, 126)
+            ],
+        ]
+        estr_metrics = [
+            metric(
+                "estr_level",
+                "€STR",
+                latest_bce_value("estr_level"),
+                "% annuel",
+                "BCE · disponibilité J+1 TARGET après 09:00 CET",
+            ),
+            *[
+                metric(
+                    f"estr_change_{window}d_bps",
+                    f"€STR · variation {window} séances",
+                    latest_bce_value(f"estr_change_{window}d_bps"),
+                    "pb",
+                    "Variation de taux sans remplissage",
+                )
+                for window in (5, 20, 60)
+            ],
+        ]
+        curve_metrics = [
+            metric(
+                "euro_curve_2y_level",
+                "Courbe AAA EUR · 2Y",
+                latest_bce_value("euro_curve_2y_level"),
+                "% annuel",
+                "BCE · spot Svensson · publication 12:00 CET",
+            ),
+            metric(
+                "euro_curve_10y_level",
+                "Courbe AAA EUR · 10Y",
+                latest_bce_value("euro_curve_10y_level"),
+                "% annuel",
+                "BCE · spot Svensson · publication 12:00 CET",
+            ),
+            metric(
+                "euro_curve_10y2y_level",
+                "Pente AAA EUR · 10Y–2Y",
+                latest_bce_value("euro_curve_10y2y_level"),
+                "points de pourcentage",
+                "Calcul local sur dates communes",
+            ),
+            *[
+                metric(
+                    f"euro_curve_{maturity}_change_{window}d_bps",
+                    f"Courbe AAA EUR · {maturity.upper()} · variation {window}",
+                    latest_bce_value(
+                        f"euro_curve_{maturity}_change_{window}d_bps"
+                    ),
+                    "pb",
+                    "Variation de taux sans remplissage",
+                )
+                for maturity in ("2y", "10y", "10y2y")
+                for window in (5, 20, 60)
+            ],
+        ]
+
     return {
         "status": "available" if price_metrics or vix_metrics else "partial",
         "as_of": vix_as_of,
@@ -1969,6 +2089,27 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
                 "metrics": vix_metrics,
                 "empty_reason": "VIX Cboe ou clôtures S&P 500 indisponibles.",
             },
+            {
+                "id": "fx",
+                "title": "Change EUR/USD",
+                "status": "pit_bce",
+                "metrics": fx_metrics,
+                "empty_reason": "Historique EUR/USD BCE insuffisant.",
+            },
+            {
+                "id": "estr",
+                "title": "Monétaire EUR",
+                "status": "pit_bce",
+                "metrics": estr_metrics,
+                "empty_reason": "Historique €STR BCE insuffisant.",
+            },
+            {
+                "id": "euro_curve",
+                "title": "Courbe souveraine EUR",
+                "status": "pit_bce",
+                "metrics": curve_metrics,
+                "empty_reason": "Historique de courbe BCE insuffisant.",
+            },
         ],
         "catalog": [
             "Rendements 1/5/20/60/126/252",
@@ -1977,11 +2118,14 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
             "Volatilité réalisée 10/20/60/126",
             "RSI Wilder 14, z-scores 60/120, drawdowns ATH/252",
             "VIX Cboe, percentiles 252/756, VIX/RV20",
+            "EUR/USD : rendements et volatilités réalisées",
+            "€STR : niveau et variations en points de base",
+            "Courbe AAA EUR : 2Y, 10Y, pente et variations",
         ],
         "source_note": (
             "VIX : Cboe direct PIT. SPY / IWDA.L : clôtures et corporate actions "
             "Yahoo mises en cache ; rendement total reconstruit localement, "
-            "affichage de recherche."
+            "affichage de recherche. EUR/USD, €STR et courbe AAA EUR : BCE PIT."
         ),
     }
 
