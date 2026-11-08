@@ -59,7 +59,9 @@ depuis le 6 septembre 2004 et une publication à 12:00 CET ; le futur connecteur
 devra stocker cette disponibilité et appliquer un filtre `as_of` strict.
 `G_N_A` désigne les obligations gouvernementales nominales des émetteurs AAA ;
 `G_N_C` (tous ratings) est une variante possible, mais ne doit pas être
-substituée silencieusement.
+substituée silencieusement. La pente `ECB_EUR_YC_10Y2Y` est désormais calculée
+en mémoire, uniquement aux dates communes et avec le maximum des deux heures de
+publication ; elle n'est jamais persistée dans `macro_series`.
 
 ## Dépendances locales constatées
 

@@ -94,7 +94,8 @@ ses millésimes.
   cible minimale est la pente `SR_10Y` moins `SR_2Y` de la courbe spot AAA de
   la zone euro à composition changeante ; elle est estimée par Svensson à
   partir d'obligations souveraines et ne représente donc pas une performance
-  d'obligation ou d'ETF.
+  d'obligation ou d'ETF. La pente est calculée en mémoire seulement sur les
+  dates communes, avec comme disponibilité la plus tardive des deux composants.
 
 Une série passera à `EXISTANT_VALIDE` seulement après : source et unité vérifiées,
 calendrier de disponibilité testé, couverture suffisante pour l'usage ciblé,
