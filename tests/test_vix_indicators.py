@@ -9,7 +9,7 @@ import pandas as pd
 import pandas.testing as pdt
 import pytest
 
-from portfolio_engine.analytics import calculate_vix_indicators
+from portfolio_engine.analytics import calculate_vix_curve_indicators, calculate_vix_indicators
 
 
 def _series(values: np.ndarray) -> pd.Series[float]:
@@ -75,3 +75,24 @@ def test_calculate_vix_indicators_rejects_empty_and_undefined_rv20() -> None:
         calculate_vix_indicators(_series(np.array([], dtype=float)), constant_sp500)
     with pytest.raises(ValueError, match="sp500_prices must not be empty"):
         calculate_vix_indicators(vix, _series(np.array([], dtype=float)))
+
+
+def test_calculate_vix_curve_indicators_uses_only_common_dates() -> None:
+    vix = _series(np.array([20.0, 25.0, 30.0, 22.0]))
+    vix9d = _series(np.array([24.0, 30.0, 27.0]))
+    vix9d.index = vix.index[1:]
+    vix3m = _series(np.array([22.0, 28.0, 31.0, 25.0]))
+
+    result = calculate_vix_curve_indicators(vix, vix9d, vix3m)
+
+    assert result.index.tolist() == vix.index[1:].tolist()
+    assert result.iloc[0]["vix9d_to_vix"] == pytest.approx(24.0 / 25.0)
+    assert result.iloc[-1]["vix_to_vix3m"] == pytest.approx(22.0 / 25.0)
+
+
+def test_calculate_vix_curve_indicators_rejects_empty_input() -> None:
+    populated = _series(np.array([20.0, 21.0]))
+    with pytest.raises(ValueError, match="vix9d must not be empty"):
+        calculate_vix_curve_indicators(
+            populated, _series(np.array([], dtype=float)), populated
+        )
