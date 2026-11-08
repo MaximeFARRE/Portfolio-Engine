@@ -46,6 +46,28 @@ def calculate_vix_indicators(
     return indicators
 
 
+def calculate_vix_curve_indicators(
+    vix: pd.Series[float] | pd.Series[int],
+    vix9d: pd.Series[float] | pd.Series[int],
+    vix3m: pd.Series[float] | pd.Series[int],
+) -> pd.DataFrame:
+    """Calculate VIX term-structure ratios only on common closing dates."""
+    _validate_nonempty(vix, "vix")
+    _validate_nonempty(vix9d, "vix9d")
+    _validate_nonempty(vix3m, "vix3m")
+
+    aligned = pd.concat([vix, vix9d, vix3m], axis=1, join="inner")
+    aligned.columns = ["vix", "vix9d", "vix3m"]
+    ratios = pd.DataFrame(index=aligned.index, dtype=float)
+    ratios["vix9d_to_vix"] = (
+        aligned["vix9d"] / aligned["vix"].replace(0.0, np.nan)
+    )
+    ratios["vix_to_vix3m"] = (
+        aligned["vix"] / aligned["vix3m"].replace(0.0, np.nan)
+    )
+    return ratios.replace([np.inf, -np.inf], np.nan)
+
+
 def _validate_nonempty(series: pd.Series[float] | pd.Series[int], name: str) -> None:
     if simple_returns(series).empty:
         raise ValueError(f"{name} must not be empty")

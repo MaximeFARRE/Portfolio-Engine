@@ -41,7 +41,10 @@ from portfolio_engine.analytics.returns import (
     simple_returns,
     sortino_ratio,
 )
-from portfolio_engine.analytics.vix_indicators import calculate_vix_indicators
+from portfolio_engine.analytics.vix_indicators import (
+    calculate_vix_curve_indicators,
+    calculate_vix_indicators,
+)
 
 __all__ = [
     "CommodityInsightItem",
@@ -54,6 +57,7 @@ __all__ = [
     "annualized_arithmetic_return",
     "annualized_volatility",
     "calculate_bce_market_indicators",
+    "calculate_vix_curve_indicators",
     "cagr",
     "calculate_price_indicators",
     "calculate_vix_indicators",
