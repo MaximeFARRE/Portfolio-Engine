@@ -1281,20 +1281,21 @@
                   <span class="meta-label">Observatoire de marché · Lecture seule</span>
                   <h2 class="meta-portfolio-name">Marchés & Indicateurs Quantitatifs</h2>
                 </div>
-                <span id="market-data-status" class="badge" style="background:rgba(96,165,250,.12);color:#60a5fa;border:1px solid rgba(96,165,250,.28);font-size:12px;padding:4px 10px;border-radius:9999px;">Chargement…</span>
+                <span id="market-data-status" class="market-status-badge">Chargement…</span>
               </div>
               <div class="meta-summary-chips">
                 <div class="summary-chip"><span class="chip-label">Cadre</span><strong class="chip-value">Description · aucune règle d’allocation</strong></div>
-                <div class="summary-chip"><span class="chip-label">VIX</span><strong class="chip-value" style="color:#34d399;">Cboe direct · PIT 16:15 ET</strong></div>
-                <div class="summary-chip"><span class="chip-label">Prix ETF / World</span><strong class="chip-value" style="color:#fbbf24;">Recherche descriptive · source à promouvoir</strong></div>
+                <div class="summary-chip"><span class="chip-label">VIX</span><strong class="chip-value" style="color:#047857;">Cboe direct · PIT 16:15 ET</strong></div>
+                <div class="summary-chip"><span class="chip-label">Prix ETF / World</span><strong class="chip-value" style="color:#a16207;">Recherche descriptive · source à promouvoir</strong></div>
                 <div class="summary-chip"><span class="chip-label">Dernière disponibilité</span><strong id="market-as-of" class="chip-value">—</strong></div>
               </div>
             </div>
           </div>
-          <div id="market-indicator-groups" style="display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); gap:16px; margin-bottom:16px;"></div>
+          <div id="market-summary" class="market-summary-grid" aria-live="polite"></div>
+          <div id="market-indicator-groups" class="market-indicator-groups"></div>
           <div class="split-card">
-            <div class="card-header"><div class="header-left"><h3>Catalogue P0</h3><span class="card-hint">Calculs strictement rétrospectifs, sans interpolation.</span></div></div>
-            <div id="market-indicator-catalog" style="padding:16px 20px; display:flex; flex-wrap:wrap; gap:8px;"></div>
+            <div class="card-header"><div class="header-left"><h3>Référentiel complet P0 / P1</h3><span class="card-hint">Chaque famille calculée est affichée ci-dessus ; calculs rétrospectifs, sans interpolation.</span></div></div>
+            <div id="market-indicator-catalog" class="market-catalog"></div>
             <div id="market-source-note" style="padding:0 20px 18px; color:var(--text-muted); font-size:12px;"></div>
           </div>
         </div>

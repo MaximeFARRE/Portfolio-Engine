@@ -3609,23 +3609,60 @@ class PortfolioStudioApp {
   renderMarketIndicators(data) {
     const status = document.getElementById('market-data-status');
     const asOf = document.getElementById('market-as-of');
+    const summary = document.getElementById('market-summary');
     const groups = document.getElementById('market-indicator-groups');
     const catalog = document.getElementById('market-indicator-catalog');
     const sourceNote = document.getElementById('market-source-note');
+    const marketGroups = data.groups || [];
+    const allMetrics = marketGroups.flatMap((group) => group.metrics || []);
+    const availableMetrics = allMetrics.filter((item) => Number.isFinite(item.value));
+    const statusLabels = {
+      research_only: 'Recherche descriptive',
+      pit_bce: 'PIT BCE',
+      pit_cboe: 'PIT Cboe',
+      pit_vix_research_sp500: 'PIT Cboe · S&P 500 descriptif',
+    };
+    const signedKeys = /return|momentum|distance_sma|slope|ma_cross|acceleration|drawdown|zscore|estr_change|curve_.*change/;
+    const formatMetric = (item) => {
+      if (!Number.isFinite(item.value)) return '—';
+      const isPercentile = String(item.key || '').includes('percentile');
+      const value = (item.unit || '').includes('%') && !isPercentile ? item.value * 100 : item.value;
+      return `${value.toFixed(2)} ${item.unit || ''}`.trim();
+    };
+    const valueTone = (item) => {
+      if (!Number.isFinite(item.value)) return 'unavailable';
+      if (signedKeys.test(String(item.key || ''))) return item.value < 0 ? 'negative' : item.value > 0 ? 'positive' : '';
+      if ((String(item.key || '').includes('percentile') && item.value >= 80)
+        || (String(item.key || '').startsWith('rsi_') && (item.value >= 70 || item.value <= 30))) return 'caution';
+      return '';
+    };
+    const meter = (item) => {
+      const key = String(item.key || '');
+      if (!Number.isFinite(item.value) || !(key.includes('percentile') || key.startsWith('rsi_'))) return '';
+      const width = Math.max(0, Math.min(100, item.value));
+      return `<div class="market-meter" aria-label="Position visuelle : ${width.toFixed(0)} sur 100"><span style="width:${width}%"></span></div>`;
+    };
     if (status) status.textContent = data.status === 'available' ? 'Données disponibles' : 'Données partielles';
     if (asOf) asOf.textContent = data.as_of ? new Date(data.as_of).toLocaleString('fr-FR') : '—';
+    if (summary) {
+      summary.innerHTML = [
+        ['Métriques exposées', String(allMetrics.length), 'P0 et P1 · aucune métrique calculée n’est masquée'],
+        ['Valeurs disponibles', `${availableMetrics.length} / ${allMetrics.length}`, 'Les manquantes restent visibles avec leur convention'],
+        ['Familles', String(marketGroups.length), 'Prix, volatilité, BCE et OHLC'],
+      ].map(([label, value, note]) => `<div class="market-summary-item"><span class="market-summary-label">${label}</span><strong class="market-summary-value">${value}</strong><span class="market-metric-note">${note}</span></div>`).join('');
+    }
     if (groups) {
-      groups.innerHTML = (data.groups || []).map((group) => {
+      groups.innerHTML = marketGroups.map((group) => {
         const metrics = group.metrics || [];
         const rows = metrics.length ? metrics.map((item) => {
-          const isPercentile = String(item.key || '').includes('percentile');
-          const value = Number.isFinite(item.value) ? `${(item.unit || '').includes('%') && !isPercentile ? (item.value * 100).toFixed(2) : item.value.toFixed(2)} ${item.unit}` : '—';
-          return `<div style="padding:11px 0;border-bottom:1px solid rgba(148,163,184,.12);"><div style="display:flex;justify-content:space-between;gap:12px;"><strong style="font-size:13px;color:var(--text-primary);">${item.label}</strong><span style="font-variant-numeric:tabular-nums;color:#e2e8f0;">${value}</span></div><div style="margin-top:4px;font-size:11px;color:var(--text-muted);">${item.note}</div></div>`;
-        }).join('') : `<div style="padding:18px 0;color:var(--text-muted);font-size:13px;">${group.empty_reason}</div>`;
-        return `<article class="split-card"><div class="card-header"><div class="header-left"><h3>${group.title}</h3><span class="card-hint">${group.status === 'research_only' ? 'Recherche descriptive' : 'Qualité détaillée ci-dessous'}</span></div></div><div style="padding:0 20px 16px;">${rows}</div></article>`;
+          return `<article class="market-metric"><div class="market-metric-label">${item.label}</div><strong class="market-metric-value ${valueTone(item)}">${formatMetric(item)}</strong>${meter(item)}<div class="market-metric-note">${item.note}</div></article>`;
+        }).join('') : `<div class="market-empty-state">${group.empty_reason}</div>`;
+        const label = statusLabels[group.status] || 'Qualité documentée';
+        const count = metrics.length === 1 ? '1 métrique' : `${metrics.length} métriques`;
+        return `<article class="split-card market-group-card"><header class="market-group-header"><div><h3 class="market-group-title">${group.title}</h3><div class="market-group-kicker">${label}</div></div><span class="market-group-count">${count}</span></header><div class="market-metric-grid">${rows}</div></article>`;
       }).join('');
     }
-    if (catalog) catalog.innerHTML = (data.catalog || []).map((item) => `<span class="badge" style="background:rgba(96,165,250,.1);color:#bfdbfe;border:1px solid rgba(96,165,250,.22);padding:5px 9px;">${item}</span>`).join('');
+    if (catalog) catalog.innerHTML = (data.catalog || []).map((item) => `<div class="market-catalog-item">${item}</div>`).join('');
     if (sourceNote) sourceNote.textContent = data.source_note || '';
   }
 

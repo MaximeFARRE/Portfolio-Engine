@@ -6050,4 +6050,33 @@ summary:focus-visible {
   color: var(--text-secondary);
   padding: 20px;
 }
-/* End market indicator base styles. */
+.market-catalog {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  padding: 16px 20px;
+}
+
+.market-catalog-item {
+  align-items: flex-start;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  display: flex;
+  font-size: 12px;
+  gap: 8px;
+  padding: 9px 10px;
+}
+
+.market-catalog-item::before {
+  color: var(--accent-primary);
+  content: "✓";
+  font-weight: 800;
+}
+
+@media (max-width: 680px) {
+  .market-summary-grid { grid-template-columns: 1fr; }
+  .market-metric-grid { grid-template-columns: 1fr; }
+  .market-metric { border-right: 0; }
+}
