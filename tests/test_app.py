@@ -79,6 +79,7 @@ def test_market_indicators_service_imports_canonical_prices_and_vix(
     dates = pd.date_range(end=date.today(), periods=800, freq="B", tz="UTC")
     bars: list[MarketBar] = []
     vix_points: list[MacroPoint] = []
+    bce_points: list[MacroPoint] = []
     for position, timestamp in enumerate(dates):
         spy = 400.0 + position
         world = 100.0 + position * 0.25
@@ -87,9 +88,17 @@ def test_market_indicators_service_imports_canonical_prices_and_vix(
             MarketBar("IWDA.L", timestamp.to_pydatetime(), world, world, world, world, 1_000.0, "test"),
         ])
         vix_points.append(MacroPoint("VIX", timestamp.date(), timestamp.to_pydatetime(), 15.0 + position % 20, "cboe"))
+        bce_points.extend([
+            MacroPoint("EURUSD", timestamp.date(), timestamp.to_pydatetime(), 1.05 + position * 0.0001, "ecb"),
+            MacroPoint("ESTR", timestamp.date(), timestamp.to_pydatetime(), 2.0 + position * 0.001, "ecb"),
+            MacroPoint("ECB_EUR_YC_2Y", timestamp.date(), timestamp.to_pydatetime(), 2.0 + position * 0.0005, "ecb"),
+            MacroPoint("ECB_EUR_YC_10Y", timestamp.date(), timestamp.to_pydatetime(), 3.0 + position * 0.0007, "ecb"),
+        ])
     store.insert_market_bars(bars)
     store.insert_macro_series(vix_points)
+    store.insert_macro_series(bce_points)
     monkeypatch.setattr(store, "ensure_market_data", lambda *args, **kwargs: None)
+    monkeypatch.setattr(store, "ensure_macro_series", lambda *args, **kwargs: None)
 
     response = get_market_indicators_service(data_store=store)
 
@@ -111,6 +120,9 @@ def test_market_indicators_service_imports_canonical_prices_and_vix(
         "vix_percentile_756d",
         "vix_to_sp500_rv20",
     }
+    assert len(response["groups"][2]["metrics"]) == 9
+    assert len(response["groups"][3]["metrics"]) == 4
+    assert len(response["groups"][4]["metrics"]) == 12
 
 
 def test_studio_identifies_results_as_in_sample_analysis() -> None:
