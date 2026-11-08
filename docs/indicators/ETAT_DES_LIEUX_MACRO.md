@@ -45,6 +45,25 @@ ses millésimes.
 | `ECB_ECB_EUR_YC` | Aucun connecteur local ; dataset BCE `YC` qualifié | `YC` disponible depuis 2004-09-06, quotidien ouvré | `MANQUANT_REALISABLE` | Cible : courbe spot zéro-coupon AAA, `YC.B.U2.EUR.4F.G_N_A.SV_C_YM.SR_2Y` et `SR_10Y`, en % annuel. Rendements modélisés, pas prix tradables. |
 | `CASH_RATE_EUR_DAILY` | Aucun calcul dérivé | — | `MANQUANT_REALISABLE` | Ne pas dériver de rendement avant convention ACT/360 et calendrier TARGET explicites. |
 
+### Qualification Cboe VIX — lot P0
+
+La source primaire retenue pour le prochain connecteur est le CSV quotidien
+officiel Cboe `VIX_History.csv`, qui publie les clôtures du VIX de 1990 à
+aujourd'hui. Un contrôle sans écriture le 2026-11-08 retourne 9 312 lignes,
+avec les colonnes `DATE`, `OPEN`, `HIGH`, `LOW`, `CLOSE` et une première date
+au 1990-01-02.
+
+Cboe documente le calcul et la dissémination du VIX pendant la session RTH
+jusqu'à 16:15 ET. Le connecteur devra donc affecter à chaque clôture quotidienne
+une disponibilité PIT à 16:15 heure de New York le jour d'observation, en
+tenant compte du changement d'heure. Cette convention interdit toute décision
+fondée sur la clôture avant cette heure ; la décision d'exécution relèvera
+ultérieurement du moteur de backtest.
+
+Le CSV quotidien n'est pas une archive de millésimes intraday. Il convient pour
+un indicateur de clôture non révisable sous cette convention, mais une capture
+versionnée à l'ingestion reste nécessaire pour la reproductibilité stricte.
+
 ## Contrôles effectués
 
 - Les séries ci-dessus n'ont pas de doublon par `series_id`, `provider` et date
