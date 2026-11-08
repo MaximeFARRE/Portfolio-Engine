@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import UTC, date, datetime
 
 import numpy as np
 import pandas as pd
@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from portfolio_engine.app.api import app
 from portfolio_engine.app.services import (
+    _derive_euro_aaa_yield_curve_slope,
     compute_macro_regimes,
     get_monetary_policy_history_service,
 )
@@ -619,7 +620,10 @@ def test_macro_regimes_exposes_ecb_series_with_availability_notes() -> None:
     }
 
     class EcbMacroStore:
+        requested: list[str] = []
+
         def ensure_macro_series(self, *args: object, **kwargs: object) -> None:
+            self.requested = list(args[0])
             return None
 
         def get_macro_series(self, series_id: str) -> pd.DataFrame:
@@ -627,10 +631,15 @@ def test_macro_regimes_exposes_ecb_series_with_availability_notes() -> None:
             if value is None:
                 return pd.DataFrame()
             return pd.DataFrame(
-                {"observation_date": [date(2026, 11, 6)], "value": [value]}
+                {
+                    "observation_date": [date(2026, 11, 6)],
+                    "publication_date": [datetime(2026, 11, 6, 11, tzinfo=UTC)],
+                    "value": [value],
+                }
             )
 
-    result = compute_macro_regimes(data_store=EcbMacroStore())
+    store = EcbMacroStore()
+    result = compute_macro_regimes(data_store=store)
     indicators = {indicator.series_id: indicator for indicator in result.indicators}
 
     assert indicators["ESTR"].source == "BCE (Data Portal)"
@@ -641,6 +650,40 @@ def test_macro_regimes_exposes_ecb_series_with_availability_notes() -> None:
     assert "J+1 TARGET" in indicators["EURUSD"].availability_note
     assert indicators["ECB_EUR_YC_10Y"].source == "BCE (Data Portal)"
     assert "12:00 CET" in indicators["ECB_EUR_YC_10Y"].availability_note
+    assert indicators["ECB_EUR_YC_10Y2Y"].latest_value == pytest.approx(0.97)
+    assert "plus tardive" in indicators["ECB_EUR_YC_10Y2Y"].availability_note
+    assert "ECB_EUR_YC_10Y2Y" not in store.requested
+
+
+def test_euro_yield_curve_slope_uses_common_dates_and_latest_publication() -> None:
+    ten_year = pd.DataFrame(
+        {
+            "observation_date": [date(2026, 10, 1), date(2026, 10, 2)],
+            "publication_date": [
+                datetime(2026, 10, 1, 11, tzinfo=UTC),
+                datetime(2026, 10, 2, 11, tzinfo=UTC),
+            ],
+            "value": [3.15, 3.20],
+        }
+    )
+    two_year = pd.DataFrame(
+        {
+            "observation_date": [date(2026, 10, 2), date(2026, 10, 5)],
+            "publication_date": [
+                datetime(2026, 10, 2, 11, 5, tzinfo=UTC),
+                datetime(2026, 10, 5, 11, tzinfo=UTC),
+            ],
+            "value": [2.10, 2.15],
+        }
+    )
+
+    slope = _derive_euro_aaa_yield_curve_slope(ten_year, two_year)
+
+    assert slope["observation_date"].tolist() == [date(2026, 10, 2)]
+    assert slope.iloc[0]["value"] == pytest.approx(1.10)
+    assert slope.iloc[0]["publication_date"] == pd.Timestamp(
+        "2026-10-02T11:05:00+00:00"
+    )
 
 
 def test_vix_history_endpoint() -> None:
