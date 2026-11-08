@@ -75,6 +75,7 @@ from portfolio_engine.app.services import (
     get_regional_equity_monitor_service,
     get_commodity_market_monitor_service,
     get_fixed_income_monitor_service,
+    get_market_indicators_service,
     list_experiments_service,
     list_hub_assets_service,
     lookup_hub_asset_service,
@@ -125,6 +126,15 @@ def api_macro_regimes() -> MacroRegimeAnalysis:
     """Analyze macroeconomic indicators, yield curves and Dalio 4-regime quadrant."""
     try:
         return compute_macro_regimes()
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/market-indicators")
+def api_market_indicators() -> dict[str, Any]:
+    """Return read-only quantitative market indicators and data-quality labels."""
+    try:
+        return get_market_indicators_service()
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

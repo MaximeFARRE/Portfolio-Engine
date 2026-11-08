@@ -861,7 +861,9 @@ class PortfolioStudioApp {
         const target = document.getElementById(`view-${view}`);
         if (target) target.classList.add('active');
 
-        if (view === 'macro') {
+        if (view === 'markets') {
+          this.fetchMarketIndicators();
+        } else if (view === 'macro') {
           this.fetchMacroRegimes();
           this.fetchFearAndGreed(this.fgCurrentPeriod || '1Y');
           this.fetchVixHistory(this.vixCurrentPeriod || '1Y');
@@ -3585,6 +3587,46 @@ class PortfolioStudioApp {
       console.error(err);
       this.tearsheetIframe.srcdoc = `<p style="color: red; padding: 20px;">Erreur : ${err.message}</p>`;
     }
+  }
+
+  async fetchMarketIndicators() {
+    if (this.marketIndicatorsData) {
+      this.renderMarketIndicators(this.marketIndicatorsData);
+      return;
+    }
+    const status = document.getElementById('market-data-status');
+    try {
+      const response = await fetch('/api/market-indicators');
+      if (!response.ok) throw new Error('Échec du chargement des indicateurs de marché');
+      this.marketIndicatorsData = await response.json();
+      this.renderMarketIndicators(this.marketIndicatorsData);
+    } catch (error) {
+      console.error(error);
+      if (status) status.textContent = 'Données indisponibles';
+    }
+  }
+
+  renderMarketIndicators(data) {
+    const status = document.getElementById('market-data-status');
+    const asOf = document.getElementById('market-as-of');
+    const groups = document.getElementById('market-indicator-groups');
+    const catalog = document.getElementById('market-indicator-catalog');
+    const sourceNote = document.getElementById('market-source-note');
+    if (status) status.textContent = data.status === 'available' ? 'Données disponibles' : 'Données partielles';
+    if (asOf) asOf.textContent = data.as_of ? new Date(data.as_of).toLocaleString('fr-FR') : '—';
+    if (groups) {
+      groups.innerHTML = (data.groups || []).map((group) => {
+        const metrics = group.metrics || [];
+        const rows = metrics.length ? metrics.map((item) => {
+          const isPercentile = String(item.key || '').includes('percentile');
+          const value = Number.isFinite(item.value) ? `${(item.unit || '').includes('%') && !isPercentile ? (item.value * 100).toFixed(2) : item.value.toFixed(2)} ${item.unit}` : '—';
+          return `<div style="padding:11px 0;border-bottom:1px solid rgba(148,163,184,.12);"><div style="display:flex;justify-content:space-between;gap:12px;"><strong style="font-size:13px;color:var(--text-primary);">${item.label}</strong><span style="font-variant-numeric:tabular-nums;color:#e2e8f0;">${value}</span></div><div style="margin-top:4px;font-size:11px;color:var(--text-muted);">${item.note}</div></div>`;
+        }).join('') : `<div style="padding:18px 0;color:var(--text-muted);font-size:13px;">${group.empty_reason}</div>`;
+        return `<article class="split-card"><div class="card-header"><div class="header-left"><h3>${group.title}</h3><span class="card-hint">${group.status === 'research_only' ? 'Recherche descriptive' : 'Qualité détaillée ci-dessous'}</span></div></div><div style="padding:0 20px 16px;">${rows}</div></article>`;
+      }).join('');
+    }
+    if (catalog) catalog.innerHTML = (data.catalog || []).map((item) => `<span class="badge" style="background:rgba(96,165,250,.1);color:#bfdbfe;border:1px solid rgba(96,165,250,.22);padding:5px 9px;">${item}</span>`).join('');
+    if (sourceNote) sourceNote.textContent = data.source_note || '';
   }
 
   async fetchMacroRegimes() {

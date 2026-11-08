@@ -1761,6 +1761,98 @@ def _derive_euro_aaa_yield_curve_slope(
     ).sort_values("observation_date").reset_index(drop=True)
 
 
+def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
+    """Return read-only quantitative market indicators from locally stored data.
+
+    The endpoint intentionally never downloads Yahoo prices.  Asset indicators
+    are descriptive until their source is promoted to a versioned PIT feed.
+    """
+    from portfolio_engine.analytics import (
+        calculate_price_indicators,
+        calculate_vix_indicators,
+    )
+    from portfolio_engine.data.store import get_default_datastore
+
+    store = data_store or get_default_datastore()
+    today = date.today()
+    try:
+        store.ensure_macro_series("VIX", date(today.year - 4, 1, 1), today)
+    except Exception as err:
+        logger.warning("Could not refresh direct Cboe VIX: %s", err)
+
+    def daily_levels(symbol: str) -> pd.Series[float]:
+        raw = store.get_prices(symbol, field="close")
+        if not isinstance(raw, pd.Series) or raw.empty:
+            return pd.Series(dtype=float)
+        levels = pd.to_numeric(raw, errors="coerce").dropna()
+        if levels.empty:
+            return pd.Series(dtype=float)
+        levels.index = pd.to_datetime(levels.index, utc=True).normalize()
+        return levels.groupby(levels.index).last().sort_index()
+
+    def metric(key: str, label: str, value: float | None, unit: str, note: str) -> dict[str, Any]:
+        return {"key": key, "label": label, "value": value, "unit": unit, "note": note}
+
+    vix_frame = store.get_macro_series("VIX")
+    vix = pd.Series(dtype=float)
+    vix_as_of: str | None = None
+    if not vix_frame.empty:
+        vix_index = pd.to_datetime(vix_frame["observation_date"], utc=True)
+        vix = pd.Series(vix_frame["value"].to_numpy(dtype=float), index=vix_index)
+        latest_publication = pd.to_datetime(vix_frame["publication_date"], utc=True).max()
+        vix_as_of = latest_publication.isoformat() if pd.notna(latest_publication) else None
+
+    spy = daily_levels("SPY")
+    world = daily_levels("IWDA.L")
+    price_metrics: list[dict[str, Any]] = []
+    if len(spy) >= 252:
+        indicators = calculate_price_indicators(spy, world if len(world) >= 252 else None)
+        latest = indicators.iloc[-1]
+        price_metrics = [
+            metric("return_20d", "Rendement 20 séances", _finite(latest.get("return_20d")), "%", "SPY · clôture Yahoo non versionnée"),
+            metric("distance_sma_50d", "Distance SMA 50", _finite(latest.get("distance_sma_50d")), "%", "SPY · clôture Yahoo non versionnée"),
+            metric("absolute_momentum_252d", "Momentum 252 séances", _finite(latest.get("absolute_momentum_252d")), "%", "SPY · clôture Yahoo non versionnée"),
+            metric("realized_volatility_20d", "Volatilité réalisée 20", _finite(latest.get("realized_volatility_20d")), "% annualisé", "252 séances · ddof=1"),
+            metric("rsi_14d", "RSI 14 Wilder", _finite(latest.get("rsi_14d")), "points", "Wilder · sans remplissage"),
+            metric("drawdown_ath", "Drawdown ATH", _finite(latest.get("drawdown_ath")), "%", "Depuis le plus haut historique"),
+        ]
+        if "relative_momentum_world_252d" in latest:
+            price_metrics.append(metric("relative_momentum_world_252d", "Relatif World 252", _finite(latest.get("relative_momentum_world_252d")), "%", "SPY vs IWDA.L · dates communes"))
+
+    vix_metrics: list[dict[str, Any]] = []
+    if not vix.empty:
+        vix_metrics.append(metric("vix", "VIX Cboe", _finite(vix.iloc[-1]), "points", "Clôture Cboe · disponible 16:15 ET"))
+        if len(spy) >= 20:
+            vix_indicators = calculate_vix_indicators(vix, spy)
+            latest_vix = vix_indicators.iloc[-1]
+            vix_metrics.extend([
+                metric("vix_percentile_252d", "Percentile VIX 252", _finite(latest_vix["vix_percentile_252d"]), "%", "Rang empirique rétrospectif"),
+                metric("vix_percentile_756d", "Percentile VIX 756", _finite(latest_vix["vix_percentile_756d"]), "%", "Rang empirique rétrospectif"),
+                metric("vix_to_sp500_rv20", "VIX / RV20 S&P 500", _finite(latest_vix["vix_to_sp500_rv20"]), "x", "VIX décimal / vol. réalisée annualisée"),
+            ])
+
+    return {
+        "status": "available" if price_metrics or vix_metrics else "partial",
+        "as_of": vix_as_of,
+        "groups": [
+            {"id": "price", "title": "Tendance, momentum & risque", "status": "research_only", "metrics": price_metrics, "empty_reason": "Historique SPY local insuffisant."},
+            {"id": "volatility", "title": "Volatilité & stress", "status": "pit_vix_research_sp500", "metrics": vix_metrics, "empty_reason": "VIX Cboe ou clôtures S&P 500 locales indisponibles."},
+        ],
+        "catalog": [
+            "Rendements 1/5/20/60/126/252", "SMA 20/50/100/200 et distances", "Momentum absolu et relatif World", "Volatilité réalisée 10/20/60/126", "RSI Wilder 14, z-scores 60/120, drawdowns ATH/252", "VIX Cboe, percentiles 252/756, VIX/RV20",
+        ],
+        "source_note": "VIX : Cboe direct PIT. Prix SPY/IWDA.L : Yahoo local non versionné, affichage descriptif seulement.",
+    }
+
+
+def _finite(value: Any) -> float | None:
+    try:
+        numeric = float(value)
+    except (TypeError, ValueError):
+        return None
+    return numeric if np.isfinite(numeric) else None
+
+
 def compute_macro_regimes(data_store: Any = None) -> MacroRegimeAnalysis:
     """Analyze macroeconomic indicators, yield curves and Dalio 4-regime quadrant."""
     from portfolio_engine.data.store import get_default_datastore
