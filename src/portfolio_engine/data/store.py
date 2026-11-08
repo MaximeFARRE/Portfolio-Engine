@@ -372,6 +372,20 @@ class DataStore:
             frame["computed_at"] = pd.to_datetime(frame["computed_at"], utc=True)
         return frame
 
+    def get_latest_market_feature_observation(
+        self, calculation_version: str
+    ) -> date | None:
+        """Return the latest observation materialized for a feature version."""
+        row = self._conn.execute(
+            """
+            SELECT MAX(observation_date)
+            FROM market_feature_values
+            WHERE calculation_version = ?
+            """,
+            [calculation_version],
+        ).fetchone()
+        return pd.Timestamp(row[0]).date() if row and row[0] is not None else None
+
     def get_prices(
         self,
         symbols: str | Sequence[str],

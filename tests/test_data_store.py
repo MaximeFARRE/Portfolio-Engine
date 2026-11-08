@@ -687,3 +687,6 @@ def test_market_feature_values_preserve_point_in_time_availability() -> None:
     assert len(available) == 1
     assert available.iloc[0]["value"] == 0.12
     assert available.iloc[0]["available_at"].isoformat() == "2024-01-02T21:00:00+00:00"
+    assert store.get_latest_market_feature_observation("market_features_v1") == date(
+        2024, 1, 3
+    )
