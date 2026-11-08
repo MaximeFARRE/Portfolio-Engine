@@ -476,12 +476,16 @@ def test_ensure_market_data_backfills_missing_actions_for_cached_prices() -> Non
     from portfolio_engine.data.providers import BaseDataProvider
 
     class DummyProvider(BaseDataProvider):
+        def __init__(self) -> None:
+            self.bar_requests: list[tuple[date, date]] = []
+
         @property
         def name(self) -> str:
             return "dummy"
 
         def fetch_bars(self, symbol: str, start: date, end: date) -> list[MarketBar]:
-            raise AssertionError("Cached prices must not be fetched again")
+            self.bar_requests.append((start, end))
+            return []
 
         def fetch_corporate_actions(
             self, symbol: str, start: date, end: date
@@ -510,16 +514,16 @@ def test_ensure_market_data_backfills_missing_actions_for_cached_prices() -> Non
         ]
     )
 
-    store.ensure_market_data(
-        "SPY", "2024-01-02", "2024-01-05", provider=DummyProvider()
-    )
+    provider = DummyProvider()
+    store.ensure_market_data("SPY", "2024-01-02", "2024-01-05", provider=provider)
 
     actions = store.get_corporate_actions("SPY")
     assert len(actions) == 1
     assert actions.iloc[0]["action_type"] == "dividend"
+    assert provider.bar_requests == [(date(2024, 1, 3), date(2024, 1, 5))]
 
 
-def test_ensure_market_data_refreshes_truncated_or_stale_price_cache() -> None:
+def test_ensure_market_data_refreshes_only_from_latest_cached_bar() -> None:
     from portfolio_engine.data.providers import BaseDataProvider
 
     class TrackingProvider(BaseDataProvider):
@@ -556,7 +560,85 @@ def test_ensure_market_data_refreshes_truncated_or_stale_price_cache() -> None:
 
     assert provider.bar_requests == [
         (date(2024, 1, 2), date(2024, 1, 5)),
-        (date(2024, 1, 3), date(2024, 1, 12)),
+        (date(2024, 1, 4), date(2024, 1, 12)),
+    ]
+
+
+def test_ensure_macro_series_refreshes_only_from_latest_observation() -> None:
+    from portfolio_engine.data.providers import BaseDataProvider
+
+    class TrackingProvider(BaseDataProvider):
+        def __init__(self) -> None:
+            self.requests: list[tuple[date, date]] = []
+
+        @property
+        def name(self) -> str:
+            return "tracking"
+
+        def fetch_bars(self, symbol: str, start: date, end: date) -> list[MarketBar]:
+            return []
+
+        def fetch_macro_series(
+            self, series_id: str, start: date, end: date
+        ) -> list[MacroPoint]:
+            self.requests.append((start, end))
+            return []
+
+    store = DataStore(":memory:")
+    store.insert_macro_series(
+        [
+            MacroPoint(
+                "VIX", date(2024, 1, day),
+                datetime(2024, 1, day, 16, 15, tzinfo=UTC), 15.0, "test",
+            )
+            for day in range(2, 8)
+        ]
+    )
+    provider = TrackingProvider()
+
+    store.ensure_macro_series("VIX", date(2024, 1, 2), date(2024, 1, 12), provider=provider)
+
+    assert provider.requests == [(date(2024, 1, 7), date(2024, 1, 12))]
+
+
+def test_ensure_market_data_fetches_corporate_action_history_once() -> None:
+    from portfolio_engine.data.providers import BaseDataProvider
+
+    class TrackingProvider(BaseDataProvider):
+        def __init__(self) -> None:
+            self.action_requests: list[tuple[date, date]] = []
+
+        @property
+        def name(self) -> str:
+            return "tracking"
+
+        def fetch_bars(self, symbol: str, start: date, end: date) -> list[MarketBar]:
+            return []
+
+        def fetch_corporate_actions(
+            self, symbol: str, start: date, end: date
+        ) -> list[CorporateAction]:
+            self.action_requests.append((start, end))
+            return []
+
+    store = DataStore(":memory:")
+    store.insert_market_bars(
+        [
+            MarketBar(
+                "SPY", datetime(2024, 1, day, 16, tzinfo=UTC),
+                100.0, 100.0, 100.0, 100.0, 1.0, "test",
+            )
+            for day in range(2, 7)
+        ]
+    )
+    provider = TrackingProvider()
+
+    store.ensure_market_data("SPY", date(2024, 1, 2), date(2024, 1, 7), provider=provider)
+    store.ensure_market_data("SPY", date(2024, 1, 2), date(2024, 1, 7), provider=provider)
+
+    assert provider.action_requests == [
+        (date(2024, 1, 2), date(2024, 1, 7)),
+        (date(2024, 1, 6), date(2024, 1, 7)),
     ]
 
 

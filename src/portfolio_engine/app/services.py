@@ -1779,11 +1779,12 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
 
     store = data_store or get_default_datastore()
     today = date.today()
+    refresh_end = today + timedelta(days=1)
     try:
         store.ensure_macro_series(
             ["VIX", "VIX3M", "VIX9D", "VVIX"],
             date(today.year - 4, 1, 1),
-            today,
+            refresh_end,
         )
     except Exception as err:
         logger.warning("Could not refresh direct Cboe VIX: %s", err)
@@ -1792,7 +1793,7 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
         store.ensure_macro_series(
             ["ESTR", "EURUSD", "ECB_EUR_YC_2Y", "ECB_EUR_YC_10Y"],
             date(2004, 9, 6),
-            today,
+            refresh_end,
         )
     except Exception as err:
         logger.warning("Could not refresh BCE P1 market series: %s", err)
@@ -1846,13 +1847,13 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
     spy_adjusted_ohlc = pd.DataFrame()
     try:
         market_prices, total_return_prices = store.get_aligned_prices(
-            ["SPY", "IWDA.L"], date(1993, 1, 1), today
+            ["SPY", "IWDA.L"], date(1993, 1, 1), refresh_end
         )
         spy = total_return_prices["SPY"]
         world = total_return_prices["IWDA.L"]
         spy_price = market_prices["SPY"]
         raw_spy_ohlc = store.get_market_bars(
-            "SPY", start=date(1993, 1, 1), end=today
+            "SPY", start=date(1993, 1, 1), end=refresh_end
         ).set_index("timestamp")
         spy_adjusted_ohlc = adjust_ohlc_to_total_return(
             raw_spy_ohlc.loc[spy.index, ["open", "high", "low", "close"]], spy

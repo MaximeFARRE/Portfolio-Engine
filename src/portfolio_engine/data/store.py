@@ -110,6 +110,11 @@ class DataStore:
                 provider VARCHAR,
                 PRIMARY KEY (symbol, timestamp, action_type)
             );
+            CREATE TABLE IF NOT EXISTS corporate_actions_sync (
+                symbol VARCHAR PRIMARY KEY,
+                history_start DATE NOT NULL,
+                last_synced_date DATE NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS macro_series (
                 series_id VARCHAR,
                 observation_date DATE,
@@ -495,14 +500,12 @@ class DataStore:
             min_obs = row[1] if row else None
             max_obs = row[2] if row else None
 
-            # Refresh if missing, stale (>5 days), or cached history doesn't reach back
-            is_stale = max_obs is None or (end_date - max_obs).days > 5
-            needs_older = (
-                min_obs is not None
-                and start_date < min_obs
-                and min_obs > date(2015, 1, 1)
+            needs_history = (
+                count < 5
+                or min_obs is None
+                or start_date < min_obs
             )
-            if force or count < 5 or is_stale or needs_older:
+            if force or needs_history or (max_obs is not None and max_obs < end_date):
                 if provider is not None:
                     fetcher = provider
                 elif clean_id.startswith("SHILLER_") or clean_id.startswith("SP500_") or clean_id == "CAPE":
@@ -518,7 +521,8 @@ class DataStore:
                         active_provider = FredProvider()
                     fetcher = active_provider
                 try:
-                    pts = fetcher.fetch_macro_series(clean_id, start_date, end_date)
+                    fetch_start = start_date if force or needs_history else max_obs
+                    pts = fetcher.fetch_macro_series(clean_id, fetch_start, end_date)
                     if pts:
                         self.insert_macro_series(pts)
                 except Exception as err:
@@ -568,37 +572,49 @@ class DataStore:
             count = row[0] if row else 0
             min_timestamp = row[1] if row else None
             max_timestamp = row[2] if row else None
-            needs_older = (
-                min_timestamp is not None
-                and start_date < pd.Timestamp(min_timestamp).date()
-            )
-            is_stale = (
-                max_timestamp is None
-                or (end_date - pd.Timestamp(max_timestamp).date()).days > 5
-            )
-            actions_row = self._conn.execute(
-                """
-                SELECT COUNT(*)
-                FROM corporate_actions
-                WHERE symbol = ? AND timestamp >= ? AND timestamp < ?
-                """,
-                [clean_sym, start_ts, end_ts],
-            ).fetchone()
-            actions_count = actions_row[0] if actions_row else 0
+            min_date = pd.Timestamp(min_timestamp).date() if min_timestamp else None
+            max_date = pd.Timestamp(max_timestamp).date() if max_timestamp else None
+            needs_history = count < 2 or min_date is None or start_date < min_date
+            needs_refresh = max_date is not None and max_date < end_date
 
-            if count < 2 or needs_older or is_stale or actions_count == 0:
+            if needs_history or needs_refresh:
                 if active_provider is None:
                     active_provider = provider or YahooProvider()
-                if count < 2 or needs_older or is_stale:
-                    bars = active_provider.fetch_bars(clean_sym, start_date, end_date)
+                fetch_start = start_date if needs_history else max_date
+                if fetch_start < end_date:
+                    bars = active_provider.fetch_bars(clean_sym, fetch_start, end_date)
                     if bars:
                         self.insert_market_bars(bars)
-                if actions_count == 0:
-                    actions = active_provider.fetch_corporate_actions(
-                        clean_sym, start_date, end_date
-                    )
-                    if actions:
-                        self.insert_corporate_actions(actions)
+
+            sync_row = self._conn.execute(
+                """
+                SELECT history_start FROM corporate_actions_sync WHERE symbol = ?
+                """,
+                [clean_sym],
+            ).fetchone()
+            synced_history_start = (
+                pd.Timestamp(sync_row[0]).date() if sync_row is not None else None
+            )
+            actions_start = (
+                start_date
+                if synced_history_start is None or start_date < synced_history_start
+                else max_date
+            )
+            if actions_start is not None and actions_start < end_date:
+                if active_provider is None:
+                    active_provider = provider or YahooProvider()
+                actions = active_provider.fetch_corporate_actions(
+                    clean_sym, actions_start, end_date
+                )
+                if actions:
+                    self.insert_corporate_actions(actions)
+                self._conn.execute(
+                    """
+                    INSERT OR REPLACE INTO corporate_actions_sync
+                    VALUES (?, ?, ?)
+                    """,
+                    [clean_sym, start_date, end_date],
+                )
 
     def get_aligned_prices(
         self,
