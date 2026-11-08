@@ -32,6 +32,8 @@ def calculate_price_indicators(
     common, unfilled calendar.
     """
     asset_returns = simple_returns(prices)
+    if asset_returns.empty:
+        raise ValueError("prices must not be empty")
     indicators = pd.DataFrame(index=prices.index, dtype=float)
 
     for window in _RETURN_WINDOWS:
@@ -71,6 +73,8 @@ def calculate_price_indicators(
     indicators["drawdown_252d"] = prices / rolling_high - 1.0
 
     if world_prices is not None:
+        if simple_returns(world_prices).empty:
+            raise ValueError("world_prices must not be empty")
         _add_relative_momentum(indicators, prices, world_prices)
 
     return indicators
