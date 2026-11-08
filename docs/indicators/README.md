@@ -57,6 +57,11 @@ La page Marchés rend des groupes dynamiques : ajouter une métrique au service,
 pas de logique financière en JavaScript. La page Macro est hors périmètre sauf
 demande explicite.
 
+`/api/market-indicators` expose aussi une synthèse additive `summary` pour les
+trois lectures de recherche : exposition World, contexte de volatilité et
+contexte EUR obligations/monétaire. Le catalogue intégral demeure dans
+`groups` et `details`; aucune section ne contient de signal d'allocation.
+
 ## Tests minimums
 
 Tout calcul : valeur de référence, fenêtre insuffisante, absence de remplissage
