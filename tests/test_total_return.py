@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 import pandas as pd
 import pytest
 
-from portfolio_engine.data import compute_total_return_series
+from portfolio_engine.data import adjust_ohlc_to_total_return, compute_total_return_series
 
 
 def test_compute_total_return_without_actions() -> None:
@@ -82,3 +82,19 @@ def test_compute_total_return_validates_inputs() -> None:
 
     with pytest.raises(ValueError, match="DatetimeIndex"):
         compute_total_return_series(pd.Series([100.0, 105.0]))
+
+
+def test_adjust_ohlc_to_total_return_keeps_components_on_close_scale() -> None:
+    index = pd.to_datetime(
+        [datetime(2024, 1, 2, tzinfo=UTC), datetime(2024, 1, 3, tzinfo=UTC)]
+    )
+    raw_ohlc = pd.DataFrame(
+        {"open": [100.0, 99.0], "high": [102.0, 100.0], "low": [99.0, 97.0], "close": [100.0, 98.0]},
+        index=index,
+    )
+    total_return = pd.Series([100.0, 101.0], index=index)
+
+    adjusted = adjust_ohlc_to_total_return(raw_ohlc, total_return)
+
+    assert adjusted["close"].tolist() == pytest.approx([100.0, 101.0])
+    assert adjusted.iloc[1]["high"] == pytest.approx(100.0 * 101.0 / 98.0)
