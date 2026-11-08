@@ -3601,12 +3601,23 @@ class PortfolioStudioApp {
     }
     try {
       const response = await fetch('/api/market-indicators');
-      if (!response.ok) throw new Error('Échec du chargement des indicateurs de marché');
+      if (!response.ok) {
+        const payload = await response.json().catch(() => null);
+        const detail = payload?.detail || 'Échec du chargement des indicateurs de marché';
+        const message = detail.includes('DuckDB database lock')
+          ? "La base de données est déjà utilisée par une autre instance locale. Fermez-la ou démarrez l'application avec une base distincte."
+          : detail;
+        throw new Error(message);
+      }
       this.marketIndicatorsData = await response.json();
       this.renderMarketIndicators(this.marketIndicatorsData);
     } catch (error) {
       console.error(error);
       if (status) status.textContent = 'Données indisponibles';
+      if (groups) {
+        const message = error instanceof Error ? error.message : 'Une erreur inattendue est survenue.';
+        groups.innerHTML = `<div class="market-empty-state market-error-state"><strong>Chargement impossible</strong><span>${this.escapeHtml(message)}</span></div>`;
+      }
     }
   }
 

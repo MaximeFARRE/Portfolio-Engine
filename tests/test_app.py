@@ -238,6 +238,8 @@ def test_market_indicator_view_exposes_all_metrics_with_readable_styles() -> Non
     assert "data.summary || []" in script
     assert "market-research-section" in script
     assert "market-metric-grid" in script
+    assert "payload?.detail" in script
+    assert "market-error-state" in script
     assert "market-zone-${item.zone.tone}" in script
     assert 'class="market-metric-value ${valueTone(item)}"' in script
     assert "market-loading-state" in script
@@ -246,6 +248,7 @@ def test_market_indicator_view_exposes_all_metrics_with_readable_styles() -> Non
     assert ".market-meter" in stylesheet
     assert ".market-zone" in stylesheet
     assert ".market-research-summary" in stylesheet
+    assert ".market-error-state" in stylesheet
     assert ".market-loading-state" in stylesheet
 
 

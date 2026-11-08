@@ -6123,6 +6123,16 @@ summary:focus-visible {
   padding: 20px;
 }
 
+.market-error-state {
+  background: var(--accent-rose-bg);
+  border: 1px solid var(--accent-rose-border);
+  color: var(--accent-rose);
+  display: grid;
+  gap: 5px;
+}
+
+.market-error-state span { color: var(--text-secondary); font-size: 12px; line-height: 1.45; }
+
 .market-loading-state {
   align-items: center;
   background: var(--bg-card);
