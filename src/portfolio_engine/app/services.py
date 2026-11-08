@@ -1770,6 +1770,7 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
     from portfolio_engine.analytics import (
         calculate_bce_market_indicators,
         calculate_price_indicators,
+        calculate_vix_curve_indicators,
         calculate_vix_indicators,
     )
     from portfolio_engine.data.store import get_default_datastore
@@ -1777,7 +1778,11 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
     store = data_store or get_default_datastore()
     today = date.today()
     try:
-        store.ensure_macro_series("VIX", date(today.year - 4, 1, 1), today)
+        store.ensure_macro_series(
+            ["VIX", "VIX3M", "VIX9D", "VVIX"],
+            date(today.year - 4, 1, 1),
+            today,
+        )
     except Exception as err:
         logger.warning("Could not refresh direct Cboe VIX: %s", err)
 
@@ -1829,6 +1834,9 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
     estr = macro_levels("ESTR")
     euro_curve_2y = macro_levels("ECB_EUR_YC_2Y")
     euro_curve_10y = macro_levels("ECB_EUR_YC_10Y")
+    vix3m = macro_levels("VIX3M")
+    vix9d = macro_levels("VIX9D")
+    vvix = macro_levels("VVIX")
 
     spy = pd.Series(dtype=float)
     world = pd.Series(dtype=float)
@@ -2093,6 +2101,54 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
                 ),
             ])
 
+    cboe_curve_metrics: list[dict[str, Any]] = []
+    if not vix3m.empty:
+        cboe_curve_metrics.append(
+            metric(
+                "vix3m",
+                "VIX3M Cboe",
+                _finite(vix3m.iloc[-1]),
+                "points",
+                "Clôture Cboe · disponible 16:15 ET",
+            )
+        )
+    if not vix9d.empty:
+        cboe_curve_metrics.append(
+            metric(
+                "vix9d",
+                "VIX9D Cboe",
+                _finite(vix9d.iloc[-1]),
+                "points",
+                "Clôture Cboe · disponible 16:15 ET",
+            )
+        )
+    if not vvix.empty:
+        cboe_curve_metrics.append(
+            metric(
+                "vvix",
+                "VVIX Cboe",
+                _finite(vvix.iloc[-1]),
+                "points",
+                "Clôture Cboe · disponible 16:15 ET",
+            )
+        )
+    if not (vix.empty or vix9d.empty or vix3m.empty):
+        vix_curve = calculate_vix_curve_indicators(vix, vix9d, vix3m)
+        for key, label in (
+            ("vix9d_to_vix", "VIX9D / VIX"),
+            ("vix_to_vix3m", "VIX / VIX3M"),
+        ):
+            values = vix_curve[key].dropna()
+            cboe_curve_metrics.append(
+                metric(
+                    key,
+                    label,
+                    _finite(values.iloc[-1]) if not values.empty else None,
+                    "x",
+                    "Calcul local · clôtures Cboe sur dates communes",
+                )
+            )
+
     fx_metrics: list[dict[str, Any]] = []
     estr_metrics: list[dict[str, Any]] = []
     curve_metrics: list[dict[str, Any]] = []
@@ -2202,6 +2258,13 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
                 "empty_reason": "VIX Cboe ou clôtures S&P 500 indisponibles.",
             },
             {
+                "id": "cboe_curve",
+                "title": "P1 · Volatilité implicite Cboe",
+                "status": "pit_cboe",
+                "metrics": cboe_curve_metrics,
+                "empty_reason": "Historique Cboe VIX3M, VIX9D ou VVIX indisponible.",
+            },
+            {
                 "id": "price_p1_trend",
                 "title": "P1 · Tendance & sur-régime",
                 "status": "research_only",
@@ -2244,6 +2307,7 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
             "Volatilité réalisée 10/20/60/126",
             "RSI Wilder 14, z-scores 60/120, drawdowns ATH/252",
             "VIX Cboe, percentiles 252/756, VIX/RV20",
+            "P1 Cboe : VIX3M, VIX9D, VVIX, VIX9D/VIX et VIX/VIX3M",
             "P1 prix : EMA, pente SMA200, momentum 12–1 et écart SMA50/SMA200",
             "P1 risque : semi-volatilité, vol-of-vol, corrélation/bêta World et EWMA",
             "EUR/USD : rendements et volatilités réalisées",
@@ -2253,7 +2317,8 @@ def get_market_indicators_service(data_store: Any = None) -> dict[str, Any]:
         "source_note": (
             "VIX : Cboe direct PIT. SPY / IWDA.L : clôtures et corporate actions "
             "Yahoo mises en cache ; rendement total reconstruit localement, "
-            "affichage de recherche. EUR/USD, €STR et courbe AAA EUR : BCE PIT."
+            "affichage de recherche. Cboe : clôtures PIT à 16:15 ET. EUR/USD, "
+            "€STR et courbe AAA EUR : BCE PIT."
         ),
     }
 
