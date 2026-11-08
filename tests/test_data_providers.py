@@ -181,7 +181,7 @@ EST.B.EU000A2X2A25.WT,B,2026-12-24,2.445
     ]
 
 
-def test_ecb_provider_parses_usd_per_eur_reference_rate() -> None:
+def test_ecb_provider_parses_usd_per_eur_reference_rate_with_safe_availability() -> None:
     csv_content = """KEY,FREQ,TIME_PERIOD,OBS_VALUE
 EXR.D.USD.EUR.SP00.A,D,2026-10-01,1.1298
 """
@@ -197,8 +197,25 @@ EXR.D.USD.EUR.SP00.A,D,2026-10-01,1.1298
 
     assert len(points) == 1
     assert points[0].value == 1.1298
-    assert points[0].publication_date.isoformat() == "2026-10-01T16:00:00+01:00"
+    assert points[0].publication_date.isoformat() == "2026-10-02T00:00:00+01:00"
     assert "EXR/D.USD.EUR.SP00.A" in mock_open.call_args.args[0].full_url
+
+
+def test_ecb_provider_eurusd_skips_target_holidays_for_safe_availability() -> None:
+    csv_content = """KEY,FREQ,TIME_PERIOD,OBS_VALUE
+EXR.D.USD.EUR.SP00.A,D,2026-04-02,1.1298
+"""
+    provider = EcbProvider()
+    mock_response = MagicMock()
+    mock_response.read.return_value = csv_content.encode("utf-8")
+    mock_response.__enter__.return_value = mock_response
+
+    with patch("urllib.request.urlopen", return_value=mock_response):
+        points = provider.fetch_macro_series(
+            "EURUSD", date(2026, 4, 1), date(2026, 4, 8)
+        )
+
+    assert points[0].publication_date.isoformat() == "2026-04-07T00:00:00+01:00"
 
 
 def test_ecb_provider_rejects_unknown_series() -> None:

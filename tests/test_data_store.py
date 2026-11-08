@@ -275,6 +275,28 @@ def test_data_store_hides_estr_until_final_publication() -> None:
     assert len(at_publication) == 1
 
 
+def test_data_store_hides_eurusd_until_next_target_business_day() -> None:
+    store = DataStore()
+    point = MacroPoint(
+        series_id="EURUSD",
+        observation_date=date(2026, 4, 2),
+        publication_date=datetime(2026, 4, 6, 23, 0, tzinfo=UTC),
+        value=1.1298,
+        provider="ecb",
+    )
+    store.insert_macro_series([point])
+
+    before_publication = store.get_macro_series(
+        "EURUSD", as_of=datetime(2026, 4, 6, 22, 59, tzinfo=UTC)
+    )
+    at_publication = store.get_macro_series(
+        "EURUSD", as_of=datetime(2026, 4, 6, 23, 0, tzinfo=UTC)
+    )
+
+    assert before_publication.empty
+    assert len(at_publication) == 1
+
+
 
 def test_data_store_export_to_parquet(tmp_path: Path) -> None:
     store = DataStore()
