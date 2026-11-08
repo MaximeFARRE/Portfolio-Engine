@@ -649,3 +649,41 @@ def test_get_default_datastore_singleton(tmp_path: Path) -> None:
     store1 = get_default_datastore(db_file)
     store2 = get_default_datastore()
     assert store1 is store2
+
+
+def test_market_feature_values_preserve_point_in_time_availability() -> None:
+    store = DataStore(":memory:")
+    values = pd.DataFrame(
+        [
+            {
+                "feature_key": "world_momentum_252d",
+                "observation_date": "2024-01-02",
+                "available_at": "2024-01-02T21:00:00Z",
+                "value": 0.12,
+                "unit": "%",
+                "source_series": "MSCI:990100:NETR",
+                "calculation_version": "market_features_v1",
+                "computed_at": "2024-01-03T00:00:00Z",
+            },
+            {
+                "feature_key": "world_momentum_252d",
+                "observation_date": "2024-01-03",
+                "available_at": "2024-01-03T21:00:00Z",
+                "value": 0.13,
+                "unit": "%",
+                "source_series": "MSCI:990100:NETR",
+                "calculation_version": "market_features_v1",
+                "computed_at": "2024-01-04T00:00:00Z",
+            },
+        ]
+    )
+    store.insert_market_feature_values(values)
+
+    available = store.get_market_feature_values(
+        available_at="2024-01-03T12:00:00Z",
+        calculation_version="market_features_v1",
+    )
+
+    assert len(available) == 1
+    assert available.iloc[0]["value"] == 0.12
+    assert available.iloc[0]["available_at"].isoformat() == "2024-01-02T21:00:00+00:00"

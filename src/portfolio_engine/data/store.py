@@ -123,6 +123,17 @@ class DataStore:
                 provider VARCHAR,
                 PRIMARY KEY (series_id, observation_date, publication_date)
             );
+            CREATE TABLE IF NOT EXISTS market_feature_values (
+                feature_key VARCHAR,
+                observation_date DATE,
+                available_at TIMESTAMPTZ,
+                value DOUBLE,
+                unit VARCHAR,
+                source_series VARCHAR,
+                calculation_version VARCHAR,
+                computed_at TIMESTAMPTZ,
+                PRIMARY KEY (feature_key, observation_date, calculation_version)
+            );
             CREATE TABLE IF NOT EXISTS managed_portfolios (
                 portfolio_id VARCHAR PRIMARY KEY,
                 name VARCHAR NOT NULL,
@@ -277,6 +288,89 @@ class DataStore:
             """
         )
         self._conn.unregister("temp_macro_series")
+
+    def insert_market_feature_values(self, values: pd.DataFrame) -> None:
+        """Insert deterministic point-in-time market feature observations.
+
+        ``available_at`` is the earliest timestamp at which a backtest may use
+        the value. Rows with missing feature values are deliberately omitted.
+        """
+        required_columns = {
+            "feature_key",
+            "observation_date",
+            "available_at",
+            "value",
+            "unit",
+            "source_series",
+            "calculation_version",
+            "computed_at",
+        }
+        missing = required_columns.difference(values.columns)
+        if missing:
+            raise ValueError(f"Missing market feature columns: {sorted(missing)}")
+        if values.empty:
+            return
+
+        frame = values.loc[:, sorted(required_columns)].copy()
+        frame = frame.dropna(subset=["feature_key", "observation_date", "available_at", "value"])
+        if frame.empty:
+            return
+        frame["observation_date"] = pd.to_datetime(frame["observation_date"]).dt.date
+        frame["available_at"] = pd.to_datetime(frame["available_at"], utc=True)
+        frame["computed_at"] = pd.to_datetime(frame["computed_at"], utc=True)
+        frame["value"] = pd.to_numeric(frame["value"], errors="coerce")
+        frame = frame.dropna(subset=["value"])
+        if frame.empty:
+            return
+
+        self._conn.register("temp_market_feature_values", frame)
+        self._conn.execute(
+            """
+            INSERT OR REPLACE INTO market_feature_values
+            SELECT
+                feature_key, observation_date, available_at, value, unit,
+                source_series, calculation_version, computed_at
+            FROM temp_market_feature_values;
+            """
+        )
+        self._conn.unregister("temp_market_feature_values")
+
+    def get_market_feature_values(
+        self,
+        *,
+        feature_keys: Sequence[str] | None = None,
+        start: date | datetime | str | None = None,
+        end: date | datetime | str | None = None,
+        available_at: datetime | str | None = None,
+        calculation_version: str | None = None,
+    ) -> pd.DataFrame:
+        """Return market feature observations with an optional PIT availability cut-off."""
+        query = "SELECT * FROM market_feature_values WHERE 1 = 1"
+        params: list[object] = []
+        if feature_keys is not None:
+            if not feature_keys:
+                return pd.DataFrame()
+            query += f" AND feature_key IN ({','.join(['?'] * len(feature_keys))})"
+            params.extend(feature_keys)
+        if start is not None:
+            query += " AND observation_date >= ?"
+            params.append(pd.Timestamp(start).date())
+        if end is not None:
+            query += " AND observation_date < ?"
+            params.append(pd.Timestamp(end).date())
+        if available_at is not None:
+            query += " AND available_at <= ?"
+            params.append(pd.to_datetime(available_at, utc=True))
+        if calculation_version is not None:
+            query += " AND calculation_version = ?"
+            params.append(calculation_version)
+        query += " ORDER BY observation_date, feature_key"
+        frame = self._conn.execute(query, params).df()
+        if not frame.empty:
+            frame["observation_date"] = pd.to_datetime(frame["observation_date"]).dt.date
+            frame["available_at"] = pd.to_datetime(frame["available_at"], utc=True)
+            frame["computed_at"] = pd.to_datetime(frame["computed_at"], utc=True)
+        return frame
 
     def get_prices(
         self,
