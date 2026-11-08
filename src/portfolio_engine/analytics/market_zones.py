@@ -68,9 +68,12 @@ def classify_market_zone(key: str, value: float | None) -> MarketZone | None:
     rule_key = _rule_key(key)
     if rule_key is None:
         return None
-    for specification in _RULES[rule_key].split(";"):
+    for position, specification in enumerate(_RULES[rule_key].split(";")):
         upper, zone_id, label, description, tone = specification.split("|")
-        if value < (inf if upper == "inf" else float(upper)):
+        upper_bound = inf if upper == "inf" else float(upper)
+        if value < upper_bound or (
+            rule_key == "vix" and position > 0 and value == upper_bound
+        ):
             return MarketZone(zone_id, label, description, tone)
     raise RuntimeError("A market-zone definition must end with infinity.")
 

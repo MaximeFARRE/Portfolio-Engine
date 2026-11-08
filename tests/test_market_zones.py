@@ -6,8 +6,8 @@ from portfolio_engine.analytics.market_zones import classify_market_zone
 def test_vix_zones_match_the_macro_monitor_boundaries() -> None:
     assert classify_market_zone("vix", 14.99).id == "complacency"  # type: ignore[union-attr]
     assert classify_market_zone("vix", 15.0).id == "normal"  # type: ignore[union-attr]
-    assert classify_market_zone("vix", 20.0).id == "tension"  # type: ignore[union-attr]
-    assert classify_market_zone("vix", 30.0).id == "extreme_stress"  # type: ignore[union-attr]
+    assert classify_market_zone("vix", 20.0).id == "normal"  # type: ignore[union-attr]
+    assert classify_market_zone("vix", 30.0).id == "tension"  # type: ignore[union-attr]
 
 
 def test_world_trend_and_drawdown_zones_are_descriptive() -> None:
