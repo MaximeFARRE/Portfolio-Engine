@@ -72,7 +72,9 @@ def test_health_check_endpoint() -> None:
     assert "version" in data
 
 
-def test_market_indicators_service_reads_only_local_prices_and_vix() -> None:
+def test_market_indicators_service_imports_canonical_prices_and_vix(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     store = DataStore(":memory:")
     dates = pd.date_range(end=date.today(), periods=800, freq="B", tz="UTC")
     bars: list[MarketBar] = []
@@ -87,13 +89,28 @@ def test_market_indicators_service_reads_only_local_prices_and_vix() -> None:
         vix_points.append(MacroPoint("VIX", timestamp.date(), timestamp.to_pydatetime(), 15.0 + position % 20, "cboe"))
     store.insert_market_bars(bars)
     store.insert_macro_series(vix_points)
+    monkeypatch.setattr(store, "ensure_market_data", lambda *args, **kwargs: None)
 
     response = get_market_indicators_service(data_store=store)
 
     assert response["status"] == "available"
     assert response["groups"][0]["status"] == "research_only"
-    assert any(item["key"] == "rsi_14d" for item in response["groups"][0]["metrics"])
-    assert any(item["key"] == "vix_percentile_252d" for item in response["groups"][1]["metrics"])
+    price_metrics = response["groups"][0]["metrics"]
+    assert len(price_metrics) == 29
+    assert {item["key"] for item in price_metrics} >= {
+        "return_1d",
+        "sma_200d",
+        "relative_momentum_world_252d",
+        "rsi_14d",
+        "zscore_120d",
+        "drawdown_252d",
+    }
+    assert {item["key"] for item in response["groups"][1]["metrics"]} == {
+        "vix",
+        "vix_percentile_252d",
+        "vix_percentile_756d",
+        "vix_to_sp500_rv20",
+    }
 
 
 def test_studio_identifies_results_as_in_sample_analysis() -> None:
