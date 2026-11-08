@@ -67,7 +67,51 @@ def test_cboe_provider_parses_vix_and_sets_close_availability() -> None:
 
 def test_cboe_provider_rejects_unknown_series() -> None:
     with pytest.raises(ValueError, match="Unsupported Cboe series"):
-        CboeProvider().fetch_macro_series("VVIX", date(2026, 1, 1), date(2026, 2, 1))
+        CboeProvider().fetch_macro_series("VXEEM", date(2026, 1, 1), date(2026, 2, 1))
+
+
+@pytest.mark.parametrize(
+    ("series_id", "csv_content", "expected_value", "url_suffix"),
+    [
+        (
+            "VIX3M",
+            "DATE,OPEN,HIGH,LOW,CLOSE\n01/02/2026,20,21,19,20.5\n",
+            20.5,
+            "VIX3M_History.csv",
+        ),
+        (
+            "VIX9D",
+            "DATE,OPEN,HIGH,LOW,CLOSE\n01/02/2026,25,26,24,25.5\n",
+            25.5,
+            "VIX9D_History.csv",
+        ),
+        (
+            "VVIX",
+            "DATE,VVIX\n01/02/2026,95.5\n",
+            95.5,
+            "VVIX_History.csv",
+        ),
+    ],
+)
+def test_cboe_provider_parses_p1_series(
+    series_id: str,
+    csv_content: str,
+    expected_value: float,
+    url_suffix: str,
+) -> None:
+    mock_response = MagicMock()
+    mock_response.read.return_value = csv_content.encode("utf-8")
+    mock_response.__enter__.return_value = mock_response
+
+    with patch("urllib.request.urlopen", return_value=mock_response) as mock_open:
+        points = CboeProvider().fetch_macro_series(
+            series_id, date(2026, 1, 1), date(2026, 1, 3)
+        )
+
+    assert points[0].series_id == series_id
+    assert points[0].value == expected_value
+    assert points[0].publication_date.isoformat() == "2026-01-02T16:15:00-05:00"
+    assert url_suffix in mock_open.call_args.args[0].full_url
 
 
 def test_fred_provider_parses_csv_correctly() -> None:
