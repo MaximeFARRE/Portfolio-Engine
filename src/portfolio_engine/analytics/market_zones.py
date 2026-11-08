@@ -29,33 +29,33 @@ _RULES = {
     "80|typical|Usuel (20e–80e)|Plage historique centrale.|neutral;"
     "95|elevated|Élevé (80e–95e)|Niveau haut dans son historique récent.|caution;"
     "inf|extreme|Extrême (>95e)|Niveau exceptionnel dans son historique récent.|stress",
-    "vix_to_sp500_rv20": "0.8|discount|Décote (<0,8x)|Implicite sous la réalisée S&P 500.|calm;"
+    "vix_to_sp500_rv20": "0.8|discount|Décote (<0,8x)|Sous RV S&P 500.|calm;"
     "1.2|aligned|Aligné (0,8–1,2x)|Implicite proche de la réalisée S&P 500.|neutral;"
-    "1.5|premium|Prime élevée (1,2–1,5x)|Implicite au-dessus de la réalisée S&P 500.|caution;"
-    "inf|high_premium|Prime forte (>1,5x)|Implicite très au-dessus de la réalisée S&P 500.|stress",
+    "1.5|premium|Prime élevée (1,2–1,5x)|Au-dessus RV S&P 500.|caution;"
+    "inf|high_premium|Prime forte (>1,5x)|Prime très forte.|stress",
     "ratio": "0.9|below_one|Sous 1 (<0,9x)|Ratio inférieur à un.|calm;"
     "1.1|near_one|Proche de 1 (0,9–1,1x)|Ratio proche de l'équilibre.|neutral;"
     "inf|above_one|Au-dessus de 1 (>1,1x)|Ratio supérieur à un.|caution",
     "rsi_14d": "30|oversold|Survente (<30)|RSI Wilder en zone basse.|caution;"
-    "70|balanced|Zone centrale (30–70)|RSI Wilder hors extrêmes conventionnels.|neutral;"
+    "70|balanced|Zone centrale (30–70)|RSI sans extrême.|neutral;"
     "inf|overbought|Surachat (>70)|RSI Wilder en zone haute.|caution",
-    "distance_sma_200d": "-0.1|far_below|Éloigné sous SMA200 (<−10 %)|Niveau sous sa tendance longue.|stress;"
+    "distance_sma_200d": "-0.1|far_below|Sous SMA200 <−10 %|Sous tendance.|stress;"
     "0|below|Sous SMA200|Niveau sous sa tendance longue.|caution;"
     "0.1|above|Au-dessus de SMA200|Niveau au-dessus de sa tendance longue.|neutral;"
-    "inf|far_above|Éloigné au-dessus SMA200 (>10 %)|Niveau au-dessus de sa tendance longue.|caution",
-    "sma_200_slope": "-0.01|falling|Tendance baissière|La SMA200 diminue sur l'horizon.|caution;"
+    "inf|far_above|Éloigné au-dessus SMA200 (>10 %)|Au-dessus tendance longue.|caution",
+    "sma_200_slope": "-0.01|falling|Tendance baissière|SMA200 baisse.|caution;"
     "0.01|flat|Tendance stable|La SMA200 évolue peu sur l'horizon.|neutral;"
     "inf|rising|Tendance haussière|La SMA200 augmente sur l'horizon.|neutral",
-    "momentum_12_1m": "0|negative|Momentum négatif|Le rendement 12–1 mois est inférieur à zéro.|caution;"
+    "momentum_12_1m": "0|negative|Momentum négatif|12–1 mois négatif.|caution;"
     "inf|positive|Momentum positif|Le rendement 12–1 mois est positif.|neutral",
-    "drawdown": "-0.2|deep|Drawdown profond (<−20 %)|Écart important au plus haut.|stress;"
-    "-0.1|material|Drawdown marqué (−20 % à −10 %)|Écart significatif au plus haut.|caution;"
+    "drawdown": "-0.2|deep|Drawdown profond (<−20 %)|Écart important.|stress;"
+    "-0.1|material|Drawdown marqué (−20 % à −10 %)|Écart significatif.|caution;"
     "-0.02|moderate|Drawdown modéré (−10 % à −2 %)|Écart modéré au plus haut.|neutral;"
     "inf|near_high|Proche du plus haut (≥−2 %)|Niveau proche du plus haut.|neutral",
     "adx_14d": "20|weak|Tendance faible (<20)|Force directionnelle limitée.|neutral;"
     "40|established|Tendance établie (20–40)|Force directionnelle mesurable.|neutral;"
     "inf|strong|Tendance forte (>40)|Force directionnelle élevée.|caution",
-    "euro_curve_10y2y_level": "-0.25|inverted|Inversée (<−0,25 pt)|Le 10 ans est sous le 2 ans.|caution;"
+    "euro_curve_10y2y_level": "-0.25|inverted|Inversée (<−0,25)|10Y<2Y.|caution;"
     "0.25|flat|Plate (−0,25 à +0,25 pt)|Écart 10Y–2Y proche de zéro.|neutral;"
     "inf|positive|Pentue (>+0,25 pt)|Le 10 ans est au-dessus du 2 ans.|neutral",
 }
