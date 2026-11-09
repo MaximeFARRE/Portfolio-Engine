@@ -19,7 +19,8 @@ class LeveragedWorldAssumptions:
     leverage: float = 2.0
     annual_financing_rate: float | pd.Series[float] = 0.0
     annual_fee_rate: float = 0.0
-    day_count: float = 360.0
+    financing_day_count: float = 360.0
+    fee_day_count: float = 365.0
 
 
 def daily_reset_leveraged_proxy(
@@ -28,9 +29,9 @@ def daily_reset_leveraged_proxy(
     """Simulate a daily-reset leveraged total-return index.
 
     The calculation follows the published MSCI leveraged-daily convention:
-    ``g * R - (g - 1) * r_f * T / 360``, where ``T`` is the elapsed calendar
-    days. ``annual_fee_rate`` is deliberately separate: it is an ETF-wrapper
-    assumption and is not part of the benchmark-index formula.
+    ``g * R - (g - 1) * r_f[t-1] * T / 360``, where ``T`` is the elapsed
+    calendar days. ``annual_fee_rate`` is deliberately separate: it is an
+    ETF-wrapper assumption and is accrued on an Act/365 basis.
 
     A financing-rate Series must be available on every level date after the
     first. It is never forward-filled, so a proxy cannot accidentally use a
@@ -45,16 +46,29 @@ def daily_reset_leveraged_proxy(
         or assumptions.annual_fee_rate < 0.0
     ):
         raise ValueError("annual_fee_rate must be finite and non-negative")
-    if not np.isfinite(assumptions.day_count) or assumptions.day_count <= 0.0:
-        raise ValueError("day_count must be finite and positive")
+    if (
+        not np.isfinite(assumptions.financing_day_count)
+        or assumptions.financing_day_count <= 0.0
+    ):
+        raise ValueError("financing_day_count must be finite and positive")
+    if (
+        not np.isfinite(assumptions.fee_day_count)
+        or assumptions.fee_day_count <= 0.0
+    ):
+        raise ValueError("fee_day_count must be finite and positive")
 
     calendar_days = pd.Series(index, index=index).diff().dt.total_seconds().div(86_400.0)
     financing_rates = _financing_rates(index, assumptions.annual_financing_rate)
     returns = levels.pct_change().fillna(0.0)
-    carrying_cost = (
-        (assumptions.leverage - 1.0) * financing_rates + assumptions.annual_fee_rate
-    ) * calendar_days.fillna(0.0) / assumptions.day_count
-    daily_returns = assumptions.leverage * returns - carrying_cost
+    elapsed = calendar_days.fillna(0.0)
+    financing_cost = (
+        (assumptions.leverage - 1.0)
+        * financing_rates.shift(1).fillna(0.0)
+        * elapsed
+        / assumptions.financing_day_count
+    )
+    fee_cost = assumptions.annual_fee_rate * elapsed / assumptions.fee_day_count
+    daily_returns = assumptions.leverage * returns - financing_cost - fee_cost
     if (daily_returns <= -1.0).any():
         raise ValueError("Daily leveraged return reaches or exceeds -100%")
     result = (1.0 + daily_returns).cumprod() * float(levels.iloc[0])
@@ -102,6 +116,27 @@ def implied_financing_rates(
     return implied
 
 
+def align_financing_rates_asof(
+    level_dates: pd.DatetimeIndex, rate_observations: pd.Series[float]
+) -> pd.Series[float]:
+    """Align a published overnight-rate history without using future rates.
+
+    Funding rates accrue until the next published fixing. Therefore a World
+    calculation date without a new USD fixing uses the latest earlier fixing;
+    leading gaps are rejected rather than backfilled from the future.
+    """
+    if not isinstance(level_dates, pd.DatetimeIndex):
+        raise TypeError("level_dates must be a DatetimeIndex")
+    if not level_dates.is_unique or not level_dates.is_monotonic_increasing:
+        raise ValueError("level_dates must be unique and increasing")
+    rates = _validated_rates(rate_observations)
+    aligned = rates.reindex(rates.index.union(level_dates)).sort_index().ffill()
+    result = aligned.reindex(level_dates)
+    if result.isna().any():
+        raise ValueError("rate_observations must start on or before level_dates")
+    return result
+
+
 def _validated_levels(levels: pd.Series[float], name: str) -> pd.Series[float]:
     if not isinstance(levels.index, pd.DatetimeIndex):
         raise TypeError(f"{name} must have a DatetimeIndex")
@@ -117,6 +152,21 @@ def _validated_levels(levels: pd.Series[float], name: str) -> pd.Series[float]:
         )
     if not np.isfinite(result.to_numpy()).all() or (result <= 0.0).any():
         raise ValueError(f"{name} must contain only positive finite values")
+    return result
+
+
+def _validated_rates(rates: pd.Series[float]) -> pd.Series[float]:
+    if not isinstance(rates.index, pd.DatetimeIndex):
+        raise TypeError("rate_observations must have a DatetimeIndex")
+    result = rates.astype(float)
+    if result.empty or result.isna().any() or not result.index.is_unique:
+        raise ValueError(
+            "rate_observations must be complete and have unique timestamps"
+        )
+    if not result.index.is_monotonic_increasing:
+        raise ValueError("rate_observations must be increasing")
+    if not np.isfinite(result.to_numpy()).all() or (result < 0.0).any():
+        raise ValueError("rate_observations must be finite and non-negative")
     return result
 
 
