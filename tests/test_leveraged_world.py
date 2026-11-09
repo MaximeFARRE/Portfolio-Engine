@@ -3,6 +3,7 @@ import pytest
 
 from portfolio_engine.research.leveraged_world import (
     LeveragedWorldAssumptions,
+    align_financing_rates_asof,
     daily_reset_leveraged_proxy,
     implied_financing_rates,
 )
@@ -13,7 +14,7 @@ def test_daily_reset_proxy_uses_mscis_calendar_day_financing_formula() -> None:
     world = pd.Series([100.0, 101.0, 99.99], index=dates)
     proxy = daily_reset_leveraged_proxy(
         world,
-        LeveragedWorldAssumptions(annual_financing_rate=0.036, day_count=360.0),
+        LeveragedWorldAssumptions(annual_financing_rate=0.036),
     )
 
     friday_to_monday = 1.0 + 2.0 * 0.01 - 0.036 * 3.0 / 360.0
@@ -34,8 +35,20 @@ def test_daily_reset_proxy_accepts_observation_matched_financing_curve() -> None
     )
 
     assert proxy.iloc[-1] == pytest.approx(
-        100.0 * (1.0 + 0.02 - 0.02 / 360.0) * (1.0 + 0.02 - 0.03 / 360.0)
+        100.0 * (1.0 + 0.02 - 0.01 / 360.0) * (1.0 + 0.02 - 0.02 / 360.0)
     )
+
+
+def test_daily_reset_proxy_accrues_wrapper_fee_on_act_365() -> None:
+    dates = pd.to_datetime(["2024-01-05", "2024-01-08"])
+    world = pd.Series([100.0, 100.0], index=dates)
+
+    proxy = daily_reset_leveraged_proxy(
+        world,
+        LeveragedWorldAssumptions(annual_fee_rate=0.006),
+    )
+
+    assert proxy.iloc[-1] == pytest.approx(100.0 * (1.0 - 0.006 * 3.0 / 365.0))
 
 
 def test_daily_reset_proxy_rejects_missing_financing_rate() -> None:
@@ -71,3 +84,21 @@ def test_daily_reset_proxy_rejects_missing_price_observations() -> None:
 
     with pytest.raises(ValueError, match="complete, increasing observations"):
         daily_reset_leveraged_proxy(world, LeveragedWorldAssumptions())
+
+
+def test_financing_rates_use_last_published_fixing_without_lookahead() -> None:
+    level_dates = pd.to_datetime(["2024-01-05", "2024-01-08", "2024-01-09"])
+    rate_dates = pd.to_datetime(["2024-01-04", "2024-01-08"])
+    rates = pd.Series([0.05, 0.04], index=rate_dates)
+
+    aligned = align_financing_rates_asof(level_dates, rates)
+
+    assert aligned.tolist() == pytest.approx([0.05, 0.04, 0.04])
+
+
+def test_financing_rates_reject_future_only_observations() -> None:
+    with pytest.raises(ValueError, match="start on or before"):
+        align_financing_rates_asof(
+            pd.DatetimeIndex(["2024-01-05"]),
+            pd.Series([0.05], index=pd.DatetimeIndex(["2024-01-08"])),
+        )
