@@ -61,6 +61,15 @@ def test_three_month_bill_proxy_marks_yield_changes_and_rolls() -> None:
     )
 
 
+def test_three_month_bill_proxy_accepts_negative_discount_rates() -> None:
+    dates = pd.to_datetime(["2020-03-19", "2020-03-20"])
+    levels = rolling_three_month_treasury_bill_levels(
+        dates, pd.Series([-0.02, -0.01], index=dates)
+    )
+
+    assert (levels > 0.0).all()
+
+
 def test_benchmarks_use_next_observation_execution_and_same_costs() -> None:
     dates = pd.date_range("2024-01-01", periods=12, freq="B")
     world_x1 = pd.Series(
