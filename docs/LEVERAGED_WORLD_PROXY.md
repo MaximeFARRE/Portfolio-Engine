@@ -18,15 +18,18 @@ Pour deux niveaux du World Net Total Return USD successifs, la variation du
 proxy est :
 
 ```text
-r_x2,t = 2 × r_world,t - (2 - 1) × funding_t × calendar_days_t / 360 - fee_t
+r_x2,t = 2 × r_world,t
+       - (2 - 1) × funding_(t-1) × calendar_days_t / 360
+       - annual_fee × calendar_days_t / 365
 ```
 
 Le rééquilibrage est quotidien. `calendar_days_t` est le nombre de jours entre
 les deux niveaux, donc le financement de vendredi à lundi compte trois jours.
-Le coût du financement et les frais de l'ETF sont séparés : les 0,60 % de frais
+Le taux de financement utilisé est celui connu à la précédente date MSCI. Le
+coût du financement et les frais de l'ETF sont séparés : les 0,60 % de frais
 annoncés par Amundi ne doivent pas être ajoutés à une série qui représente déjà
-l'indice MSCI. Les dividendes sont déjà nets de retenues dans l'indice de base
-Net TR.
+l'indice MSCI. Ils sont ajoutés seulement pour une simulation de l'ETF. Les
+dividendes sont déjà nets de retenues dans l'indice de base Net TR.
 
 Cette règle est celle de la méthodologie MSCI « Short and Leveraged Daily
 Indexes » : exposition `g × R`, moins le coût de financement du capital emprunté
@@ -38,9 +41,16 @@ valeur publiée ultérieurement.
 ## Jeu de données et validation
 
 1. Charger `MSCI:990100:NETR` via `MsciProvider` comme série de base USD Net
-   TR (la source expose des niveaux EOD quotidiens).
+   TR (la source expose des niveaux EOD quotidiens depuis 2000). La page MSCI
+   indique une histoire longue à partir de 1970, mais le flux public quotidien
+   Net TR ne livre pas cette partie. Un backtest antérieur à 2000 requiert donc
+   une licence MSCI ou une autre source qui fournisse réellement les niveaux
+   quotidiens Net TR ; un indice prix ou une série mensuelle ne doit pas être
+   substitué silencieusement.
 2. Charger une courbe overnight USD documentée, strictement alignée aux dates
-   de niveau. Fournir cette série à `LeveragedWorldAssumptions`.
+   de niveau. `align_financing_rates_asof` ne transporte qu'un fixing déjà
+   publié, jamais un taux futur. Fournir cette série à
+   `LeveragedWorldAssumptions`.
 3. Construire le proxy avec `daily_reset_leveraged_proxy`.
 4. Lorsqu'une série licenciée de `MXWOLDNU` est disponible, calculer
    `implied_financing_rates(base, cible)`. Des taux stables autour de la courbe
@@ -54,6 +64,17 @@ valeur publiée ultérieurement.
 La fonction refuse les prix et taux manquants. Le proxy reste une série de
 recherche, à libeller explicitement comme telle tant que le niveau historique
 de l'indice MSCI x2 n'est pas archivé sous licence dans le data store.
+
+### Couverture publique disponible
+
+Pour la période SOFR (depuis le 3 avril 2018), employer SOFR comme demandé.
+Pour remonter de 2000 au début de SOFR, une courbe de remplacement doit rester
+explicitement identifiée, par exemple l'Effective Federal Funds Rate (`DFF`).
+Elle produit une estimation publique du carry, pas la réplication certifiée du
+financement MSCI historique (la méthodologie ancienne mentionne LIBOR USD).
+L'historique de proxy public qualifiable est ainsi **2000-aujourd'hui** ; aucun
+résultat antérieur ne doit être appelé MSCI World x2 Net TR sans les niveaux
+quotidiens Net TR et la courbe de financement correspondante sous licence.
 
 ## Sources primaires
 
