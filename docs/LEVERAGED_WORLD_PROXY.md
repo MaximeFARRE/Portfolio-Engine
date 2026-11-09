@@ -41,12 +41,13 @@ valeur publiée ultérieurement.
 ## Jeu de données et validation
 
 1. Charger `MSCI:990100:NETR` via `MsciProvider` comme série de base USD Net
-   TR (la source expose des niveaux EOD quotidiens depuis 2000). La page MSCI
-   indique une histoire longue à partir de 1970, mais le flux public quotidien
-   Net TR ne livre pas cette partie. Un backtest antérieur à 2000 requiert donc
-   une licence MSCI ou une autre source qui fournisse réellement les niveaux
-   quotidiens Net TR ; un indice prix ou une série mensuelle ne doit pas être
-   substitué silencieusement.
+   TR. Le flux public délivre actuellement des niveaux EOD quotidiens à partir
+   du 29 décembre 2000; sa première date doit être contrôlée et enregistrée à
+   chaque téléchargement. La page MSCI indique une histoire longue à partir de
+   1970, mais le flux public quotidien Net TR ne livre pas cette partie. Un
+   backtest antérieur à cette première clôture requiert une licence MSCI ou une
+   autre source qui fournisse réellement les niveaux quotidiens Net TR ; un
+   indice prix ou une série mensuelle ne doit pas être substitué silencieusement.
 2. Charger une courbe overnight USD documentée, strictement alignée aux dates
    de niveau. `align_financing_rates_asof` ne transporte qu'un fixing déjà
    publié, jamais un taux futur. Fournir cette série à
