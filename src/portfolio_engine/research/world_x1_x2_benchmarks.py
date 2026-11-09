@@ -18,7 +18,6 @@ from portfolio_engine.backtest import ExecutionConfig, run_backtest
 from portfolio_engine.backtest.types import BacktestResult
 from portfolio_engine.core import Instrument
 from portfolio_engine.portfolio import Allocation
-from portfolio_engine.research.leveraged_world import align_financing_rates_asof
 
 BenchmarkState = Literal["D", "M", "O", "A"]
 RebalanceFrequency = Literal["weekly", "biweekly", "monthly", "quarterly"]
@@ -65,7 +64,7 @@ def rolling_three_month_treasury_bill_levels(
     if not np.isfinite(initial_level) or initial_level <= 0.0:
         raise ValueError("initial_level must be finite and positive")
 
-    annual_discount = align_financing_rates_asof(
+    annual_discount = _align_discount_rates_asof(
         calendar, discount_rates_percent.astype(float).div(100.0)
     )
     if (annual_discount * maturity_days / 360.0 >= 1.0).any():
@@ -196,3 +195,26 @@ def _validate_calendar(calendar: pd.DatetimeIndex) -> None:
         or not calendar.is_unique
     ):
         raise ValueError("calendar must contain at least two unique increasing dates")
+
+
+def _align_discount_rates_asof(
+    calendar: pd.DatetimeIndex, rate_observations: pd.Series[float]
+) -> pd.Series[float]:
+    """As-of align T-Bill discount rates, which may legitimately be negative."""
+    if not isinstance(rate_observations.index, pd.DatetimeIndex):
+        raise TypeError("discount_rates_percent must have a DatetimeIndex")
+    rates = rate_observations.astype(float)
+    if (
+        rates.empty
+        or rates.isna().any()
+        or not rates.index.is_unique
+        or not rates.index.is_monotonic_increasing
+    ):
+        raise ValueError("discount_rates_percent must be complete and increasing")
+    if not np.isfinite(rates.to_numpy()).all():
+        raise ValueError("discount_rates_percent must be finite")
+    aligned = rates.reindex(rates.index.union(calendar)).sort_index().ffill()
+    result = aligned.reindex(calendar)
+    if result.isna().any():
+        raise ValueError("discount_rates_percent must start on or before calendar")
+    return result
