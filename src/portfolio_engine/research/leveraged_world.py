@@ -2,34 +2,137 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import cast
 
 import numpy as np
 import pandas as pd
 
-from portfolio_engine.analytics.returns import annualized_volatility, cagr, maximum_drawdown, simple_returns
+from portfolio_engine.analytics.returns import (
+    annualized_volatility,
+    cagr,
+    maximum_drawdown,
+)
 
 
 @dataclass(frozen=True)
 class LeveragedWorldAssumptions:
     leverage: float = 2.0
-    annual_financing_rate: float = 0.03
-    annual_fee_rate: float = 0.006
-    days_per_year: float = 365.0
+    annual_financing_rate: float | pd.Series[float] = 0.0
+    annual_fee_rate: float = 0.0
+    day_count: float = 360.0
 
 
 def daily_reset_leveraged_proxy(
     total_return_levels: pd.Series[float], assumptions: LeveragedWorldAssumptions
 ) -> pd.Series[float]:
-    """Simulate a daily-reset leveraged index, including daily financing and fees."""
-    levels = total_return_levels.dropna().astype(float)
-    if len(levels) < 2 or (levels <= 0.0).any():
-        raise ValueError("total_return_levels must contain at least two positive observations")
+    """Simulate a daily-reset leveraged total-return index.
+
+    The calculation follows the published MSCI leveraged-daily convention:
+    ``g * R - (g - 1) * r_f * T / 360``, where ``T`` is the elapsed calendar
+    days. ``annual_fee_rate`` is deliberately separate: it is an ETF-wrapper
+    assumption and is not part of the benchmark-index formula.
+
+    A financing-rate Series must be available on every level date after the
+    first. It is never forward-filled, so a proxy cannot accidentally use a
+    subsequently published rate.
+    """
+    levels = _validated_levels(total_return_levels, "total_return_levels")
+    index = cast(pd.DatetimeIndex, levels.index)
+    if not np.isfinite(assumptions.leverage) or assumptions.leverage <= 1.0:
+        raise ValueError("leverage must be finite and greater than one")
+    if (
+        not np.isfinite(assumptions.annual_fee_rate)
+        or assumptions.annual_fee_rate < 0.0
+    ):
+        raise ValueError("annual_fee_rate must be finite and non-negative")
+    if not np.isfinite(assumptions.day_count) or assumptions.day_count <= 0.0:
+        raise ValueError("day_count must be finite and positive")
+
+    calendar_days = pd.Series(index, index=index).diff().dt.total_seconds().div(86_400.0)
+    financing_rates = _financing_rates(index, assumptions.annual_financing_rate)
     returns = levels.pct_change().fillna(0.0)
-    daily_cost = (assumptions.annual_financing_rate + assumptions.annual_fee_rate) / assumptions.days_per_year
-    daily_returns = assumptions.leverage * returns - (assumptions.leverage - 1.0) * daily_cost
+    carrying_cost = (
+        (assumptions.leverage - 1.0) * financing_rates + assumptions.annual_fee_rate
+    ) * calendar_days.fillna(0.0) / assumptions.day_count
+    daily_returns = assumptions.leverage * returns - carrying_cost
     if (daily_returns <= -1.0).any():
         raise ValueError("Daily leveraged return reaches or exceeds -100%")
-    return (1.0 + daily_returns).cumprod() * float(levels.iloc[0])
+    result = (1.0 + daily_returns).cumprod() * float(levels.iloc[0])
+    result.name = total_return_levels.name
+    return result
+
+
+def implied_financing_rates(
+    underlying_total_return_levels: pd.Series[float],
+    leveraged_total_return_levels: pd.Series[float],
+    *,
+    leverage: float = 2.0,
+    day_count: float = 360.0,
+) -> pd.Series[float]:
+    """Infer annual financing rates implied by observed daily leveraged levels.
+
+    The output is a diagnostic for an index with no wrapper fee. A fund NAV
+    also embeds tracking difference and fund costs, so its result is an all-in
+    implied carry rate rather than the index financing rate.
+    """
+    underlying = _validated_levels(
+        underlying_total_return_levels, "underlying_total_return_levels"
+    )
+    leveraged = _validated_levels(
+        leveraged_total_return_levels, "leveraged_total_return_levels"
+    )
+    if not np.isfinite(leverage) or leverage <= 1.0:
+        raise ValueError("leverage must be finite and greater than one")
+    if not np.isfinite(day_count) or day_count <= 0.0:
+        raise ValueError("day_count must be finite and positive")
+
+    levels = pd.concat(
+        {"underlying": underlying, "leveraged": leveraged}, axis=1
+    ).dropna()
+    if len(levels) < 2:
+        raise ValueError("series must have at least two overlapping observations")
+    index = cast(pd.DatetimeIndex, levels.index)
+    calendar_days = pd.Series(index, index=index).diff().dt.total_seconds().div(86_400.0)
+    if (calendar_days.iloc[1:] <= 0.0).any():
+        raise ValueError("timestamps must be strictly increasing")
+    implied = (
+        leverage * levels["underlying"].pct_change() - levels["leveraged"].pct_change()
+    ) * day_count / ((leverage - 1.0) * calendar_days)
+    implied.name = "implied_annual_financing_rate"
+    return implied
+
+
+def _validated_levels(levels: pd.Series[float], name: str) -> pd.Series[float]:
+    if not isinstance(levels.index, pd.DatetimeIndex):
+        raise TypeError(f"{name} must have a DatetimeIndex")
+    result = levels.astype(float)
+    if (
+        len(result) < 2
+        or result.isna().any()
+        or not result.index.is_unique
+        or not result.index.is_monotonic_increasing
+    ):
+        raise ValueError(
+            f"{name} must contain at least two complete, increasing observations"
+        )
+    if not np.isfinite(result.to_numpy()).all() or (result <= 0.0).any():
+        raise ValueError(f"{name} must contain only positive finite values")
+    return result
+
+
+def _financing_rates(
+    index: pd.DatetimeIndex, value: float | pd.Series[float]
+) -> pd.Series[float]:
+    if isinstance(value, pd.Series):
+        rates = value.reindex(index)
+        if rates.isna().any():
+            raise ValueError("annual_financing_rate is missing an observation date")
+        result = rates.astype(float)
+    else:
+        result = pd.Series(float(value), index=index)
+    if not np.isfinite(result.to_numpy()).all() or (result < 0.0).any():
+        raise ValueError("annual_financing_rate must be finite and non-negative")
+    return result
 
 
 def monthly_rotation_backtest(
@@ -46,8 +149,14 @@ def monthly_rotation_backtest(
     prices = pd.concat({"world": world, "world_x2": world_x2, "bonds": bonds}, axis=1).dropna()
     momentum = prices["world"].pct_change(momentum_days)
     drawdown = prices["world"] / prices["world"].cummax() - 1.0
-    naive_index = prices.index.tz_localize(None) if prices.index.tz is not None else prices.index
-    monthly_signal = prices.index.to_series().groupby(naive_index.to_period("M")).transform("max").eq(prices.index)
+    index = cast(pd.DatetimeIndex, prices.index)
+    naive_index = index.tz_localize(None) if index.tz is not None else index
+    monthly_signal = (
+        pd.Series(index, index=index)
+        .groupby(naive_index.to_period("M"))
+        .transform("max")
+        .eq(pd.Series(index, index=index))
+    )
     weights = pd.DataFrame(index=prices.index, columns=prices.columns, data=np.nan)
     prior = pd.Series({"world": 1.0, "world_x2": 0.0, "bonds": 0.0})
     for position, timestamp in enumerate(prices.index):
