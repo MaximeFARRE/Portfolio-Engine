@@ -17,7 +17,7 @@ from portfolio_engine.strategies.registry import StrategyRegistry
 
 
 @pytest.fixture
-def store() -> DataStore:
+def store(monkeypatch: pytest.MonkeyPatch) -> DataStore:
     """Provide isolated in-memory DataStore populated with 5 years of daily data."""
     st = DataStore(":memory:")
     symbols = ["SPY", "TLT", "GLD"]
@@ -53,6 +53,7 @@ def store() -> DataStore:
                 )
             )
     st.insert_market_bars(bars)
+    monkeypatch.setattr(st, "ensure_market_data", lambda *args, **kwargs: None)
     return st
 
 
