@@ -235,7 +235,7 @@ def test_alfred_provider_stores_the_requested_vintage_as_availability_date() -> 
             vintage_date=date(2024, 2, 15),
         )
 
-    assert points[0].publication_date.isoformat() == "2024-02-15T00:00:00+00:00"
+    assert points[0].publication_date.isoformat() == "2024-02-16T00:00:00+00:00"
 
 
 def test_ecb_provider_parses_estr_and_uses_final_target_publication() -> None:

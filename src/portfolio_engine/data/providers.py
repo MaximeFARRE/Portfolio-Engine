@@ -555,7 +555,7 @@ class AlfredProvider(FredProvider):
             # A vintage snapshot establishes only that the value was available
             # no later than that day.  Keep the timestamp conservative rather
             # than inventing an intraday release time.
-            pub_ts = datetime(v_date.year, v_date.month, v_date.day, tzinfo=UTC)
+            pub_ts = datetime(v_date.year, v_date.month, v_date.day, tzinfo=UTC) + timedelta(days=1)
 
             points.append(
                 MacroPoint(
