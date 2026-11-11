@@ -9,6 +9,7 @@ from threading import Barrier
 from unittest.mock import patch
 
 import pandas as pd
+import pytest
 
 from portfolio_engine.data import (
     CorporateAction,
@@ -690,3 +691,25 @@ def test_market_feature_values_preserve_point_in_time_availability() -> None:
     assert store.get_latest_market_feature_observation("market_features_v1") == date(
         2024, 1, 3
     )
+
+
+def test_import_alfred_vintages_uses_explicit_snapshots(monkeypatch: pytest.MonkeyPatch) -> None:
+    from portfolio_engine.data.providers import AlfredProvider
+
+    calls = []
+
+    def fetch(self, series_id, start, end, *, vintage_date):
+        calls.append((series_id, vintage_date))
+        return [MacroPoint(series_id, date(2024, 1, 1),
+                           datetime(2024, 2, 16, tzinfo=UTC), 3.0,
+                           "alfred_next_day")]
+
+    monkeypatch.setattr(AlfredProvider, "fetch_macro_series", fetch)
+    store = DataStore(":memory:")
+    count = store.import_alfred_vintages(
+        ["CPIAUCSL"], date(2024, 1, 1), date(2024, 2, 1), [date(2024, 2, 15)]
+    )
+    assert count == 1
+    assert calls == [("CPIAUCSL", date(2024, 2, 15))]
+    assert store.get_macro_series("CPIAUCSL", as_of="2024-02-15").empty
+    assert len(store.get_macro_series("CPIAUCSL", as_of="2024-02-16")) == 1

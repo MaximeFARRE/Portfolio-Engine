@@ -565,6 +565,32 @@ class DataStore:
             )
         return res_df
 
+    def import_alfred_vintages(
+        self,
+        series_ids: Sequence[str],
+        start: date,
+        end: date,
+        vintage_dates: Sequence[date],
+    ) -> int:
+        """Import explicit ALFRED snapshots; ``end`` is exclusive.
+
+        Each date is a snapshot, not proof that earlier missing snapshots did
+        not exist. Callers must select a schedule adequate for their research.
+        """
+        from portfolio_engine.data.providers import AlfredProvider
+
+        if not series_ids or not vintage_dates or start >= end:
+            raise ValueError("series, vintage dates, and a valid date range are required")
+        provider = AlfredProvider()
+        points: list[MacroPoint] = []
+        for series_id in dict.fromkeys(series_ids):
+            for vintage_date in sorted(set(vintage_dates)):
+                points.extend(provider.fetch_macro_series(
+                    series_id, start, end, vintage_date=vintage_date
+                ))
+        self.insert_macro_series(points)
+        return len(points)
+
     def ensure_macro_series(
         self,
         series_ids: str | Sequence[str],
