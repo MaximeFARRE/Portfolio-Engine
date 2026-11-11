@@ -144,10 +144,6 @@ def classify_historical_macro_regimes(
         except Exception:
             pass  # Fall back to existing cached rows in store if network is offline
 
-    # Fetch observations. Current FRED downloads contain revised history and only
-    # estimated release timestamps; they must not be used for a strict
-    # point-in-time attribution. A complete explicit ALFRED vintage schedule is
-    # required before returning historical regimes.
     raw_df = store.get_macro_series(required_series)
     if raw_df.empty or "provider" not in raw_df.columns:
         return pd.DataFrame(
@@ -171,7 +167,6 @@ def classify_historical_macro_regimes(
             ]
         )
 
-    # Map each series causally
     merged_features: dict[str, pd.Series] = {}
 
     for s_id in required_series:
@@ -183,7 +178,6 @@ def classify_historical_macro_regimes(
         s_data["obs_dt"] = pd.to_datetime(s_data["observation_date"])
         s_data = s_data.sort_values("obs_dt").drop_duplicates(subset=["obs_dt"], keep="last")
 
-        # Precompute observation-level growth / inflation momentum before publication asof join
         if s_id == "INDPRO":
             pct = s_data["value"].pct_change(12, fill_method=None)
             if pct.dropna().empty:
@@ -205,8 +199,6 @@ def classify_historical_macro_regimes(
         s_data["pub_ts"] = pd.to_datetime(s_data["publication_date"], utc=True).astype("datetime64[ns, UTC]")
         s_data = s_data.sort_values("pub_ts").drop_duplicates(subset=["pub_ts"], keep="last")
 
-        # Causal asof merge: match most recent publication on or before eval date
-        # Note: for daily market indicators (T10Y2Y, VIX, HY), lag by 1 day to ensure close of t-1
         cols_to_merge = ["pub_ts", "value"]
         if s_id == "INDPRO" and "indpro_yoy" in s_data.columns:
             cols_to_merge.append("indpro_yoy")
