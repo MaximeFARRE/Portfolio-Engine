@@ -270,3 +270,11 @@ def test_attribution_uses_return_sharpe_not_cagr_over_volatility() -> None:
     goldilocks = next(item for item in result.regimes if item.regime_id == "goldilocks")
 
     assert goldilocks.portfolio_sharpe == 0.0
+
+
+def test_macro_regimes_do_not_fetch_current_data_automatically() -> None:
+    store = DataStore(":memory:")
+    with pytest.raises(ValueError, match="explicit ALFRED"):
+        classify_historical_macro_regimes(
+            pd.DatetimeIndex(["2024-01-01"]), store=store, fetch_if_missing=True
+        )
