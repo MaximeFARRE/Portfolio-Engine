@@ -120,9 +120,6 @@ def classify_historical_macro_regimes(
     else:
         eval_dates = clean_dates
 
-    df_eval = pd.DataFrame({"eval_date": eval_dates}, index=clean_dates)
-    df_eval["merge_ts"] = pd.to_datetime(df_eval["eval_date"], utc=True).astype("datetime64[ns, UTC]")
-
     required_series = [
         "INDPRO",
         "UNRATE",
