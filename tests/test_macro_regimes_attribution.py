@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import date
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -81,7 +83,7 @@ def test_classify_macro_regimes_rejects_current_fred_history() -> None:
     """Current revised FRED observations cannot support strict PIT attribution."""
 
     class CurrentFredStore:
-        def get_macro_series(self, series_ids: object) -> pd.DataFrame:
+        def get_macro_series(self, series_ids: object, *, as_of: object = None) -> pd.DataFrame:
             del series_ids
             return pd.DataFrame(
                 {
@@ -110,18 +112,36 @@ def test_alfred_provider_vintage_parsing():
     provider = AlfredProvider()
     assert provider.name == "alfred"
 
-    # Test fetching a real vintage from ALFRED
-    pts = provider.fetch_macro_series(
-        "CPIAUCSL",
-        start=date(2020, 1, 1),
-        end=date(2020, 4, 1),
-        vintage_date="2020-03-01",
-    )
-    assert len(pts) > 0
-    assert all(p.provider == "alfred" for p in pts)
-    # As of vintage 2020-03-01, the latest observation was 2020-01-01 (Feb not released yet)
-    max_obs = max(p.observation_date for p in pts)
-    assert max_obs <= date(2020, 2, 1)
+    from unittest.mock import MagicMock, patch
+
+    response = MagicMock()
+    response.__enter__.return_value.read.return_value = b"observation_date,CPIAUCSL\n2020-01-01,257.9\n"
+    with patch("urllib.request.urlopen", return_value=response):
+        pts = provider.fetch_macro_series(
+            "CPIAUCSL", date(2020, 1, 1), date(2020, 4, 1),
+            vintage_date="2020-03-01",
+        )
+    assert pts[0].publication_date.isoformat() == "2020-03-02T00:00:00+00:00"
+
+
+def test_revision_does_not_change_earlier_macro_regime() -> None:
+    store = DataStore(":memory:")
+    observations = pd.date_range("2019-01-01", periods=13, freq="MS")
+    points = []
+    for series in ("INDPRO", "UNRATE", "CPIAUCSL"):
+        for i, obs in enumerate(observations):
+            value = (100.0 + i if series != "UNRATE" else 5.0)
+            points.append(MacroPoint(series, obs.date(), "2020-02-01T00:00:00Z", value, "alfred"))
+    for series in ("SAHMREALTIME", "T10Y2Y", "T5YIE", "BAMLH0A0HYM2", "VIXCLS"):
+        points.append(MacroPoint(series, date(2020, 1, 1), "2020-02-01T00:00:00Z", 1.0, "alfred"))
+    store.insert_macro_series(points)
+    dates = pd.DatetimeIndex(["2020-02-10", "2020-03-10"])
+    before = classify_historical_macro_regimes(dates, store=store, fetch_if_missing=False)
+    store.insert_macro_series([MacroPoint("INDPRO", date(2020, 1, 1), "2020-03-01T00:00:00Z", 50.0, "alfred")])
+    after = classify_historical_macro_regimes(dates, store=store, fetch_if_missing=False)
+    assert len(before) == 2
+    assert before.loc[dates[0], "growth_score"] == after.loc[dates[0], "growth_score"]
+    assert before.loc[dates[1], "growth_score"] != after.loc[dates[1], "growth_score"]
 
 
 def test_compute_macro_regime_attribution():
