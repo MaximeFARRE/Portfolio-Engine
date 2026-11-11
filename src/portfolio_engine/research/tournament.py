@@ -344,7 +344,9 @@ class ResearchTournament:
                 if cand.name in candidate_errors:
                     continue
                 try:
-                    signals = cand.generate_signals(val_prices, val_rebal_dates)
+                    signals = {}
+                    for signal_date in val_rebal_dates:
+                        signals.update(cand.generate_signals(prices.loc[:signal_date], [signal_date]))
                     res = run_backtest(
                         prices=val_prices,
                         signals=signals,
@@ -585,7 +587,9 @@ class ResearchTournament:
                 continue
             strategy = candidate_map.get(cand_record.name)
             if strategy is not None:
-                signals = strategy.generate_signals(h_prices, h_rebal_dates)
+                signals = {}
+                for signal_date in h_rebal_dates:
+                    signals.update(strategy.generate_signals(prices.loc[:signal_date], [signal_date]))
                 res = run_backtest(
                     prices=h_prices,
                     signals=signals,
