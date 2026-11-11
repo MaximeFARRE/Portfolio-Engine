@@ -151,7 +151,7 @@ def classify_historical_macro_regimes(
         snapshot = store.get_macro_series(required_series, as_of=cutoff)
         if snapshot.empty or "provider" not in snapshot.columns:
             continue
-        if not snapshot["provider"].fillna("").str.casefold().eq("alfred").all():
+        if not snapshot["provider"].fillna("").str.casefold().eq("alfred_next_day").all():
             continue
         series = {
             name: group.sort_values("observation_date").set_index("observation_date")["value"]

@@ -131,17 +131,20 @@ def test_revision_does_not_change_earlier_macro_regime() -> None:
     for series in ("INDPRO", "UNRATE", "CPIAUCSL"):
         for i, obs in enumerate(observations):
             value = (100.0 + i if series != "UNRATE" else 5.0)
-            points.append(MacroPoint(series, obs.date(), "2020-02-01T00:00:00Z", value, "alfred"))
+            points.append(MacroPoint(series, obs.date(), "2020-02-01T00:00:00Z", value, "alfred_next_day"))
     for series in ("SAHMREALTIME", "T10Y2Y", "T5YIE", "BAMLH0A0HYM2", "VIXCLS"):
-        points.append(MacroPoint(series, date(2020, 1, 1), "2020-02-01T00:00:00Z", 1.0, "alfred"))
+        points.append(MacroPoint(series, date(2020, 1, 1), "2020-02-01T00:00:00Z", 1.0, "alfred_next_day"))
     store.insert_macro_series(points)
     dates = pd.DatetimeIndex(["2020-02-10", "2020-03-10"])
     before = classify_historical_macro_regimes(dates, store=store, fetch_if_missing=False)
-    store.insert_macro_series([MacroPoint("INDPRO", date(2020, 1, 1), "2020-03-01T00:00:00Z", 50.0, "alfred")])
+    store.insert_macro_series([MacroPoint("INDPRO", date(2020, 1, 1), "2020-03-01T00:00:00Z", 50.0, "alfred_next_day")])
     after = classify_historical_macro_regimes(dates, store=store, fetch_if_missing=False)
     assert len(before) == 2
     assert before.loc[dates[0], "growth_score"] == after.loc[dates[0], "growth_score"]
     assert before.loc[dates[1], "growth_score"] != after.loc[dates[1], "growth_score"]
+    store._conn.execute("UPDATE macro_series SET provider = 'alfred' WHERE series_id = 'CPIAUCSL'")
+    assert classify_historical_macro_regimes(dates, store=store, fetch_if_missing=False).empty
+    store._conn.execute("UPDATE macro_series SET provider = 'alfred_next_day' WHERE series_id = 'CPIAUCSL'")
     store._conn.execute("DELETE FROM macro_series WHERE series_id = 'CPIAUCSL' AND observation_date = '2019-06-01'")
     assert classify_historical_macro_regimes(dates, store=store, fetch_if_missing=False).empty
 
