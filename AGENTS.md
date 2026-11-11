@@ -405,3 +405,12 @@ It is complete when:
 - important edge cases are covered
 - no unrelated code was modified
 - results can be reproduced
+
+# Current Local Research Priorities
+
+- Work locally: `uv run python -m portfolio_engine.app.cli`. Cloud work is deferred.
+- Start from the domain map above and read only the relevant sections of `FINANCIAL_CONVENTIONS.md` and the relevant tests.
+- Current FRED history is revised, not point-in-time. Macro regime research requires ALFRED vintage snapshots; missing coverage produces no regime. Snapshots ingested before next-day availability must be reimported.
+- A vintage date does not establish an intraday release time; ALFRED snapshots become available on the following UTC day.
+- Select tournament candidates using validation; retain OOS and holdout for evaluation, and disclose if either influenced research.
+- Run targeted tests first. Tests must mock external network requests.
