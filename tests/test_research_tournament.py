@@ -246,3 +246,30 @@ def test_tournament_keeps_running_when_one_candidate_is_infeasible() -> None:
     assert not failed.is_pareto
     assert failed.train_metrics == {}
     assert "evaluation_error" in failed.parameters
+
+
+def test_tournament_ranking_does_not_depend_on_oos_prices() -> None:
+    dates = pd.date_range("2020-01-01", periods=220, freq="B")
+    rng = np.random.default_rng(14)
+    values = 100 * np.cumprod(1 + rng.normal(0.0003, 0.01, (len(dates), 2)), axis=0)
+    prices = pd.DataFrame(values, index=dates, columns=["SPY", "TLT"])
+    candidates = [
+        OptimizationStrategy(name="Equal", method="equal_weight"),
+        OptimizationStrategy(name="Fixed", method="fixed_allocation", fixed_weights={"SPY": 0.8, "TLT": 0.2}),
+    ]
+    config = TournamentConfig(
+        universe=list(prices.columns), train_start=str(dates[0].date()),
+        train_end=str(dates[79].date()), val_start=str(dates[80].date()),
+        val_end=str(dates[139].date()), oos_start=str(dates[140].date()),
+        oos_end=str(dates[-1].date()), holdout_start=None, holdout_end=None,
+        custom_candidates=candidates,
+    )
+    store = DataStore(":memory:")
+    tournament = ResearchTournament(config, store)
+    first = tournament.run_tournament(prices)
+    changed = prices.copy()
+    changed.loc[dates[140]:, "SPY"] *= np.linspace(1, 3, len(dates[140:]))
+    second = tournament.run_tournament(changed)
+    assert {c.name: (c.pareto_rank, c.status) for c in first.candidates} == {
+        c.name: (c.pareto_rank, c.status) for c in second.candidates
+    }
