@@ -523,7 +523,21 @@ async def test_mcp_regional_equity_monitor(mem_store: DataStore) -> None:
 
 
 @pytest.mark.anyio
-async def test_mcp_commodity_market_monitor(mem_store: DataStore) -> None:
+async def test_mcp_commodity_market_monitor(
+    mem_store: DataStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from portfolio_engine.data.providers import CFTCProvider
+
+    monkeypatch.setattr("portfolio_engine.app.services._COMMODITY_MONITOR_CACHE", {})
+    monkeypatch.setattr(mem_store, "ensure_macro_series", lambda *args, **kwargs: None)
+    monkeypatch.setattr(mem_store, "ensure_market_data", lambda *args, **kwargs: None)
+    monkeypatch.setattr(CFTCProvider, "fetch_cot_reports", lambda *args, **kwargs: [])
+    dates = pd.date_range("2023-01-01", periods=400, freq="B")
+    prices = pd.DataFrame({
+        "BZ=F": 100.0, "CL=F": 80.0, "GC=F": 2000.0,
+        "HG=F": 4.0, "SI=F": 20.0, "SPY": 400.0,
+    }, index=dates)
+    monkeypatch.setattr(mem_store, "get_prices", lambda *args, **kwargs: prices.copy())
     server = create_mcp_server(
         role=McpRole.READ,
         store=mem_store,
