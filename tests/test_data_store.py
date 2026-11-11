@@ -736,3 +736,23 @@ def test_macro_provider_collision_preserves_existing_observation() -> None:
     assert store.get_macro_series("CPI", provider="alfred_next_day").iloc[0]["value"] == 100.0
     with pytest.raises(ValueError, match="another provider"):
         DataStore(":memory:").insert_macro_series([vintage, revised])
+
+
+def test_macro_conflict_is_reported_after_reopening_and_refresh(tmp_path: Path) -> None:
+    from portfolio_engine.data.store import MacroProviderConflict
+
+    path = tmp_path / "legacy.duckdb"
+    first = DataStore(path)
+    old = MacroPoint("CPI", date(2024, 1, 1), datetime(2024, 2, 1, tzinfo=UTC), 100.0, "alfred_next_day")
+    first.insert_macro_series([old])
+    first.close()
+    reopened = DataStore(path)
+
+    class Provider:
+        def fetch_macro_series(self, series_id, start, end):
+            return [MacroPoint(series_id, date(2024, 1, 1), old.publication_date, 110.0, "fred")]
+
+    with pytest.raises(MacroProviderConflict):
+        reopened.ensure_macro_series("CPI", date(2024, 1, 1), date(2024, 3, 1), provider=Provider(), force=True)
+    assert reopened.get_macro_series("CPI", provider="alfred_next_day").iloc[0]["value"] == 100.0
+    reopened.close()
