@@ -610,8 +610,8 @@ class DataStore:
 
         Queries the current-data provider (default: FredProvider) for missing,
         historical, or stale observations and persists them into the `macro_series`
-        table. Point-in-time ALFRED ingestion must provide an explicit provider and
-        vintage date; it is intentionally not inferred here.
+        table. Use ``import_alfred_vintages`` for explicit historical snapshots;
+        this current-data cache does not infer vintage dates.
         """
         from portfolio_engine.data.providers import CboeProvider, EcbProvider, FredProvider
 
