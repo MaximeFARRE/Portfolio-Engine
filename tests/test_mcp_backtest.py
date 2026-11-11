@@ -19,7 +19,7 @@ from portfolio_engine.strategies.registry import StrategyRegistry
 
 
 @pytest.fixture
-def populated_store() -> DataStore:
+def populated_store(monkeypatch: pytest.MonkeyPatch) -> DataStore:
     """Provide isolated in-memory DataStore populated with 40 trading days of data."""
     store = DataStore(":memory:")
     symbols = ["SPY", "TLT"]
@@ -65,6 +65,7 @@ def populated_store() -> DataStore:
             )
         )
     store.insert_market_bars(bars)
+    monkeypatch.setattr(store, "ensure_market_data", lambda *args, **kwargs: None)
     return store
 
 
@@ -229,3 +230,24 @@ async def test_mcp_run_backtest_permission_denied(
     assert data is not None
     assert data["status"] == "error"
     assert data["error_code"] == McpErrorCode.PERMISSION_DENIED.value
+
+
+@pytest.mark.anyio
+async def test_backtest_rejects_multiple_observations_on_same_day(
+    populated_store: DataStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dates = pd.date_range("2023-01-01", periods=25, freq="D", tz="UTC")
+    dates = dates.append(pd.DatetimeIndex([dates[-1] + pd.Timedelta(hours=5)]))
+    prices = pd.DataFrame({"SPY": range(100, 126), "TLT": range(200, 226)}, index=dates)
+    monkeypatch.setattr(populated_store, "get_aligned_prices", lambda *a, **k: (prices, prices))
+    registry = StrategyRegistry(populated_store)
+    strategy_id = registry.save_strategy(StrategyDefinition(
+        name="Daily", universe=["SPY", "TLT"],
+        allocation=AllocationSpec(type="equal_weight"), rebalance="monthly",
+    ))
+    server = create_mcp_server(role=McpRole.RUN, store=populated_store, strategy_reg=registry)
+    result = await server.call_tool("run_backtest", {
+        "strategy_id": strategy_id, "start": "2023-01-01", "end": "2023-02-01",
+    })
+    assert result.structured_content["status"] == "error"
+    assert "Multiple market observations" in result.structured_content["message"]

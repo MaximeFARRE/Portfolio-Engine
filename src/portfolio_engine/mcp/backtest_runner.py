@@ -189,6 +189,12 @@ def run_strategy_backtest(
             suggestion="Ensure assets are cached with add_instrument_by_isin.",
         ) from exc
 
+    if pd.DatetimeIndex(market_prices.index).normalize().has_duplicates:
+        raise McpError(
+            code=McpErrorCode.INVALID_ARGUMENTS,
+            message="Multiple market observations share a date; daily backtests require one price per date.",
+        )
+
     if len(market_prices) < 20:
         raise McpError(
             code=McpErrorCode.INSUFFICIENT_HISTORY,
