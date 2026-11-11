@@ -145,27 +145,12 @@ def classify_historical_macro_regimes(
             pass  # Fall back to existing cached rows in store if network is offline
 
     raw_df = store.get_macro_series(required_series)
+    columns = ["regime", "regime_label", "growth_score", "inflation_score", "stress_alert"]
     if raw_df.empty or "provider" not in raw_df.columns:
-        return pd.DataFrame(
-            columns=[
-                "regime",
-                "regime_label",
-                "growth_score",
-                "inflation_score",
-                "stress_alert",
-            ]
-        )
+        return pd.DataFrame(columns=columns)
     providers = raw_df["provider"].dropna().astype(str).str.casefold()
     if providers.empty or not providers.eq("alfred").all():
-        return pd.DataFrame(
-            columns=[
-                "regime",
-                "regime_label",
-                "growth_score",
-                "inflation_score",
-                "stress_alert",
-            ]
-        )
+        return pd.DataFrame(columns=columns)
 
     merged_features: dict[str, pd.Series] = {}
 
