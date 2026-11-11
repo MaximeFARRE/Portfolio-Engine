@@ -121,9 +121,11 @@ class InstrumentResolver:
             curr = getattr(fast_info, "currency", None) if fast_info else None
             if curr and isinstance(curr, str):
                 return str(curr).strip().upper()
-            return "USD"
-        except Exception:  # noqa: BLE001
-            return "USD"
+        except Exception as exc:  # noqa: BLE001
+            raise InstrumentResolutionError(
+                f"Could not determine currency for {symbol}."
+            ) from exc
+        raise InstrumentResolutionError(f"Could not determine currency for {symbol}.")
 
     def _map_asset_class(self, quote_type: str | None) -> AssetClass:
         if not quote_type:

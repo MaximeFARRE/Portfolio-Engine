@@ -266,3 +266,12 @@ async def test_mcp_remove_instrument_permission_denied() -> None:
     assert data is not None
     assert data["status"] == "error"
     assert data["error_code"] == McpErrorCode.PERMISSION_DENIED.value
+
+
+def test_unknown_currency_is_not_assumed_usd(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+    from portfolio_engine.data.resolver import InstrumentResolutionError
+
+    monkeypatch.setattr("portfolio_engine.data.resolver.yf.Ticker", lambda _: SimpleNamespace(fast_info={}))
+    with pytest.raises(InstrumentResolutionError, match="currency"):
+        InstrumentResolver()._default_currency("UNKNOWN")
