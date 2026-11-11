@@ -36,6 +36,9 @@ def _adapt_signal(
     ):
         return signal
 
+    if signal.allow_leverage:
+        raise ValueError("tactical or staged allocations do not support leverage or short positions")
+
     inst_by_sym = {inst.symbol: inst for inst in signal.weights}
     raw_weights = {inst.symbol: w for inst, w in signal.weights.items()}
     raw_weights["CASH"] = signal.cash_weight

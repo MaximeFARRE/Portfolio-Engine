@@ -102,3 +102,16 @@ def test_tactical_deployment_does_not_dilute_other_assets_when_cash_is_limited()
     assert pytest.approx(adj["TLT"], abs=1e-4) == 0.50
     assert pytest.approx(sum(adj.values())) == 1.0
 
+
+
+def test_tactical_backtest_rejects_short_allocation() -> None:
+    from portfolio_engine.backtest.engine import run_backtest
+    from portfolio_engine.core import Instrument
+    from portfolio_engine.portfolio import Allocation
+
+    dates = pd.date_range("2024-01-01", periods=3, freq="D")
+    prices = pd.DataFrame({"SPY": [100.0, 101.0, 102.0]}, index=dates)
+    signal = Allocation({Instrument("SPY", "USD"): -0.5}, cash_weight=1.5, allow_leverage=True)
+    policy = TacticalDeploymentPolicy(TrendExtensionIndicator(window=5), "SPY")
+    with pytest.raises(ValueError, match="do not support leverage"):
+        run_backtest(prices, {dates[0]: signal}, 1000, tactical_policy=policy)
