@@ -244,10 +244,13 @@ def test_lookup_api_endpoint(
     assert data_typo["suggestion"] == "MSFT"
 
 
-def test_compare_hub_assets_service(memory_store: DataStore) -> None:
+def test_compare_hub_assets_service(
+    memory_store: DataStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from portfolio_engine.app.schemas import AssetComparisonRequest
     from portfolio_engine.app.services import compare_hub_assets_service
 
+    monkeypatch.setattr(memory_store, "ensure_market_data", lambda *args, **kwargs: None)
     req = AssetComparisonRequest(
         symbols=["SPY", "QQQ"],
         period="1Y",
