@@ -162,7 +162,19 @@ def classify_historical_macro_regimes(
         }
         if any(name not in series for name in required_series):
             continue
-        if any(len(series[name]) < 13 for name in ("INDPRO", "UNRATE", "CPIAUCSL")):
+        monthly_names = ("INDPRO", "UNRATE", "CPIAUCSL")
+        if any(len(series[name]) < 13 for name in monthly_names):
+            continue
+        if any(
+            not pd.PeriodIndex(pd.to_datetime(series[name].index[-13:]), freq="M").equals(
+                pd.period_range(end=pd.Timestamp(series[name].index[-1]), periods=13, freq="M")
+            )
+            for name in monthly_names
+        ):
+            continue
+        if any(not np.isfinite(values.to_numpy(dtype=float)).all() for values in series.values()):
+            continue
+        if any((series[name].iloc[-13:] <= 0).any() for name in ("INDPRO", "CPIAUCSL")):
             continue
         industrial = series["INDPRO"]
         unemployment = series["UNRATE"]
