@@ -96,7 +96,7 @@ def classify_historical_macro_regimes(
     Args:
         trading_dates: DatetimeIndex of evaluation trading sessions.
         store: Optional DuckDB analytical DataStore (defaults to get_default_datastore).
-        provider: Optional data provider to fetch missing series from FRED/ALFRED.
+        provider: Reserved for compatibility; automatic fetching is unsupported.
         fetch_if_missing: Automatic fetching is unsupported for strict vintages.
 
     Returns:
