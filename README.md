@@ -1,6 +1,6 @@
 # Portfolio Research Engine
 
-> **Professional-grade Quantitative Portfolio Research, Multi-Asset Optimization, and Realistic Backtesting Engine with Zero Look-Ahead Bias.**
+> **Local portfolio research, optimization, and backtesting engine.**
 
 [![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![DuckDB](https://img.shields.io/badge/DuckDB-1.1+-FFF000.svg?style=flat-square&logo=duckdb&logoColor=black)](https://duckdb.org/)
@@ -20,7 +20,7 @@
 
 **Portfolio Research Engine** is an institutional-grade quantitative platform designed to bridge the gap between academic portfolio theory and realistic execution.
 
-Most retail tools suffer from subtle financial biases: retroactively revised macroeconomic data, look-ahead execution timing, artificial cash assumptions, or silent forward-filling of prices. This engine enforces strict **Point-in-Time (PIT)** data integrity, next-observation order fills, calendar-gap financing costs, and multi-objective Pareto tournament research.
+Most retail tools suffer from subtle financial biases: retroactively revised macroeconomic data, look-ahead execution timing, artificial cash assumptions, or silent forward-filling of prices. The engine supports next-observation fills, financing costs, research tournaments, and historical macro vintages. Point-in-time reliability depends on the availability and completeness of the underlying vintages and on each research path.
 
 It powers both a modern **Single-Screen Research Studio** and a native **Model Context Protocol (MCP)** server enabling AI agents (Claude, Cursor, Codex) to autonomously orchestrate research without hallucinating calculations.
 
@@ -39,7 +39,7 @@ When conducting quantitative portfolio research, standard libraries and retail p
 - **Unrealistic Execution**: Assuming same-bar closing fills at zero cost, with zero slippage, free leverage, or unconstrained cash allocation.
 - **Ungrounded Proxies**: Fabricating analyst consensus forecasts when none exist, or proxying daily leveraged ETFs with naive linear multipliers.
 
-**I built this platform to solve these problems from first principles**: combining column-oriented DuckDB storage, strictly non-look-ahead expanding statistical estimators, 8 mathematical optimizers (Mean-Variance, Risk Parity, HRP, CVaR), and full macroeconomic regime awareness (Ray Dalio 4-quadrant cycles, Fed model equity risk premia, and Robert Shiller secular records back to 1871).
+**I built this platform to solve these problems from first principles**: combining column-oriented DuckDB storage, expanding statistical estimators, 8 mathematical optimizers (Mean-Variance, Risk Parity, HRP, CVaR), and full macroeconomic regime awareness (Ray Dalio 4-quadrant cycles, Fed model equity risk premia, and Robert Shiller secular records back to 1871).
 
 ---
 
@@ -87,7 +87,7 @@ graph TD
 | **Multi-Regional Equity Monitor** | `analytics/regional_equity.py` | ✅ Implemented | 7 pillars (US, Europe, Japan, EM), Fed Model ERP, OECD CLI cycles, and EUR FX total return. |
 | **Secular Valuation & Shiller CAPE** | `data/providers.py` (Shiller) | ✅ Implemented | S&P 500 records dating back to 1871, expanding Point-in-Time percentiles & Z-scores without look-ahead. |
 | **Stock Fundamentals & Multiples** | `data/providers.py` (Finnhub) | ✅ Implemented | 80+ certified ratios (P/E, P/B, EV/EBITDA, ROE, Beta), insider transactions, and sell-side consensus trends. |
-| **Archival Macro Vintages** | `data/providers.py` (ALFRED) | ✅ Implemented | St. Louis Fed archival vintages preventing look-ahead bias from macroeconomic data revisions. |
+| **Archival Macro Vintages** | `data/providers.py` (ALFRED) | ✅ Implemented | St. Louis Fed archival snapshots; historical coverage and availability must be verified. |
 | **8 Portfolio Optimizers** | `optimization/` | ✅ Implemented | Equal Weight, Min Variance (cash-constrained), Markowitz MVO, Max Sharpe, ERC, MaxDiv, HRP, Min CVaR. |
 | **Deterministic Backtesting** | `backtest/engine.py` | ✅ Implemented | Next-observation raw execution, adverse slippage, transaction costs, and calendar-day financing rates. |
 | **Macro Regimes & Attribution** | `attribution/macro_regimes.py`| ✅ Implemented | Ray Dalio 4-quadrant growth/inflation attribution, yield curve slope (10Y-2Y), and credit stress tracking. |
@@ -100,6 +100,9 @@ graph TD
 ---
 
 ## Quickstart
+
+The local application is the supported workflow for research and backtesting. Cloud deployment is outside the current development scope. Historical FRED values are revised and must not be treated as point-in-time; macro regime analysis requires sufficiently complete ALFRED vintage snapshots. Snapshots imported before the conservative next-day availability convention must be reimported.
+
 
 ### 1. Installation
 
