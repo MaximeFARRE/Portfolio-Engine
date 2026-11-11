@@ -50,7 +50,7 @@ count = store.import_alfred_vintages(
 )
 ```
 
-La date de fin est exclusive. Cet exemple illustre deux instantanés : **il ne suffit pas à couvrir une analyse historique**. Définir un calendrier suffisamment dense, importer toutes les séries nécessaires et vérifier la couverture ; les instantanés ne reconstituent pas les publications manquantes. Le classifieur renvoie un résultat vide lorsque les données nécessaires manquent. Il ne télécharge pas automatiquement FRED pour les remplacer. Les clés actuelles des observations ne distinguent pas les fournisseurs : une ingestion peut remplacer une ligne de même série, date d'observation et disponibilité.
+La date de fin est exclusive. Cet exemple illustre deux instantanés : **il ne suffit pas à couvrir une analyse historique**. Définir un calendrier suffisamment dense, importer toutes les séries nécessaires et vérifier la couverture ; les instantanés ne reconstituent pas les publications manquantes. Le classifieur renvoie un résultat vide lorsque les données nécessaires manquent. Il ne télécharge pas automatiquement FRED pour les remplacer. Les clés actuelles ne distinguent pas les fournisseurs : une collision entre sources est refusée et nécessite une résolution explicite. Une réimportation de la même source peut remplacer la valeur de cette clé ; ce stockage ne constitue pas un archivage immuable.
 
 ---
 
