@@ -142,6 +142,8 @@ def test_revision_does_not_change_earlier_macro_regime() -> None:
     assert len(before) == 2
     assert before.loc[dates[0], "growth_score"] == after.loc[dates[0], "growth_score"]
     assert before.loc[dates[1], "growth_score"] != after.loc[dates[1], "growth_score"]
+    store._conn.execute("DELETE FROM macro_series WHERE series_id = 'CPIAUCSL' AND observation_date = '2019-06-01'")
+    assert classify_historical_macro_regimes(dates, store=store, fetch_if_missing=False).empty
 
 
 def test_compute_macro_regime_attribution():
