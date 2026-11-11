@@ -280,14 +280,33 @@ class DataStore:
         df["observation_date"] = pd.to_datetime(df["observation_date"]).dt.date
         df["publication_date"] = pd.to_datetime(df["publication_date"], utc=True)
         self._conn.register("temp_macro_series", df)
-        self._conn.execute(
-            """
-            INSERT OR REPLACE INTO macro_series
-            SELECT series_id, observation_date, publication_date, value, provider
-            FROM temp_macro_series;
-            """
-        )
-        self._conn.unregister("temp_macro_series")
+        try:
+            conflict = self._conn.execute(
+                """
+                SELECT 1 FROM temp_macro_series incoming
+                JOIN macro_series stored
+                  ON incoming.series_id = stored.series_id
+                 AND incoming.observation_date = stored.observation_date
+                 AND incoming.publication_date = stored.publication_date
+                WHERE incoming.provider IS DISTINCT FROM stored.provider
+                UNION ALL
+                SELECT 1 FROM temp_macro_series
+                GROUP BY series_id, observation_date, publication_date
+                HAVING count(DISTINCT coalesce(provider, '')) > 1
+                LIMIT 1
+                """
+            ).fetchone()
+            if conflict:
+                raise ValueError("macro observation conflicts with another provider")
+            self._conn.execute(
+                """
+                INSERT OR REPLACE INTO macro_series
+                SELECT series_id, observation_date, publication_date, value, provider
+                FROM temp_macro_series;
+                """
+            )
+        finally:
+            self._conn.unregister("temp_macro_series")
 
     def insert_market_feature_values(self, values: pd.DataFrame) -> None:
         """Insert deterministic point-in-time market feature observations.

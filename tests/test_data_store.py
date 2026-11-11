@@ -723,3 +723,16 @@ def test_macro_provider_filter_precedes_revision_selection() -> None:
     ])
     selected = store.get_macro_series("CPI", as_of="2024-04-01", provider="alfred_next_day")
     assert selected.iloc[0]["value"] == 100.0
+
+
+def test_macro_provider_collision_preserves_existing_observation() -> None:
+    store = DataStore(":memory:")
+    timestamp = datetime(2024, 2, 1, tzinfo=UTC)
+    vintage = MacroPoint("CPI", date(2024, 1, 1), timestamp, 100.0, "alfred_next_day")
+    revised = MacroPoint("CPI", date(2024, 1, 1), timestamp, 110.0, "fred")
+    store.insert_macro_series([vintage])
+    with pytest.raises(ValueError, match="another provider"):
+        store.insert_macro_series([revised])
+    assert store.get_macro_series("CPI", provider="alfred_next_day").iloc[0]["value"] == 100.0
+    with pytest.raises(ValueError, match="another provider"):
+        DataStore(":memory:").insert_macro_series([vintage, revised])
