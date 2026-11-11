@@ -19,6 +19,12 @@ from portfolio_engine.app.services import (
 from portfolio_engine.data import DataStore, MacroPoint, MarketBar
 
 
+@pytest.fixture(autouse=True)
+def disable_macro_downloads(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep endpoint tests independent of external macro providers."""
+    monkeypatch.setattr(DataStore, "ensure_macro_series", lambda *args, **kwargs: None)
+
+
 @pytest.fixture
 def mock_aligned_prices(monkeypatch: pytest.MonkeyPatch) -> pd.DataFrame:
     """Provide deterministic mock prices across SPY, TLT, GLD, IEF, DBC."""
