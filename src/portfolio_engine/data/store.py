@@ -523,9 +523,10 @@ class DataStore:
     ) -> pd.DataFrame:
         """Fetch point-in-time macroeconomic observations.
 
-        Prevents look-ahead bias by filtering only observations where
-        ``publication_date <= as_of``. If multiple revisions exist for the same
-        observation_date prior to as_of, the most recently published value is returned.
+        With ``as_of``, select only rows whose stored availability timestamp is
+        not later than that date. This is point-in-time only if the timestamps
+        and values themselves have reliable historical provenance. If multiple
+        revisions exist, the most recent available revision is returned.
         """
         series_list = [series_ids] if isinstance(series_ids, str) else list(series_ids)
         if not series_list:
