@@ -417,8 +417,8 @@ class ResearchTournament:
                         candidate_errors[cand.name] = f"walk-forward OOS: {exc}"
 
         # 4. Multi-Objective Pareto Sorting
-        # Determine ranking metrics source (prioritize OOS, then Val, then Train)
-        ranking_source = oos_metrics_map or val_metrics_map or train_metrics_map
+        # Select on validation (or training); OOS metrics remain an evaluation.
+        ranking_source = val_metrics_map or train_metrics_map
         eligible_indices = [
             i
             for i, cand in enumerate(candidates)
