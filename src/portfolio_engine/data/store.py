@@ -519,6 +519,7 @@ class DataStore:
         series_ids: str | Sequence[str],
         *,
         as_of: str | date | datetime | None = None,
+        provider: str | None = None,
     ) -> pd.DataFrame:
         """Fetch point-in-time macroeconomic observations.
 
@@ -536,6 +537,10 @@ class DataStore:
             as_of_ts = pd.to_datetime(as_of, utc=True)
             as_of_clause = " AND publication_date <= ?"
             params.append(as_of_ts)
+        provider_clause = ""
+        if provider is not None:
+            provider_clause = " AND provider = ?"
+            params.append(provider)
 
         query = f"""
             WITH ranked AS (
@@ -552,6 +557,7 @@ class DataStore:
                 FROM macro_series
                 WHERE series_id IN ({",".join(["?"] * len(series_list))})
                 {as_of_clause}
+                {provider_clause}
             )
             SELECT series_id, observation_date, publication_date, value, provider
             FROM ranked

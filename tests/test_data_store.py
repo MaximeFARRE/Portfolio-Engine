@@ -713,3 +713,13 @@ def test_import_alfred_vintages_uses_explicit_snapshots(monkeypatch: pytest.Monk
     assert calls == [("CPIAUCSL", date(2024, 2, 15))]
     assert store.get_macro_series("CPIAUCSL", as_of="2024-02-15").empty
     assert len(store.get_macro_series("CPIAUCSL", as_of="2024-02-16")) == 1
+
+
+def test_macro_provider_filter_precedes_revision_selection() -> None:
+    store = DataStore(":memory:")
+    store.insert_macro_series([
+        MacroPoint("CPI", date(2024, 1, 1), datetime(2024, 2, 1, tzinfo=UTC), 100.0, "alfred_next_day"),
+        MacroPoint("CPI", date(2024, 1, 1), datetime(2024, 3, 1, tzinfo=UTC), 110.0, "fred"),
+    ])
+    selected = store.get_macro_series("CPI", as_of="2024-04-01", provider="alfred_next_day")
+    assert selected.iloc[0]["value"] == 100.0
