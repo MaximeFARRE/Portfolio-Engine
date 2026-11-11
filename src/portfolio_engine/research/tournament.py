@@ -359,6 +359,7 @@ class ResearchTournament:
                     candidate_errors[cand.name] = f"validation: {exc}"
 
         # 3. Walk-Forward OOS Window Evaluation (if specified)
+        oos_errors: dict[str, str] = {}
         oos_metrics_map: dict[str, dict[str, float]] = {}
         if self.config.oos_start and self.config.oos_end:
             oos_mask = (prices.index >= pd.Timestamp(self.config.oos_start)) & (
@@ -414,7 +415,7 @@ class ResearchTournament:
                             res_oos, self.config.risk_free_rate
                         )
                     except (ArithmeticError, RuntimeError, ValueError) as exc:
-                        candidate_errors[cand.name] = f"walk-forward OOS: {exc}"
+                        oos_errors[cand.name] = f"walk-forward OOS: {exc}"
 
         # 4. Multi-Objective Pareto Sorting
         # Select on validation (or training); OOS metrics remain an evaluation.
@@ -478,6 +479,9 @@ class ResearchTournament:
             }
             if cand.name in candidate_errors:
                 params["evaluation_error"] = candidate_errors[cand.name]
+
+            if cand.name in oos_errors:
+                params["oos_error"] = oos_errors[cand.name]
 
             candidate_records.append(
                 CandidateRecord(
