@@ -440,8 +440,8 @@ class MacroRegimeAttributionSummary(BaseModel):
     """Point-in-Time macroeconomic regime performance attribution summary."""
 
     regimes: list[MacroRegimePerformanceItem]
-    methodology: str = "Point-in-Time (Strictement causal, sans biais de regard)"
-    source: str = "ALFRED / FRED (Federal Reserve Bank of St. Louis)"
+    methodology: str = "Régimes fournis : disponibilité et couverture à vérifier"
+    source: str = "Selon les régimes fournis"
 
 
 class BacktestRequest(AssetUniverseRequest):
