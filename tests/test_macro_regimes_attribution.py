@@ -83,7 +83,7 @@ def test_classify_macro_regimes_rejects_current_fred_history() -> None:
     """Current revised FRED observations cannot support strict PIT attribution."""
 
     class CurrentFredStore:
-        def get_macro_series(self, series_ids: object, *, as_of: object = None) -> pd.DataFrame:
+        def get_macro_series(self, series_ids: object, *, as_of: object = None, provider: object = None) -> pd.DataFrame:
             del series_ids
             return pd.DataFrame(
                 {

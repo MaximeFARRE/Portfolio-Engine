@@ -86,7 +86,7 @@ def classify_historical_macro_regimes(
     trading_dates: pd.DatetimeIndex,
     store: DataStore | None = None,
     provider: BaseDataProvider | None = None,
-    fetch_if_missing: bool = True,
+    fetch_if_missing: bool = False,
 ) -> pd.DataFrame:
     """Classify each trading date into one of the 4 Dalio macro quadrants Point-in-Time.
 
@@ -97,7 +97,7 @@ def classify_historical_macro_regimes(
         trading_dates: DatetimeIndex of evaluation trading sessions.
         store: Optional DuckDB analytical DataStore (defaults to get_default_datastore).
         provider: Optional data provider to fetch missing series from FRED/ALFRED.
-        fetch_if_missing: If True, fetches missing observations from provider.
+        fetch_if_missing: Automatic fetching is unsupported for strict vintages.
 
     Returns:
         DataFrame indexed by trading_dates with columns:
@@ -113,33 +113,13 @@ def classify_historical_macro_regimes(
 
         store = get_default_datastore()
 
-    # Standardize dates
     clean_dates = pd.DatetimeIndex(trading_dates).sort_values().drop_duplicates()
-    if clean_dates.tz is not None:
-        eval_dates = clean_dates.tz_convert("UTC").tz_localize(None)
-    else:
-        eval_dates = clean_dates
-
     required_series = [
-        "INDPRO",
-        "UNRATE",
-        "SAHMREALTIME",
-        "T10Y2Y",
-        "CPIAUCSL",
-        "T5YIE",
-        "BAMLH0A0HYM2",
-        "VIXCLS",
+        "INDPRO", "UNRATE", "SAHMREALTIME", "T10Y2Y", "CPIAUCSL",
+        "T5YIE", "BAMLH0A0HYM2", "VIXCLS",
     ]
-
-    # Ensure cached in store if requested
-    if fetch_if_missing:
-        start_fetch = (eval_dates[0] - pd.DateOffset(years=2)).strftime("%Y-%m-%d")
-        end_fetch = (eval_dates[-1] + pd.Timedelta(days=5)).strftime("%Y-%m-%d")
-
-        try:
-            store.ensure_macro_series(required_series, start=start_fetch, end=end_fetch, provider=provider)
-        except Exception:
-            pass  # Fall back to existing cached rows in store if network is offline
+    if fetch_if_missing or provider is not None:
+        raise ValueError("Import explicit ALFRED vintage snapshots before classification")
 
     # Build each snapshot before calculating changes: revisions of older
     # observations must only enter calculations after their availability.
@@ -148,7 +128,9 @@ def classify_historical_macro_regimes(
     for timestamp in clean_dates:
         cutoff = pd.Timestamp(timestamp)
         cutoff = cutoff.tz_localize("UTC") if cutoff.tzinfo is None else cutoff.tz_convert("UTC")
-        snapshot = store.get_macro_series(required_series, as_of=cutoff)
+        snapshot = store.get_macro_series(
+            required_series, as_of=cutoff, provider="alfred_next_day"
+        )
         if snapshot.empty or "provider" not in snapshot.columns:
             continue
         if not snapshot["provider"].fillna("").str.casefold().eq("alfred_next_day").all():
