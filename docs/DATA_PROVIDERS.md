@@ -1,6 +1,6 @@
 # Architecture des Fournisseurs de Données (Data Providers)
 
-Le **Portfolio Engine** s'appuie sur une couche d'ingestion modulaire et découplée, garantissant l'intégrité financière, l'absence de biais de regard (*look-ahead bias*) et la reproductibilité des calculs.
+Le **Portfolio Engine** utilise plusieurs fournisseurs. Le caractère point-in-time et la reproductibilité dépendent des données effectivement importées et du parcours de calcul.
 
 ---
 
@@ -11,7 +11,7 @@ Le **Portfolio Engine** s'appuie sur une couche d'ingestion modulaire et découp
 | **Yahoo Finance** | `YahooProvider` | Gratuit (Aucune) | • Bougies OHLCV<br>• Dividendes & Splits<br>• Multiples des holdings d'ETF | • Données corporate actions pour le Total Return.<br>• Ratios pondérés des paniers d'ETF (P/E, P/B, Yield). |
 | **Stooq** | `StooqProvider` | Gratuit (Aucune) | • Bougies OHLCV EOD | • Historique propre pour actions et ETF mondiaux. |
 | **FRED** | `FredProvider` | Gratuit (Aucune) | • Séries macroéconomiques actuelles | • Rendements souverains 10 ans (US, Allemagne, Japon).<br>• Taux directeurs (Fed Funds, BCE, BoJ).<br>• OECD CLI, spreads High Yield OAS. |
-| **ALFRED** | `AlfredProvider` | Gratuit (Aucune) | • Séries macroéconomiques Point-in-Time | • Millésimes d'archives (*vintages*) stricts.<br>• Élimine le biais de révision historique. |
+| **ALFRED** | `AlfredProvider` | Gratuit (Aucune) | • Séries macroéconomiques Point-in-Time | • Instantanés historiques explicites (*vintages*).<br>• Couverture à vérifier avant utilisation. |
 | **Finnhub** | `FinnhubProvider` | Clé API (Plan Gratuit) | • Fondamentaux d'actions individuelles<br>• Profils & SEC Filings<br>• Transactions d'initiés & Consensus | • 80+ ratios financiers certifiés pour actions.<br>• Recommandations sell-side (*Buy/Hold/Sell*). |
 | **Robert Shiller** | `ShillerProvider` | Gratuit (Yale / Multpl) | • Historique séculaire S&P 500 (1871–présent) | • Cyclically Adjusted P/E (Shiller CAPE 10 ans).<br>• P/E et Dividend Yield séculaires réels. |
 
@@ -37,9 +37,20 @@ Le **Portfolio Engine** s'appuie sur une couche d'ingestion modulaire et découp
 
 ## 3. Règle d'Intégrité ALFRED (Point-in-Time)
 
-Pour éviter tout biais de regard sur les données macroéconomiques sujettes à révisions ultérieures (PIB, Inflation CPI, Production industrielle) :
-- Les backtests macroéconomiques rigoureux requièrent l'utilisation d'`AlfredProvider` avec un paramètre explicite `vintage_date`.
-- Le moteur interdit de faire passer une série révisée FRED pour une série Point-in-Time non révisée.
+Les séries FRED courantes peuvent contenir des révisions et ne constituent pas des données historiques point-in-time. La classification macro exige des instantanés ALFRED explicitement importés ; un ancien enregistrement `alfred` est ignoré car son heure de disponibilité est ambiguë. Les nouveaux enregistrements sont marqués `alfred_next_day` et utilisables à partir de minuit UTC le lendemain du millésime.
+
+```python
+from datetime import date
+from portfolio_engine.data.store import DataStore
+
+store = DataStore("data/portfolio_engine.duckdb")
+count = store.import_alfred_vintages(
+    ["CPIAUCSL", "INDPRO"], date(2018, 1, 1), date(2021, 1, 1),
+    [date(2020, 1, 15), date(2020, 2, 15)],
+)
+```
+
+La date de fin est exclusive. Cet exemple illustre deux instantanés : **il ne suffit pas à couvrir une analyse historique**. Définir un calendrier suffisamment dense, importer toutes les séries nécessaires et vérifier la couverture ; les instantanés ne reconstituent pas les publications manquantes. Le classifieur renvoie un résultat vide lorsque les données nécessaires manquent. Il ne télécharge pas automatiquement FRED pour les remplacer. Les clés actuelles des observations ne distinguent pas les fournisseurs : une ingestion peut remplacer une ligne de même série, date d'observation et disponibilité.
 
 ---
 
