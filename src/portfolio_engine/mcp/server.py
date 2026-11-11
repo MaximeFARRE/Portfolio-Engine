@@ -2555,10 +2555,10 @@ def create_mcp_server(
         end_date: str | None = None,
         as_of: str | None = None,
     ) -> dict[str, Any]:
-        """Fetch point-in-time historical macroeconomic observations from DuckDB cache and FRED.
+        """Fetch current macro history, or archived vintages when ``as_of`` is set.
 
-        Supports series such as T10Y2Y, DFII10, BAMLH0A0HYM2, VIXCLS, CPIAUCSL, UNRATE, INDPRO, FEDFUNDS.
-        Prevents look-ahead bias in backtests by using the optional point-in-time 'as_of' publication cut-off.
+        An as-of query only uses explicitly imported conservative ALFRED snapshots.
+        Snapshot coverage must be checked before using results in a backtest.
         """
         t0 = time.perf_counter()
         tool_name = "get_macro_series"
@@ -2571,7 +2571,6 @@ def create_mcp_server(
         try:
             check_permission(McpRole.READ, active_role)
             from datetime import date
-            from portfolio_engine.data.store import get_default_datastore
 
             if not series_ids:
                 return McpError(
@@ -2579,13 +2578,18 @@ def create_mcp_server(
                     message="At least one series identifier must be provided.",
                 ).to_dict()
 
-            store = get_default_datastore()
+            store = data_store
             end_d = end_date or str(date.today())
-
             clean_ids = [s.strip().upper() for s in series_ids]
-            store.ensure_macro_series(clean_ids, start_date, end_d)
-
-            df = store.get_macro_series(clean_ids, as_of=as_of)
+            if as_of is None:
+                store.ensure_macro_series(clean_ids, start_date, end_d)
+            df = store.get_macro_series(
+                clean_ids, as_of=as_of,
+                provider="alfred_next_day" if as_of is not None else None,
+            )
+            if not df.empty:
+                dates = pd.to_datetime(df["observation_date"])
+                df = df[(dates >= pd.Timestamp(start_date)) & (dates <= pd.Timestamp(end_d))]
             if df.empty:
                 result = {
                     "status": "COMPLETED",

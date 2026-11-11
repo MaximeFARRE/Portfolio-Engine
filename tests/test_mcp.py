@@ -227,7 +227,10 @@ async def test_mcp_compare_instruments(mem_store: DataStore) -> None:
 
 
 @pytest.mark.anyio
-async def test_mcp_macro_tools(mem_store: DataStore) -> None:
+async def test_mcp_macro_tools(
+    mem_store: DataStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(DataStore, "ensure_macro_series", lambda *args, **kwargs: None)
     # Insert mock macro observation in store
     mem_store.insert_macro_series(
         [
@@ -691,3 +694,26 @@ async def test_mcp_portfolio_correlation(mem_store: DataStore) -> None:
 
 
 
+
+
+@pytest.mark.anyio
+async def test_mcp_macro_as_of_excludes_revised_current_data(
+    mem_store: DataStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail_fetch(*args, **kwargs):
+        raise AssertionError("as-of queries must not download current data")
+
+    monkeypatch.setattr(mem_store, "ensure_macro_series", fail_fetch)
+    mem_store.insert_macro_series([
+        MacroPoint("CPI", date(2020, 1, 1), datetime(2020, 2, 2, tzinfo=UTC), 100.0, "alfred_next_day"),
+        MacroPoint("CPI", date(2020, 1, 1), datetime(2020, 2, 3, tzinfo=UTC), 110.0, "fred"),
+    ])
+    server = create_mcp_server(role=McpRole.READ, store=mem_store)
+    response = await server.call_tool("get_macro_series", {
+        "series_ids": ["CPI"], "start_date": "2020-01-01",
+        "end_date": "2020-12-31", "as_of": "2020-03-01",
+    })
+    data = response.structured_content
+    assert data["status"] == "COMPLETED"
+    assert data["count"] == 1
+    assert data["observations"][0]["value"] == 100.0
