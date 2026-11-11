@@ -144,114 +144,43 @@ def classify_historical_macro_regimes(
         except Exception:
             pass  # Fall back to existing cached rows in store if network is offline
 
-    raw_df = store.get_macro_series(required_series)
-    columns = ["regime", "regime_label", "growth_score", "inflation_score", "stress_alert"]
-    if raw_df.empty or "provider" not in raw_df.columns:
-        return pd.DataFrame(columns=columns)
-    providers = raw_df["provider"].dropna().astype(str).str.casefold()
-    if providers.empty or not providers.eq("alfred").all():
-        return pd.DataFrame(columns=columns)
-
-    merged_features: dict[str, pd.Series] = {}
-
-    for s_id in required_series:
-        s_data = raw_df[raw_df["series_id"] == s_id].copy() if not raw_df.empty else pd.DataFrame()
-        if s_data.empty:
-            merged_features[s_id] = pd.Series(np.nan, index=clean_dates)
+    # Build each snapshot before calculating changes: revisions of older
+    # observations must only enter calculations after their availability.
+    rows: list[dict[str, float]] = []
+    valid_dates: list[pd.Timestamp] = []
+    for timestamp in clean_dates:
+        cutoff = pd.Timestamp(timestamp)
+        cutoff = cutoff.tz_localize("UTC") if cutoff.tzinfo is None else cutoff.tz_convert("UTC")
+        snapshot = store.get_macro_series(required_series, as_of=cutoff)
+        if snapshot.empty or "provider" not in snapshot.columns:
             continue
-
-        s_data["obs_dt"] = pd.to_datetime(s_data["observation_date"])
-        s_data = s_data.sort_values("obs_dt").drop_duplicates(subset=["obs_dt"], keep="last")
-
-        if s_id == "INDPRO":
-            pct = s_data["value"].pct_change(12, fill_method=None)
-            if pct.dropna().empty:
-                pct = s_data["value"].pct_change(1, fill_method=None)
-            s_data["indpro_yoy"] = pct.fillna(0.0)
-        elif s_id == "UNRATE":
-            diff = s_data["value"].diff(12)
-            if diff.dropna().empty:
-                diff = s_data["value"].diff(1)
-            s_data["unrate_1y"] = diff.fillna(0.0)
-        elif s_id == "CPIAUCSL":
-            pct_12 = s_data["value"].pct_change(12, fill_method=None)
-            if pct_12.dropna().empty:
-                pct_12 = s_data["value"].pct_change(1, fill_method=None)
-            pct_6 = s_data["value"].pct_change(6, fill_method=None).fillna(0.0)
-            s_data["cpi_yoy"] = pct_12.fillna(0.025)
-            s_data["cpi_accel"] = (pct_6 * 2.0) - s_data["cpi_yoy"]
-
-        s_data["pub_ts"] = pd.to_datetime(s_data["publication_date"], utc=True).astype("datetime64[ns, UTC]")
-        s_data = s_data.sort_values("pub_ts").drop_duplicates(subset=["pub_ts"], keep="last")
-
-        cols_to_merge = ["pub_ts", "value"]
-        if s_id == "INDPRO" and "indpro_yoy" in s_data.columns:
-            cols_to_merge.append("indpro_yoy")
-        elif s_id == "UNRATE" and "unrate_1y" in s_data.columns:
-            cols_to_merge.append("unrate_1y")
-        elif s_id == "CPIAUCSL" and "cpi_yoy" in s_data.columns:
-            cols_to_merge.extend(["cpi_yoy", "cpi_accel"])
-
-        if s_id in {"T10Y2Y", "VIXCLS", "BAMLH0A0HYM2"}:
-            query_df = df_eval.copy()
-            query_df["query_ts"] = (query_df["merge_ts"] - pd.Timedelta(days=1)).astype("datetime64[ns, UTC]")
-            asof_res = pd.merge_asof(
-                query_df.sort_values("query_ts"),
-                s_data[cols_to_merge],
-                left_on="query_ts",
-                right_on="pub_ts",
-                direction="backward",
-            )
-            asof_res.index = query_df.index
-        else:
-            asof_res = pd.merge_asof(
-                df_eval.sort_values("merge_ts"),
-                s_data[cols_to_merge],
-                left_on="merge_ts",
-                right_on="pub_ts",
-                direction="backward",
-            )
-            asof_res.index = df_eval.index
-
-        merged_features[s_id] = asof_res["value"]
-        for extra_col in cols_to_merge:
-            if extra_col not in {"pub_ts", "value"}:
-                merged_features[f"{s_id}_{extra_col}"] = asof_res[extra_col]
-
-    feat_df = pd.DataFrame(merged_features, index=clean_dates)
-    required_features = [
-        "INDPRO_indpro_yoy",
-        "UNRATE_unrate_1y",
-        "SAHMREALTIME",
-        "T10Y2Y",
-        "CPIAUCSL_cpi_yoy",
-        "CPIAUCSL_cpi_accel",
-        "T5YIE",
-        "BAMLH0A0HYM2",
-        "VIXCLS",
-    ]
-    if any(feature not in feat_df.columns for feature in required_features):
-        return pd.DataFrame(
-            columns=[
-                "regime",
-                "regime_label",
-                "growth_score",
-                "inflation_score",
-                "stress_alert",
-            ]
-        )
-    feat_df = feat_df.dropna(subset=required_features)
-    if feat_df.empty:
-        return pd.DataFrame(
-            columns=[
-                "regime",
-                "regime_label",
-                "growth_score",
-                "inflation_score",
-                "stress_alert",
-            ]
-        )
-    clean_dates = pd.DatetimeIndex(feat_df.index)
+        if not snapshot["provider"].fillna("").str.casefold().eq("alfred").all():
+            continue
+        series = {
+            name: group.sort_values("observation_date").set_index("observation_date")["value"]
+            for name, group in snapshot.groupby("series_id")
+        }
+        if any(name not in series for name in required_series):
+            continue
+        if any(len(series[name]) < 13 for name in ("INDPRO", "UNRATE", "CPIAUCSL")):
+            continue
+        industrial = series["INDPRO"]
+        unemployment = series["UNRATE"]
+        inflation = series["CPIAUCSL"]
+        cpi_yoy = float(inflation.iloc[-1] / inflation.iloc[-13] - 1.0)
+        rows.append({
+            "INDPRO_indpro_yoy": float(industrial.iloc[-1] / industrial.iloc[-13] - 1.0),
+            "UNRATE_unrate_1y": float(unemployment.iloc[-1] - unemployment.iloc[-13]),
+            "CPIAUCSL_cpi_yoy": cpi_yoy,
+            "CPIAUCSL_cpi_accel": float(2 * (inflation.iloc[-1] / inflation.iloc[-7] - 1.0) - cpi_yoy),
+            **{name: float(series[name].iloc[-1]) for name in required_series
+               if name not in {"INDPRO", "UNRATE", "CPIAUCSL"}},
+        })
+        valid_dates.append(timestamp)
+    if not rows:
+        return pd.DataFrame(columns=["regime", "regime_label", "growth_score", "inflation_score", "stress_alert"])
+    feat_df = pd.DataFrame(rows, index=pd.DatetimeIndex(valid_dates))
+    clean_dates = pd.DatetimeIndex(valid_dates)
 
     # Calculate Causal Composite Growth Score S_G(t)
     indpro_1y_pct = feat_df["INDPRO_indpro_yoy"]
