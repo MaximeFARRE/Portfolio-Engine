@@ -563,7 +563,7 @@ class AlfredProvider(FredProvider):
                     observation_date=obs_date,
                     publication_date=pub_ts,
                     value=val,
-                    provider="alfred",
+                    provider="alfred_next_day",
                 )
             )
         return points
