@@ -22,6 +22,10 @@ if TYPE_CHECKING:
     from portfolio_engine.data.providers import BaseDataProvider
 
 
+class MacroProviderConflict(ValueError):
+    """A macro observation key is already owned by another provider."""
+
+
 class DataStore:
     """Unified DuckDB-backed analytical store for market data."""
 
@@ -297,7 +301,7 @@ class DataStore:
                 """
             ).fetchone()
             if conflict:
-                raise ValueError("macro observation conflicts with another provider")
+                raise MacroProviderConflict("macro observation conflicts with another provider")
             self._conn.execute(
                 """
                 INSERT OR REPLACE INTO macro_series
@@ -685,6 +689,8 @@ class DataStore:
                     pts = fetcher.fetch_macro_series(clean_id, fetch_start, end_date)
                     if pts:
                         self.insert_macro_series(pts)
+                except MacroProviderConflict:
+                    raise
                 except Exception as err:
                     if count == 0:
                         raise RuntimeError(
