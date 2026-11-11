@@ -154,3 +154,18 @@ def test_walk_forward_backtest_validates_folds() -> None:
     fold_b = TimeSplit(dates[10:20], dates[20:25])
     with pytest.raises(ValueError, match="chronological"):
         walk_forward_backtest(prices, strategy, [fold_b, fold_a], 10_000.0)
+
+
+def test_walk_forward_strategy_receives_only_available_history() -> None:
+    from portfolio_engine.validation import TimeSplit, walk_forward_backtest
+
+    class InspectStrategy:
+        def generate_signals(self, prices, rebalance_dates):
+            assert len(rebalance_dates) == 1
+            assert prices.index[-1] == rebalance_dates[0]
+            return {}
+
+    dates = pd.date_range("2024-01-01", periods=10, freq="D")
+    prices = pd.DataFrame({"SPY": [100.0] * len(dates)}, index=dates)
+    fold = TimeSplit(dates[:5], dates[5:])
+    walk_forward_backtest(prices, InspectStrategy(), [fold], 1000.0)

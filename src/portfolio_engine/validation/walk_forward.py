@@ -129,9 +129,9 @@ def walk_forward_backtest(
                 if ts < test_idx[-1]:
                     fold_rebalance_dates.append(ts)
 
-        fold_data = prices.loc[: fold.test_index[-1]]
-        fold_signals = strategy.generate_signals(fold_data, fold_rebalance_dates)
-        all_signals.update(fold_signals)
+        for signal_date in fold_rebalance_dates:
+            history = prices.loc[:signal_date]
+            all_signals.update(strategy.generate_signals(history, [signal_date]))
 
     eval_start_ts = folds[0].train_index[-1]
     eval_end_ts = folds[-1].test_index[-1]
