@@ -9,7 +9,7 @@ from portfolio_engine.analytics.vix_indicators import (
     calculate_vix_indicators,
 )
 
-MARKET_FEATURE_VERSION = "market_features_v1"
+MARKET_FEATURE_VERSION = "market_features_v2"
 WORLD_SOURCE = "MSCI:990100:NETR"
 SP500_SOURCE = "^GSPC"
 def calculate_market_feature_values(
@@ -129,7 +129,7 @@ def _unit_for_feature(key: str) -> str:
         return "%"
     if key.startswith(("zscore", "bollinger")):
         return "écarts-types"
-    if key.startswith(("vix9d_to", "vix_to", "risk_adjusted")):
+    if key.startswith(("vix9d_to", "vix_to", "risk_adjusted", "efficiency_ratio_")):
         return "ratio"
     if "volatility_of_volatility" in key:
         return "points de volatilité"
