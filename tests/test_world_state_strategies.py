@@ -105,3 +105,33 @@ def test_walk_forward_and_holdout_freeze_train_selected_rules() -> None:
     assert walk_forward.metrics.cagr > 0.0
     assert holdout.selections[2016] in candidates
     assert holdout.backtest.nav.index.min().year == 2016
+
+
+def test_configurable_frequency_and_state_changes() -> None:
+    levels = _levels()
+    features = calculate_world_state_features(levels["WORLD_X1"])
+    config = WorldStateConfig("S01", 250, 0.02)
+    start, end = pd.Timestamp("2014-01-01"), pd.Timestamp("2014-03-31")
+    daily = build_state_signals(levels, features, config, start, end, frequency="daily")
+    monthly = build_state_signals(levels, features, config, start, end, frequency="monthly")
+    changes = build_state_signals(
+        levels, features, config, start, end, frequency="daily", changes_only=True
+    )
+    assert len(daily) > len(monthly) == 3
+    assert list(monthly) == [pd.Timestamp("2014-01-31"), pd.Timestamp("2014-02-28"), end]
+    assert len(changes) == 1
+    with pytest.raises(ValueError, match="unsupported signal frequency"):
+        build_state_signals(levels, features, config, start, end, frequency="invalid")  # type: ignore[arg-type]
+
+
+def test_momentum_supports_asymmetric_thresholds() -> None:
+    from portfolio_engine.research.world_state_strategies import state_for_date
+
+    dates = pd.date_range("2020-01-01", periods=5)
+    levels = pd.Series(100.0, index=dates)
+    features = pd.DataFrame({"momentum_252": [0.21, 0.10, -0.05, -0.10, -0.20]}, index=dates)
+    config = WorldStateConfig("S02", 252, 0.20, lower_threshold=-0.10)
+    assert [state_for_date(config, date, levels, features) for date in dates] == [
+        "A", "O", "M", "D", "D"
+    ]
+    assert "lower-0.1" in config.key
