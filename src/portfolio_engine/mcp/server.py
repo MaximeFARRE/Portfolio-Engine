@@ -2410,7 +2410,7 @@ def create_mcp_server(
 
         Args:
             commodity: Optional specific commodity filter: 'brent_oil', 'crude_oil', 'gold', 'copper', or None for all commodities.
-            as_of: Optional Point-in-Time observation cutoff (YYYY-MM-DD) preventing look-ahead bias.
+            as_of: Optional descriptive date cutoff (YYYY-MM-DD); revised inputs are not point-in-time.
             force_refresh: Force bypass cache and recompute metrics.
         """
         t0 = time.perf_counter()
