@@ -14,6 +14,7 @@ from datetime import UTC, date, datetime, timedelta, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
 
+import httpx
 import pandas as pd
 import yfinance as yf  # type: ignore[import-untyped]
 
@@ -512,14 +513,16 @@ class AlfredProvider(FredProvider):
             f"id={urllib.parse.quote(clean_id)}&vintage_date={urllib.parse.quote(v_str)}"
         )
 
-        req = urllib.request.Request(
-            url,
-            headers={"User-Agent": "Mozilla/5.0 (compatible; PortfolioEngine/0.1)"},
-        )
         try:
-            with urllib.request.urlopen(req, timeout=15) as response:
-                content = response.read().decode("utf-8")
-        except Exception as err:
+            response = httpx.get(
+                url,
+                headers={"User-Agent": "Mozilla/5.0 (compatible; PortfolioEngine/0.1)"},
+                timeout=15.0,
+                follow_redirects=True,
+            )
+            response.raise_for_status()
+            content = response.text
+        except httpx.HTTPError as err:
             raise RuntimeError(
                 f"Failed to fetch ALFRED vintage '{v_str}' for series '{clean_id}': {err}"
             ) from err

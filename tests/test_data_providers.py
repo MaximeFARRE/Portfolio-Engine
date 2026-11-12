@@ -224,10 +224,9 @@ def test_alfred_provider_stores_the_requested_vintage_as_availability_date() -> 
 """
     provider = AlfredProvider()
     mock_response = MagicMock()
-    mock_response.read.return_value = csv_content.encode("utf-8")
-    mock_response.__enter__.return_value = mock_response
+    mock_response.text = csv_content
 
-    with patch("urllib.request.urlopen", return_value=mock_response):
+    with patch("httpx.get", return_value=mock_response):
         points = provider.fetch_macro_series(
             "CPIAUCSL",
             date(2024, 1, 1),
@@ -561,3 +560,14 @@ def test_cftc_provider_handles_network_error_gracefully() -> None:
 
 
 
+
+
+def test_alfred_provider_reports_http_failure() -> None:
+    import httpx
+
+    response = httpx.Response(404, request=httpx.Request("GET", "https://example.org"))
+    with patch("httpx.get", return_value=response):
+        with pytest.raises(RuntimeError, match="Failed to fetch ALFRED vintage"):
+            AlfredProvider().fetch_macro_series(
+                "MISSING", date(2020, 1, 1), date(2021, 1, 1), vintage_date=date(2020, 2, 1)
+            )

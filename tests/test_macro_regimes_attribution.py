@@ -115,8 +115,8 @@ def test_alfred_provider_vintage_parsing():
     from unittest.mock import MagicMock, patch
 
     response = MagicMock()
-    response.__enter__.return_value.read.return_value = b"observation_date,CPIAUCSL\n2020-01-01,257.9\n"
-    with patch("urllib.request.urlopen", return_value=response):
+    response.text = "observation_date,CPIAUCSL\n2020-01-01,257.9\n"
+    with patch("httpx.get", return_value=response):
         pts = provider.fetch_macro_series(
             "CPIAUCSL", date(2020, 1, 1), date(2020, 4, 1),
             vintage_date="2020-03-01",
