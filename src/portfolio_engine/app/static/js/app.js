@@ -1707,7 +1707,11 @@ class PortfolioStudioApp {
     const estimation = data.assumptions.return_estimation === 'black_litterman'
       ? `Rendements Black-Litterman : prior d’équilibre équipondéré, aversion ${data.assumptions.black_litterman_risk_aversion}, τ ${data.assumptions.black_litterman_tau}, ${data.assumptions.black_litterman_view_count} vue(s).`
       : 'Rendements espérés historiques annualisés.';
-    this.analysisProvenance.textContent = ` Données ${data.data_start_date}–${data.data_end_date} : ${data.data_source}. Historique non figé : point-in-time et reproductibilité non garantis. Exécution : ${data.execution_price_convention}. Rendement : ${data.total_return_convention}. Hypothèses : ${data.assumptions.transaction_cost_bps} bps de frais, ${data.assumptions.slippage_bps} bps de slippage et ${data.assumptions.periods_per_year} séances/an. Cash USD rémunéré à ${(data.assumptions.risk_free_rate * 100).toFixed(2)} %, sans volatilité ni coût d’exécution. ${estimation}`;
+    const assumptions = data.assumptions;
+    const buyCost = assumptions.buy_cost_bps ?? assumptions.transaction_cost_bps;
+    const sellCost = assumptions.sell_cost_bps ?? assumptions.transaction_cost_bps;
+    const tradingCosts = `achat ${buyCost} bps + ${assumptions.fixed_buy_cost} USD par ordre, vente ${sellCost} bps + ${assumptions.fixed_sell_cost} USD par ordre`;
+    this.analysisProvenance.textContent = ` Données ${data.data_start_date}–${data.data_end_date} : ${data.data_source}. Historique non figé : point-in-time et reproductibilité non garantis. Exécution : ${data.execution_price_convention}. Rendement : ${data.total_return_convention}. Frais : ${tradingCosts} ; slippage ${assumptions.slippage_bps} bps. ${assumptions.periods_per_year} séances/an. Cash USD rémunéré à ${(assumptions.risk_free_rate * 100).toFixed(2)} %, sans volatilité ni coût d’exécution. ${estimation}`;
     this.badgeObs.textContent = `${kpi.total_observations} séances (${kpi.calendar_years.toFixed(1)} ans)`;
     
     this.benchLabelBinds.forEach((el) => {
