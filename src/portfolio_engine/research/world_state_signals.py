@@ -25,6 +25,10 @@ def build_state_signals(
     *,
     frequency: Literal["daily", "weekly", "monthly"] = "weekly",
     changes_only: bool = False,
+    x1_symbol: str = "WORLD_X1",
+    x2_symbol: str = "WORLD_X2",
+    reserve_symbol: str = "USD_TBILL_3M",
+    currency: str = "USD",
 ) -> dict[pd.Timestamp, Allocation]:
     """Build close signals for execution on the next available observation.
 
@@ -39,7 +43,10 @@ def build_state_signals(
         signal_dates = dates[~periods.duplicated(keep="last")]
     else:
         raise ValueError(f"unsupported signal frequency: {frequency}")
-    instruments = {symbol: Instrument(symbol, "USD") for symbol in levels.columns}
+    symbols = {"WORLD_X1": x1_symbol, "WORLD_X2": x2_symbol, "USD_TBILL_3M": reserve_symbol}
+    if len(set(symbols.values())) != 3 or any(symbol not in levels for symbol in symbols.values()):
+        raise ValueError("x1, x2 and reserve must be distinct columns in levels")
+    instruments = {key: Instrument(symbol, currency) for key, symbol in symbols.items()}
     allocations: Mapping[str, Allocation] = {
         state: Allocation(
             {
@@ -51,7 +58,7 @@ def build_state_signals(
         for state, weights in STATE_WEIGHTS.items()
     }
     signals: dict[pd.Timestamp, Allocation] = {}
-    world = levels["WORLD_X1"]
+    world = levels[x1_symbol]
     selected_dates = signal_dates[(signal_dates >= start) & (signal_dates <= end)]
     previous_state: str | None = None
     for timestamp in selected_dates:
