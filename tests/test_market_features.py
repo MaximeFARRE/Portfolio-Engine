@@ -45,7 +45,7 @@ def test_market_features_keep_source_availability_and_include_all_families() -> 
     assert {"return_252d", "vix_to_sp500_rv20", "estr_level"} <= set(
         values["feature_key"]
     )
-    assert values["calculation_version"].eq("market_features_v1").all()
+    assert values["calculation_version"].eq("market_features_v2").all()
     vix = values.loc[values["feature_key"] == "vix"].iloc[-1]
     assert vix["available_at"].hour == 16
     assert vix["available_at"].minute == 15
