@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import cast
+from typing import Literal, cast
 import pandas as pd
 
 from portfolio_engine.analytics.returns import cagr
@@ -36,6 +36,8 @@ def run_world_walk_forward(
     train_years: int = 5,
     family: str | None = None,
     execution_config: ExecutionConfig | None = None,
+    frequency: Literal["daily", "weekly", "monthly"] = "weekly",
+    changes_only: bool = False,
 ) -> WorldWalkForwardResult:
     """Select on each trailing train window and concatenate untouched test years."""
     if train_years < 1 or first_test_year > last_test_year:
@@ -55,7 +57,8 @@ def run_world_walk_forward(
         train_start = pd.Timestamp(f"{test_year - train_years}-01-01")
         train_end = pd.Timestamp(f"{test_year - 1}-12-31")
         selected = select_world_config(
-            levels, features, pool, train_start, train_end, config
+            levels, features, pool, train_start, train_end, config,
+            frequency=frequency, changes_only=changes_only,
         )
         selections[test_year] = selected
         combined_signals.update(
@@ -65,6 +68,7 @@ def run_world_walk_forward(
                 selected,
                 pd.Timestamp(f"{test_year}-01-01"),
                 pd.Timestamp(f"{test_year}-12-31"),
+                frequency=frequency, changes_only=changes_only,
             )
         )
     level_dates = cast(pd.DatetimeIndex, levels.index)
@@ -87,6 +91,8 @@ def run_world_holdout(
     holdout_end: pd.Timestamp,
     family: str | None = None,
     execution_config: ExecutionConfig | None = None,
+    frequency: Literal["daily", "weekly", "monthly"] = "weekly",
+    changes_only: bool = False,
 ) -> WorldWalkForwardResult:
     """Freeze one train-selected rule for an untouched final holdout."""
     pool = tuple(
@@ -99,10 +105,12 @@ def run_world_holdout(
     features = calculate_world_state_features(levels["WORLD_X1"])
     config = execution_config or ExecutionConfig()
     selected = select_world_config(
-        levels, features, pool, train_start, train_end, config
+        levels, features, pool, train_start, train_end, config,
+        frequency=frequency, changes_only=changes_only,
     )
     signals = build_state_signals(
-        levels, features, selected, holdout_start, holdout_end
+        levels, features, selected, holdout_start, holdout_end,
+        frequency=frequency, changes_only=changes_only,
     )
     holdout_levels = levels.loc[holdout_start:holdout_end]
     result = _run_period(holdout_levels, signals, config)
@@ -117,6 +125,9 @@ def select_world_config(
     start: pd.Timestamp,
     end: pd.Timestamp,
     execution_config: ExecutionConfig,
+    *,
+    frequency: Literal["daily", "weekly", "monthly"] = "weekly",
+    changes_only: bool = False,
 ) -> WorldStateConfig:
     """Select the highest net train CAGR with deterministic key tie-breaking."""
     train_levels = levels.loc[start:end]
@@ -124,7 +135,10 @@ def select_world_config(
         raise ValueError("training period has insufficient observations")
     scores: list[tuple[float, str, WorldStateConfig]] = []
     for candidate in candidates:
-        signals = build_state_signals(levels, features, candidate, start, end)
+        signals = build_state_signals(
+            levels, features, candidate, start, end,
+            frequency=frequency, changes_only=changes_only,
+        )
         result = _run_period(train_levels, signals, execution_config)
         scores.append(
             (float(cagr(result.nav, days_per_year=365.25)), candidate.key, candidate)
