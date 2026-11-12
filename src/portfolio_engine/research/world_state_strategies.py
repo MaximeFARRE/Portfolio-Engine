@@ -19,11 +19,13 @@ class WorldStateConfig:
     primary_window: int
     threshold: float
     secondary_window: int | None = None
+    lower_threshold: float | None = None
 
     @property
     def key(self) -> str:
         secondary = "" if self.secondary_window is None else f"_{self.secondary_window}"
-        return f"{self.family}_{self.primary_window}{secondary}_{self.threshold:g}"
+        lower = "" if self.lower_threshold is None else f"_lower{self.lower_threshold:g}"
+        return f"{self.family}_{self.primary_window}{secondary}_{self.threshold:g}{lower}"
 
 
 def default_world_state_candidates() -> tuple[WorldStateConfig, ...]:
@@ -96,7 +98,8 @@ def state_for_date(
             return "A"
         if momentum > 0.0:
             return "O"
-        return "M" if momentum > -config.threshold else "D"
+        lower = -config.threshold if config.lower_threshold is None else config.lower_threshold
+        return "M" if momentum > lower else "D"
     if config.family == "S03":
         volatility = _scalar(
             features.at[timestamp, f"volatility_{config.primary_window}"]

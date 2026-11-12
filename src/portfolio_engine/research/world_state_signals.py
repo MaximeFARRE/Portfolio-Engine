@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import cast
+from typing import Literal, cast
 
 import pandas as pd
 
@@ -22,11 +22,23 @@ def build_state_signals(
     config: WorldStateConfig,
     start: pd.Timestamp,
     end: pd.Timestamp,
+    *,
+    frequency: Literal["daily", "weekly", "monthly"] = "weekly",
+    changes_only: bool = False,
 ) -> dict[pd.Timestamp, Allocation]:
-    """Build Friday-close signals; the shared engine executes next observation."""
+    """Build close signals for execution on the next available observation.
+
+    Weekly and monthly decisions use the last available observation in each
+    period. With changes_only, unchanged states do not generate new orders.
+    """
     dates = cast(pd.DatetimeIndex, levels.index)
-    weekly = pd.Series(dates, index=dates).resample("W-FRI").last().dropna()
-    signal_dates = pd.DatetimeIndex(weekly.to_numpy())
+    if frequency == "daily":
+        signal_dates = dates
+    elif frequency in ("weekly", "monthly"):
+        periods = dates.to_period("W-FRI" if frequency == "weekly" else "M")
+        signal_dates = dates[~periods.duplicated(keep="last")]
+    else:
+        raise ValueError(f"unsupported signal frequency: {frequency}")
     instruments = {symbol: Instrument(symbol, "USD") for symbol in levels.columns}
     allocations: Mapping[str, Allocation] = {
         state: Allocation(
@@ -41,8 +53,11 @@ def build_state_signals(
     signals: dict[pd.Timestamp, Allocation] = {}
     world = levels["WORLD_X1"]
     selected_dates = signal_dates[(signal_dates >= start) & (signal_dates <= end)]
+    previous_state: str | None = None
     for timestamp in selected_dates:
         state = state_for_date(config, timestamp, world, features)
-        if state is not None:
+        if state is not None and (not changes_only or state != previous_state):
             signals[timestamp] = allocations[state]
+        if state is not None:
+            previous_state = state
     return signals
