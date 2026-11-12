@@ -165,3 +165,25 @@ def test_holdout_supports_daily_decisions() -> None:
         frequency="daily", changes_only=True,
     )
     assert result.backtest.fills
+
+
+def test_state_signals_accept_nasdaq_instruments() -> None:
+    levels = _levels().rename(columns={
+        "WORLD_X1": "NASDAQ_X1", "WORLD_X2": "NASDAQ_X2", "USD_TBILL_3M": "RESERVE"
+    })
+    features = calculate_world_state_features(levels["NASDAQ_X1"])
+    signals = build_state_signals(
+        levels, features, WorldStateConfig("S02", 252, 0.20, lower_threshold=-0.10),
+        levels.index[0], levels.index[-1], frequency="daily", changes_only=True,
+        x1_symbol="NASDAQ_X1", x2_symbol="NASDAQ_X2", reserve_symbol="RESERVE",
+    )
+    assert signals
+    assert {instrument.symbol for allocation in signals.values() for instrument in allocation.weights} <= {
+        "NASDAQ_X1", "NASDAQ_X2", "RESERVE"
+    }
+    with pytest.raises(ValueError, match="distinct columns"):
+        build_state_signals(
+            levels, features, WorldStateConfig("S01", 250, 0.02),
+            levels.index[0], levels.index[-1], x1_symbol="NASDAQ_X1",
+            x2_symbol="NASDAQ_X1", reserve_symbol="RESERVE",
+        )
