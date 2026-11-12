@@ -8,7 +8,7 @@ import pandas as pd
 from portfolio_engine.analytics.returns import simple_returns
 
 _RETURN_WINDOWS = (1, 5, 20, 60, 126, 252)
-_SMA_WINDOWS = (20, 50, 100, 200)
+_SMA_WINDOWS = (20, 50, 100, 150, 200, 250)
 _MOMENTUM_WINDOWS = (21, 63, 126, 252)
 _VOLATILITY_WINDOWS = (10, 20, 60, 126)
 _ZSCORE_WINDOWS = (60, 120)
@@ -28,8 +28,8 @@ def calculate_price_indicators(
     and earlier observations only. Windows count supplied trading observations;
     missing levels make the affected result unavailable.
 
-    The returned frame contains 25 asset-only columns and four relative World
-    momentum columns when ``world_prices`` is supplied. Relative momentum is
+    The returned frame includes four relative World momentum columns when
+    ``world_prices`` is supplied. Relative momentum is
     the excess gross return ``(1 + r_asset) / (1 + r_world) - 1`` over a
     common, unfilled calendar.
     """
@@ -46,7 +46,7 @@ def calculate_price_indicators(
             window=window, min_periods=window
         ).mean()
 
-    for window in (50, 200):
+    for window in (50, 150, 200, 250):
         sma = indicators[f"sma_{window}d"]
         indicators[f"distance_sma_{window}d"] = prices / sma - 1.0
 
@@ -59,6 +59,12 @@ def calculate_price_indicators(
         indicators[f"realized_volatility_{window}d"] = (
             asset_returns.rolling(window=window, min_periods=window).std(ddof=1)
             * np.sqrt(_TRADING_DAYS_PER_YEAR)
+        )
+
+    for window in (20, 60):
+        movement = prices.diff().abs().rolling(window, min_periods=window).sum()
+        indicators[f"efficiency_ratio_{window}d"] = (
+            prices.diff(window).abs() / movement.replace(0.0, np.nan)
         )
 
     indicators["rsi_14d"] = _wilder_rsi(asset_returns, period=14)
