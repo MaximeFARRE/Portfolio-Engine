@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, Sequence
 
 import numpy as np
@@ -1080,7 +1080,7 @@ def compute_commodity_market_monitor(
 
     # The dashboard is descriptive: historical values may still be revised.
     def macro_until(series_id: str) -> pd.DataFrame:
-        cutoff = pd.Timestamp(end_exclusive, tz="UTC") - pd.Timedelta(microseconds=1)
+        cutoff = datetime.combine(end_exclusive, datetime.min.time(), tzinfo=UTC) - timedelta(microseconds=1)
         frame = store.get_macro_series(series_id, as_of=cutoff)
         if frame.empty:
             return frame
