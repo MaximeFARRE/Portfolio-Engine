@@ -135,3 +135,33 @@ def test_momentum_supports_asymmetric_thresholds() -> None:
         "A", "O", "M", "D", "D"
     ]
     assert "lower-0.1" in config.key
+
+
+def test_daily_state_change_executes_on_next_observation() -> None:
+    from portfolio_engine.backtest import run_backtest
+
+    levels = _levels().loc["2013-01-01":"2014-06-30"]
+    features = calculate_world_state_features(levels["WORLD_X1"])
+    signals = build_state_signals(
+        levels, features, WorldStateConfig("S01", 250, 0.02),
+        levels.index[0], levels.index[-1], frequency="daily", changes_only=True,
+    )
+    first_signal = min(signals)
+    result = run_backtest(levels, signals, initial_cash=100.0)
+    assert result.fills
+    assert min(fill.timestamp for fill in result.fills) == levels.index[
+        levels.index.get_loc(first_signal) + 1
+    ]
+
+
+def test_holdout_supports_daily_decisions() -> None:
+    levels = _levels()
+    result = run_world_holdout(
+        levels, (WorldStateConfig("S01", 100, 0.02),),
+        train_start=pd.Timestamp("2013-01-01"),
+        train_end=pd.Timestamp("2015-12-31"),
+        holdout_start=pd.Timestamp("2016-01-01"),
+        holdout_end=pd.Timestamp("2016-12-31"),
+        frequency="daily", changes_only=True,
+    )
+    assert result.backtest.fills
