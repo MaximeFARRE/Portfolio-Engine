@@ -33,9 +33,13 @@ def test_calculate_price_indicators_returns_all_p0_columns() -> None:
         "sma_20d",
         "sma_50d",
         "sma_100d",
+        "sma_150d",
         "sma_200d",
+        "sma_250d",
         "distance_sma_50d",
+        "distance_sma_150d",
         "distance_sma_200d",
+        "distance_sma_250d",
         "absolute_momentum_21d",
         "absolute_momentum_63d",
         "absolute_momentum_126d",
@@ -44,6 +48,8 @@ def test_calculate_price_indicators_returns_all_p0_columns() -> None:
         "realized_volatility_20d",
         "realized_volatility_60d",
         "realized_volatility_126d",
+        "efficiency_ratio_20d",
+        "efficiency_ratio_60d",
         "rsi_14d",
         "zscore_60d",
         "zscore_120d",
@@ -150,3 +156,15 @@ def test_calculate_price_indicators_returns_nan_for_constant_rsi_and_zscore() ->
     assert pd.isna(result["rsi_14d"].iloc[-1])
     assert pd.isna(result["zscore_60d"].iloc[-1])
     assert result["realized_volatility_10d"].iloc[-1] == 0.0
+
+
+def test_long_averages_and_efficiency_ratio() -> None:
+    prices = _prices([100.0 + float(i) for i in range(260)])
+    result = calculate_price_indicators(prices)
+    assert result["sma_250d"].iloc[-1] == pytest.approx(prices.iloc[-250:].mean())
+    assert result["distance_sma_250d"].iloc[-1] == pytest.approx(
+        prices.iloc[-1] / prices.iloc[-250:].mean() - 1
+    )
+    assert result["efficiency_ratio_20d"].iloc[-1] == pytest.approx(1.0)
+    flat = calculate_price_indicators(_prices([100.0] * 260))
+    assert pd.isna(flat["efficiency_ratio_20d"].iloc[-1])
