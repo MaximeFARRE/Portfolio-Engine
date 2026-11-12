@@ -222,9 +222,9 @@ def compute_real_price_series(
     prices: pd.Series,
     cpi_series: pd.Series,
 ) -> pd.Series:
-    """Deflate nominal prices into constant today's USD without look-ahead bias.
+    """Deflate nominal prices into constant USD using supplied CPI observations.
 
-    At each date t, uses the latest CPI published at or before date t:
+    At each date t, uses the latest CPI observation dated at or before t:
         P_real,t = P_nominal,t * (CPI_latest / CPI_t)
 
     Args:
@@ -250,11 +250,11 @@ def compute_real_price_series(
     else:
         c_idx = cpi_s.index
 
-    # Create temporary DataFrames for PIT as-of merge
+    # Align supplied CPI observations by their observation dates
     df_p = pd.DataFrame({"price": p_s.values}, index=pd.to_datetime(p_idx))
     df_cpi = pd.DataFrame({"cpi": cpi_s.values}, index=pd.to_datetime(c_idx))
 
-    # Backward as-of merge to prevent look-ahead bias
+    # Align by observation date; release times and revisions need separate data
     merged = pd.merge_asof(
         df_p.sort_index(),
         df_cpi.sort_index(),
@@ -1052,6 +1052,7 @@ def compute_commodity_market_monitor(
         CommodityMarketMonitorResult with full profiles, relative ratios, insights and notes.
     """
     as_of_date = date.fromisoformat(as_of) if as_of else date.today()
+    end_exclusive = as_of_date + timedelta(days=1)
 
     # 1. Ensure Macro Series
     for s_id in ["CPIAUCSL", "DFII10", "DTWEXBGS", "DCOILWTICO", "DCOILBRENTEU"]:
@@ -1077,26 +1078,34 @@ def compute_commodity_market_monitor(
         s_clean.index = idx.normalize()
         return s_clean.sort_index()
 
+    # The dashboard is descriptive: historical values may still be revised.
+    def macro_until(series_id: str) -> pd.DataFrame:
+        cutoff = pd.Timestamp(end_exclusive, tz="UTC") - pd.Timedelta(microseconds=1)
+        frame = store.get_macro_series(series_id, as_of=cutoff)
+        if frame.empty:
+            return frame
+        return frame.loc[pd.to_datetime(frame["observation_date"]).dt.date <= as_of_date]
+
     # Load Macro Series from store
-    df_cpi = store.get_macro_series("CPIAUCSL")
+    df_cpi = macro_until("CPIAUCSL")
     cpi_series = _normalize_series_index(pd.Series(df_cpi["value"].values, index=pd.to_datetime(df_cpi["observation_date"]))) if not df_cpi.empty else pd.Series(dtype=float)
 
-    df_ry = store.get_macro_series("DFII10")
+    df_ry = macro_until("DFII10")
     ry_series = _normalize_series_index(pd.Series(df_ry["value"].values, index=pd.to_datetime(df_ry["observation_date"]))) if not df_ry.empty else pd.Series(dtype=float)
 
-    df_dxy = store.get_macro_series("DTWEXBGS")
+    df_dxy = macro_until("DTWEXBGS")
     dxy_series = _normalize_series_index(pd.Series(df_dxy["value"].values, index=pd.to_datetime(df_dxy["observation_date"]))) if not df_dxy.empty else pd.Series(dtype=float)
 
-    df_wti_spot = store.get_macro_series("DCOILWTICO")
+    df_wti_spot = macro_until("DCOILWTICO")
     wti_spot_series = _normalize_series_index(pd.Series(df_wti_spot["value"].values, index=pd.to_datetime(df_wti_spot["observation_date"]))) if not df_wti_spot.empty else None
 
-    df_brent = store.get_macro_series("DCOILBRENTEU")
+    df_brent = macro_until("DCOILBRENTEU")
     brent_series = _normalize_series_index(pd.Series(df_brent["value"].values, index=pd.to_datetime(df_brent["observation_date"]))) if not df_brent.empty else None
 
     # Load Market Prices
     symbols_to_load = ["BZ=F", "CL=F", "GC=F", "HG=F", "SI=F", "BNO", "GLD", "USO", "CPER", "SLV", "SPY"]
     try:
-        price_df = store.get_prices(symbols_to_load)
+        price_df = store.get_prices(symbols_to_load, end=end_exclusive)
         if not price_df.empty:
             p_idx = pd.to_datetime(price_df.index)
             if hasattr(p_idx, "tz") and p_idx.tz is not None:
@@ -1191,7 +1200,7 @@ def compute_commodity_market_monitor(
 
     # Methodology Notes
     notes = [
-        "Absence de Biais de Télescopage (No Look-Ahead Bias) : Les prix réels déflatés par l'IPC (CPIAUCSL) et les percentiles historiques sont calculés strictement avec les observations antérieures ou égales à chaque date.",
+        "Analyse descriptive : les séries macro peuvent être révisées ; la date d’observation ne garantit pas leur disponibilité historique. Ne pas utiliser ces valeurs pour un backtest point-in-time.",
         "Positionnement Spécifique CFTC Point-in-Time : Données Commitments of Traders (COT) publiées le vendredi soir à 20h30 UTC pour les positions du mardi précédent, évitant toute fuite anticipée.",
         "Structure par Terme : Les spreads Contango vs Backwardation et les rendements de roulement (roll yield) reflètent la tension physique réelle sur le marché physique immédiat.",
         "Ratios d'Arbitrage Séculaires : Les ratios Or/Actions, Or/Argent et Cuivre/Or offrent des balises de valorisation relative pour calibrer l'allocation tactique entre actifs tangibles et actifs financiers.",

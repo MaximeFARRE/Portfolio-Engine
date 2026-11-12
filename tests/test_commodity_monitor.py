@@ -27,6 +27,7 @@ def stub_external_sources(monkeypatch: pytest.MonkeyPatch) -> None:
     """Mock external network calls so tests run 100% offline and deterministic."""
     monkeypatch.setattr(DataStore, "ensure_market_data", lambda *args, **kwargs: None)
     monkeypatch.setattr(DataStore, "ensure_macro_series", lambda *args, **kwargs: None)
+    monkeypatch.setattr("portfolio_engine.analytics.commodity_monitor.CFTCProvider.fetch_cot_reports", lambda *args, **kwargs: [])
 
 
 def test_compute_real_price_series_no_look_ahead() -> None:
@@ -179,3 +180,21 @@ def test_compute_commodity_market_monitor_pipeline() -> None:
     assert "copper" in result.commodities
     assert len(result.relative_ratios) > 0
     assert len(result.methodology_notes) > 0
+
+
+def test_commodity_monitor_ignores_observations_after_cutoff() -> None:
+    store = DataStore(":memory:")
+    def insert(day: date, price: float, cpi: float) -> None:
+        timestamp = datetime.combine(day, datetime.min.time(), tzinfo=UTC)
+        store.insert_market_bars([MarketBar("GC=F", timestamp, price, price, price, price, 0, "test")])
+        store.insert_macro_series([MacroPoint("CPIAUCSL", day, timestamp, cpi, "test")])
+
+    insert(date(2024, 1, 1), 100.0, 200.0)
+    before = compute_commodity_market_monitor(store, as_of="2024-01-02")
+    insert(date(2024, 2, 1), 200.0, 400.0)
+    store.insert_macro_series([MacroPoint(
+        "CPIAUCSL", date(2024, 1, 1), datetime(2024, 2, 1, tzinfo=UTC), 500.0, "test"
+    )])
+    after = compute_commodity_market_monitor(store, as_of="2024-01-02")
+    assert before.commodities["gold"].valuation.nominal_price == 100.0
+    assert after.commodities["gold"].valuation == before.commodities["gold"].valuation
