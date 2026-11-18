@@ -19,16 +19,24 @@ Log returns must never silently replace simple returns.
 
 Investment performance should use total-return data whenever available.
 
-Observable market closing prices are stored raw without retroactive alteration.
+Market closing prices are stored as supplied by the provider.
 Corporate actions (cash dividends and stock splits) are recorded separately.
-The canonical point-in-time Total Return index compounds daily returns as:
+Yahoo OHLC and dividends are already split-adjusted, including when
+`auto_adjust=False`. For Yahoo-only histories, reconstruction adds dividends
+but does not apply splits a second time. Mixed Yahoo/other-provider histories
+are rejected by `get_aligned_prices` because their price bases may differ.
+Yahoo prices are not unadjusted historical execution quotes; backtests using
+them model fractional adjusted units. Cached histories spanning a new split
+must be refreshed consistently before use.
+For genuinely unadjusted prices, the Total Return index compounds returns as:
 $$R_t = \frac{\text{Close}_t \cdot \text{Split}_t + \text{Dividend}_t}{\text{Close}_{t-1}} - 1$$
 $$\text{TR}_t = \text{TR}_{t-1} \cdot (1 + R_t)$$
 
 ## Data Layer & Point-in-Time Storage
 
 The analytical engine uses a persistent, column-oriented DuckDB storage layer:
-- `market_bars`: Observable raw OHLCV prices indexed by (symbol, UTC timestamp).
+- `market_bars`: Provider-supplied OHLCV prices indexed by (symbol, UTC timestamp),
+  with the Yahoo split-adjustment convention described above.
 - `corporate_actions`: Discrete dividend payments and split ratios indexed by (symbol, UTC timestamp, action_type).
 - `macro_series`: Point-in-time observations distinguishing `observation_date` from `publication_date`. Queries with `as_of` filter out revisions published after the cutoff, strictly preventing look-ahead bias in macroeconomic research.
 
@@ -36,6 +44,11 @@ The analytical engine uses a persistent, column-oriented DuckDB storage layer:
 ## Execution
 
 A signal calculated using closing information from day t is assumed executable no earlier than t+1 unless the strategy explicitly models another execution convention.
+
+MCP backtests of fixed allocations without signal or risk overlays create an
+initial target on the first observation and execute it on the next observation.
+Annual (or other periodic) rebalancing then follows the calendar schedule;
+the initial investment does not wait for the first period end.
 
 
 ## Risk-Free Rate

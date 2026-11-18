@@ -85,6 +85,7 @@ def run_backtest(
     total_return_prices: pd.DataFrame | None = None,
     capital_schedule: CapitalFlowSchedule | None = None,
     tactical_policy: TacticalDeploymentPolicy | None = None,
+    base_currency: str = "USD",
 ) -> BacktestResult:
     """Run a portfolio backtest using executable prices and optional total returns.
 
@@ -128,7 +129,7 @@ def run_backtest(
         cash_flows = pd.Series(0.0, index=price_index, dtype=float)
         cash_flows.iloc[0] = initial_cash
 
-    portfolio = Portfolio(cash=initial_cash)
+    portfolio = Portfolio(cash=initial_cash, base_currency=base_currency)
     nav_values: list[float] = []
     holding_rows: list[dict[str, float]] = []
     executed_fills: list[ExecutedFill] = []

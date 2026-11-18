@@ -8,7 +8,24 @@ from __future__ import annotations
 from portfolio_engine.app.schemas import AssetInfo, PresetPortfolio
 
 ASSET_DATABASE: list[AssetInfo] = [
-    AssetInfo(ticker="CASH", name="Liquidités USD", asset_class="Liquidités"),
+    AssetInfo(
+        ticker="LQQ-FR", name="FactSet Nasdaq x2 LQQ (EUR)", asset_class="ETF à levier"
+    ),
+    AssetInfo(
+        ticker="DBPG-DE",
+        name="FactSet S&P 500 x2 DBPG (EUR)",
+        asset_class="ETF à levier",
+    ),
+    AssetInfo(
+        ticker="MS139003",
+        name="FactSet World x2 (USD, indice non négociable : proxy)",
+        asset_class="Indice de recherche",
+    ),
+    AssetInfo(
+        ticker="CASH",
+        name="Liquidités (devise du portefeuille)",
+        asset_class="Liquidités",
+    ),
     AssetInfo(
         ticker="SPY", name="SPDR S&P 500 ETF Trust", asset_class="Actions US Large Cap"
     ),

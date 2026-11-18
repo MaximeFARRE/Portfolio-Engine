@@ -251,3 +251,48 @@ async def test_backtest_rejects_multiple_observations_on_same_day(
     })
     assert result.structured_content["status"] == "error"
     assert "Multiple market observations" in result.structured_content["message"]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("frequency", ["annual", "monthly", "none"])
+async def test_fixed_allocation_invests_next_day_before_first_period_end(
+    populated_store: DataStore, monkeypatch: pytest.MonkeyPatch, frequency: str
+) -> None:
+    dates = pd.date_range("2023-06-01", periods=160, freq="B", tz="UTC")
+    prices = pd.DataFrame(
+        {"SPY": range(100, 260), "TLT": range(200, 40, -1)}, index=dates
+    )
+    prices.loc[dates[3], "SPY"] = 90
+    monkeypatch.setattr(
+        populated_store, "get_aligned_prices", lambda *a, **k: (prices, prices)
+    )
+    registry = StrategyRegistry(populated_store)
+    strategy_id = registry.save_strategy(StrategyDefinition(
+        name="Fixed reference", universe=["SPY", "TLT"],
+        allocation=AllocationSpec(
+            type="fixed", parameters={"fixed_weights": {"SPY": 0.6, "TLT": 0.4}}
+        ),
+        rebalance=frequency,
+    ))
+    server = create_mcp_server(
+        role=McpRole.RUN, store=populated_store, strategy_reg=registry
+    )
+    result = await server.call_tool("run_backtest", {
+        "strategy_id": strategy_id, "start": "2023-06-01", "end": "2024-02-01",
+        "initial_cash": 10000, "transaction_cost_bps": 0, "slippage_bps": 0,
+    })
+    data = result.structured_content
+    assert data["status"] == "COMPLETED", data
+    events = data["rebalance_stats"]["events"]
+    assert events[0]["date"] == "2023-06-02"
+    expected_events = {"none": 1, "monthly": 8, "annual": 2}
+    assert len(events) == expected_events[frequency]
+    nav_result = await server.call_tool("get_experiment_nav", {
+        "experiment_id": data["experiment_id"], "downsample": "daily",
+    })
+    nav = nav_result.structured_content["nav"]
+    # No same-day gain at entry; next day's return is a manual two-asset reference.
+    assert nav[0]["nav"] == nav[1]["nav"] == 10000
+    assert nav[2]["nav"] == pytest.approx(
+        10000 * (0.6 * 102 / 101 + 0.4 * 198 / 199), abs=0.01
+    )

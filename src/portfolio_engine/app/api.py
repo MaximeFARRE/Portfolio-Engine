@@ -509,14 +509,25 @@ def api_get_managed_fund_status(portfolio_id: str, as_of: str | None = None) -> 
     """Get live point-in-time valuation, positions, drift, and compliance status for a fund."""
     from portfolio_engine.data.store import get_default_datastore
     from portfolio_engine.portfolio.managed import get_portfolio_live_status
+    from portfolio_engine.portfolio.storage import as_portfolio_storage
 
     store = get_default_datastore()
     try:
         status = get_portfolio_live_status(store, portfolio_id, as_of_date=as_of)
+        storage = as_portfolio_storage(store)
+        portfolio = storage.get_portfolio(portfolio_id)
+        price_dates = [
+            storage.get_latest_market_bar_date(p.symbol, as_of=as_of)
+            for p in status.positions
+        ]
         return {
             "status": "SUCCESS",
             "portfolio_id": status.portfolio_id,
             "name": status.name,
+            "base_currency": portfolio.base_currency,
+            "ucits_mode": portfolio.mandate_rules.ucits_mode,
+            "oldest_price_date": min(price_dates).isoformat()
+            if price_dates and all(price_dates) else None,
             "as_of_date": status.as_of_date,
             "nav": status.nav,
             "cash": status.cash,
@@ -527,6 +538,7 @@ def api_get_managed_fund_status(portfolio_id: str, as_of: str | None = None) -> 
                     "quantity": p.quantity,
                     "average_cost": p.average_cost,
                     "current_price": p.current_price,
+                    "currency": p.currency,
                     "market_value": p.market_value,
                     "current_weight": p.current_weight,
                 }
@@ -556,6 +568,22 @@ def api_get_managed_fund_status(portfolio_id: str, as_of: str | None = None) -> 
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Failed to get fund status: {exc}") from exc
+
+
+@app.get("/api/funds/{portfolio_id}/history")
+def api_get_fund_history(portfolio_id: str) -> dict[str, Any]:
+    """Return recorded paper valuations and simulated orders."""
+    from portfolio_engine.data.store import get_default_datastore
+    from portfolio_engine.portfolio.storage import as_portfolio_storage
+    from dataclasses import asdict
+
+    storage = as_portfolio_storage(get_default_datastore())
+    if storage.get_portfolio(portfolio_id) is None:
+        raise HTTPException(status_code=404, detail="Portefeuille introuvable")
+    return {
+        "valuations": list(reversed(storage.get_nav_history(portfolio_id, limit=10000))),
+        "orders": [asdict(order) for order in storage.get_orders(portfolio_id, limit=100)],
+    }
 
 
 @app.get("/api/funds/{portfolio_id}/factsheet")

@@ -283,7 +283,7 @@ def test_assets_endpoint() -> None:
     cash = next(a for a in assets if a["ticker"] == "CASH")
     assert cash == {
         "ticker": "CASH",
-        "name": "Liquidités USD",
+        "name": "Liquidités (devise du portefeuille)",
         "asset_class": "Liquidités",
     }
 
@@ -1158,6 +1158,7 @@ def test_portfolio_correlation_endpoint(monkeypatch: pytest.MonkeyPatch) -> None
     from portfolio_engine.data import CorporateAction, DataStore, InstrumentRecord, MarketBar
 
     store = DataStore(":memory:")
+    monkeypatch.setattr(store, "ensure_market_data", lambda *a, **k: None)
     store.insert_instruments([
         InstrumentRecord(symbol="SPY", name="SPY", asset_class="etf", currency="USD", exchange="NYSE Arca"),
         InstrumentRecord(symbol="TLT", name="TLT", asset_class="etf", currency="USD", exchange="NASDAQ"),

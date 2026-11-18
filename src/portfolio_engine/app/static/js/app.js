@@ -488,13 +488,12 @@ class PortfolioStudioApp {
     if (!this.catalogAssetSelect) return;
     this.catalogAssetSelect.innerHTML = '<option value="" disabled selected>-- Sélectionner un actif du Hub --</option>';
 
-    const assetsList = (this.hubAssets && this.hubAssets.length > 0)
-      ? this.hubAssets.map((a) => ({
-          ticker: (a.symbol || a.ticker || '').toUpperCase(),
-          name: a.name || a.symbol,
-          asset_class: a.asset_class || a.sector_type || 'Actifs du Hub',
-        }))
-      : this.assetCatalog;
+    const hubItems = (this.hubAssets || []).map((a) => ({
+      ticker: (a.symbol || a.ticker || '').toUpperCase(),
+      name: a.name || a.symbol,
+      asset_class: a.asset_class || a.sector_type || 'Actifs du Hub',
+    }));
+    const assetsList = [...new Map([...this.assetCatalog, ...hubItems].map(a => [a.ticker, a])).values()];
 
     const groups = {};
     assetsList.forEach((item) => {
@@ -609,6 +608,11 @@ class PortfolioStudioApp {
 
     const results = [];
     const pool = [...(this.hubAssets || [])];
+    for (const asset of this.assetCatalog.filter(a => ['LQQ-FR', 'DBPG-DE', 'MS139003'].includes(a.ticker))) {
+      if (!pool.some(a => (a.symbol || a.ticker) === asset.ticker)) {
+        pool.push({ symbol: asset.ticker, name: asset.name, asset_class: asset.asset_class, currency: asset.ticker === 'MS139003' ? 'USD' : 'EUR', exchange: 'FactSet' });
+      }
+    }
 
     // Include synthetic cash if matching
     if ('cash'.includes(q) || 'liquidités'.includes(q) || 'liquidites'.includes(q)) {
@@ -1363,7 +1367,11 @@ class PortfolioStudioApp {
   updateBenchmarkOptions() {
     if (!this.benchmarkSelect) return;
     const current = this.state.benchmark;
-    const benchmarkAssets = this.assetCatalog.filter((asset) => asset.ticker !== 'CASH');
+    const factset = ['LQQ-FR', 'DBPG-DE', 'MS139003'];
+    const risky = this.state.assetRows.map(a => a.ticker).filter(t => t !== 'CASH');
+    const isFactset = risky.length > 0 && risky.every(t => factset.includes(t));
+    const allowed = risky.includes('MS139003') ? ['MS139003'] : ['LQQ-FR', 'DBPG-DE'];
+    const benchmarkAssets = this.assetCatalog.filter((asset) => asset.ticker !== 'CASH' && (isFactset ? allowed.includes(asset.ticker) : !factset.includes(asset.ticker)));
     this.benchmarkSelect.innerHTML = '';
 
     benchmarkAssets.forEach((asset) => {
@@ -1436,7 +1444,11 @@ class PortfolioStudioApp {
     const maxTotal = this.state.assetRows.reduce((sum, asset) => sum + asset.maxWeight, 0);
     const targetTotal = this.state.assetRows.reduce((sum, asset) => sum + (asset.targetWeight || 0), 0);
 
-    if (riskyAssets.length < 2) errors.push('Ajoutez au moins deux actifs risqués.');
+    if (riskyAssets.length < 2 && !(riskyAssets.length === 1 && ['MS139003', 'LQQ-FR', 'DBPG-DE'].includes(riskyAssets[0].ticker))) errors.push('Ajoutez au moins deux actifs risqués.');
+    const factsetSymbols = ['LQQ-FR', 'DBPG-DE', 'MS139003'];
+    const factsetRows = riskyAssets.filter(a => factsetSymbols.includes(a.ticker));
+    if (factsetRows.length && factsetRows.length !== riskyAssets.length) errors.push('Séparez les données FactSet et Yahoo : leurs devises doivent être vérifiées.');
+    if (factsetRows.some(a => a.ticker === 'MS139003') && factsetRows.length > 1) errors.push('Le World x2 est en USD ; les ETF FactSet sont en EUR.');
     this.state.assetRows.forEach((asset) => {
       const invalidBounds = asset.minWeight < 0 || asset.maxWeight > 1 || asset.minWeight > asset.maxWeight;
       const invalidTarget = manualWeights && (
@@ -1533,7 +1545,7 @@ class PortfolioStudioApp {
       return `
         <tr class="${isCash ? 'cash-row' : ''}" data-asset-row="${asset.ticker}">
           <td><div class="asset-identity"><span class="asset-symbol">${asset.ticker}</span><span class="asset-name">${this.getAssetName(asset.ticker)}</span></div></td>
-          <td><span class="asset-data-status ${isCash ? 'synthetic' : ''}">${isCash ? 'Synthétique · USD' : 'Yahoo · ajusté'}</span></td>
+          <td><span class="asset-data-status ${isCash ? 'synthetic' : ''}">${isCash ? 'Cash synthétique' : (['LQQ-FR', 'DBPG-DE', 'MS139003'].includes(asset.ticker) ? 'FactSet · proxy' : 'Yahoo · ajusté')}</span></td>
           <td class="text-right">${weightCell}</td>
           <td class="text-right">${boundInput('minWeight', asset.minWeight === 0 ? '' : asset.minWeight * 100, 'Auto')}</td>
           <td class="text-right">${boundInput('maxWeight', asset.maxWeight === 1 ? '' : asset.maxWeight * 100, 'Auto')}</td>
@@ -1710,8 +1722,8 @@ class PortfolioStudioApp {
     const assumptions = data.assumptions;
     const buyCost = assumptions.buy_cost_bps ?? assumptions.transaction_cost_bps;
     const sellCost = assumptions.sell_cost_bps ?? assumptions.transaction_cost_bps;
-    const tradingCosts = `achat ${buyCost} bps + ${assumptions.fixed_buy_cost} USD par ordre, vente ${sellCost} bps + ${assumptions.fixed_sell_cost} USD par ordre`;
-    this.analysisProvenance.textContent = ` Données ${data.data_start_date}–${data.data_end_date} : ${data.data_source}. Historique non figé : point-in-time et reproductibilité non garantis. Exécution : ${data.execution_price_convention}. Rendement : ${data.total_return_convention}. Frais : ${tradingCosts} ; slippage ${assumptions.slippage_bps} bps. ${assumptions.periods_per_year} séances/an. Cash USD rémunéré à ${(assumptions.risk_free_rate * 100).toFixed(2)} %, sans volatilité ni coût d’exécution. ${estimation}`;
+    const tradingCosts = `achat ${buyCost} bps + ${assumptions.fixed_buy_cost} ${data.base_currency} par ordre, vente ${sellCost} bps + ${assumptions.fixed_sell_cost} ${data.base_currency} par ordre`;
+    this.analysisProvenance.textContent = ` Données ${data.data_start_date}–${data.data_end_date} : ${data.data_source}. ${data.data_source.startsWith('FactSet') ? 'Historique FactSet figé ; conventions et calendrier à vérifier.' : 'Historique non figé : point-in-time et reproductibilité non garantis.'} Exécution : ${data.execution_price_convention}. Rendement : ${data.total_return_convention}. Frais : ${tradingCosts} ; slippage ${assumptions.slippage_bps} bps. ${assumptions.periods_per_year} séances/an. Cash rémunéré à ${(assumptions.risk_free_rate * 100).toFixed(2)} %, sans volatilité ni coût d’exécution. ${estimation}`;
     this.badgeObs.textContent = `${kpi.total_observations} séances (${kpi.calendar_years.toFixed(1)} ans)`;
     
     this.benchLabelBinds.forEach((el) => {
@@ -1737,7 +1749,7 @@ class PortfolioStudioApp {
       : `Récupération ${mainDrawdown?.recovery_days ?? '—'} jours`;
     this.decisionCvar.textContent = fmtPct(kpi.cvar_95_daily);
     this.decisionTurnover.textContent = fmtPct(data.trading_summary.annualized_turnover);
-    this.decisionCosts.textContent = `Frais cumulés €${data.trading_summary.total_transaction_cost.toFixed(2)}`;
+    this.decisionCosts.textContent = `Frais cumulés ${data.trading_summary.total_transaction_cost.toFixed(2)} ${data.base_currency}`;
 
     const reb = data.rebalance_stats;
     if (this.decisionRebalances) {
@@ -1811,7 +1823,7 @@ class PortfolioStudioApp {
           </div>
           <div class="rebal-stat-item">
             <span class="rebal-stat-label">Frais de Constitution</span>
-            <span class="rebal-stat-value">€${reb.total_transaction_cost.toFixed(2)}</span>
+            <span class="rebal-stat-value">${reb.total_transaction_cost.toFixed(2)} ${this.state.currentResult?.base_currency || "USD"}</span>
           </div>
         `;
       } else {
@@ -1834,7 +1846,7 @@ class PortfolioStudioApp {
           </div>
           <div class="rebal-stat-item">
             <span class="rebal-stat-label">Frais de négociation</span>
-            <span class="rebal-stat-value">€${reb.total_transaction_cost.toFixed(2)}</span>
+            <span class="rebal-stat-value">${reb.total_transaction_cost.toFixed(2)} ${this.state.currentResult?.base_currency || "USD"}</span>
           </div>
         `;
       }
@@ -1858,7 +1870,7 @@ class PortfolioStudioApp {
               <td style="text-align:right;"><span class="rebal-badge-pill sell">-${ev.sell_trades}</span></td>
               <td style="text-align:right;"><span class="rebal-badge-pill buy">+${ev.buy_trades}</span></td>
               <td style="text-align:right; font-weight:700;">${ev.total_trades}</td>
-              <td style="text-align:right; font-family:var(--font-mono, monospace);">€${ev.total_cost.toFixed(2)}</td>
+              <td style="text-align:right; font-family:var(--font-mono, monospace);">${ev.total_cost.toFixed(2)} ${this.state.currentResult?.base_currency || "USD"}</td>
               <td>${symbols}</td>
             </tr>
           `;
@@ -2240,8 +2252,8 @@ class PortfolioStudioApp {
     let bFormatted = b !== null ? '' : '--';
 
     if (mode === 'nav') {
-      pFormatted = `Base 100: ${p.toFixed(2)} ($${pt.portfolio_nav.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })})`;
-      bFormatted = pt.benchmark_nav !== null ? `Base 100: ${b.toFixed(2)} ($${pt.benchmark_nav.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })})` : '--';
+      pFormatted = `Base 100: ${p.toFixed(2)} (${pt.portfolio_nav.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${this.state.currentResult?.base_currency || "USD"})`;
+      bFormatted = pt.benchmark_nav !== null ? `Base 100: ${b.toFixed(2)} (${pt.benchmark_nav.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${this.state.currentResult?.base_currency || "USD"})` : '--';
     } else if (mode === 'rolling_vol') {
       pFormatted = pt.portfolio_rolling_vol !== null ? `${(pt.portfolio_rolling_vol * 100).toFixed(2)}%` : '--';
     } else if (mode === 'rolling_sharpe') {
@@ -8329,6 +8341,26 @@ class PortfolioStudioApp {
     this.btnSubmitEod = document.getElementById('btn-submit-eod');
     this.mfdBtnRecordFixing = document.getElementById('mfd-btn-record-fixing');
 
+    const rows = document.getElementById('cf-weight-rows');
+    if (rows) {
+      this.addFundWeightRow();
+      document.getElementById('cf-add-weight').addEventListener('click', () => this.addFundWeightRow());
+      document.getElementById('cf-source').addEventListener('change', async (event) => {
+        if (!event.target.value) return;
+        try {
+          const res = await fetch('/api/mcp/invoke', {method:'POST', headers:this.getAuthHeaders(), body:JSON.stringify({tool_name:'get_strategy', arguments:{strategy_id:event.target.value}, role:'READ'})});
+          const data = await res.json();
+          const definition = data.definition;
+          const weights = definition?.allocation?.parameters?.fixed_weights || definition?.allocation?.parameters?.weights;
+          if (!weights || definition.signals?.type !== 'none' || definition.volatility_target || definition.regime?.type !== 'none') throw new Error('Seules les allocations fixes sans signal ni overlay peuvent être copiées.');
+          rows.innerHTML = '';
+          Object.entries(weights).forEach(([symbol, weight]) => this.addFundWeightRow(symbol, Number((weight * 100).toFixed(6))));
+          document.getElementById('cf-name').value = definition.name;
+          if (['EUR','USD'].includes(definition.metadata?.currency)) document.getElementById('cf-currency').value = definition.metadata.currency;
+        } catch (e) { alert(`Stratégie indisponible : ${e.message}`); }
+      });
+    }
+
     this.activeFundIdForDetails = null;
     this.activeFundIdForRebalance = null;
     this.activeFundIdForTrade = null;
@@ -8344,6 +8376,7 @@ class PortfolioStudioApp {
     if (this.btnOpenCreateFundModal) {
       this.btnOpenCreateFundModal.addEventListener('click', () => {
         if (this.modalCreateFund) this.modalCreateFund.classList.remove('hidden');
+        this.loadFundStrategies();
       });
     }
     if (this.btnCloseCreateFund) {
@@ -8501,190 +8534,67 @@ class PortfolioStudioApp {
 
   async loadManagedFunds() {
     if (!this.managedFundsContainer) return;
-
-    this.managedFundsContainer.innerHTML = `
-      <div class="hub-empty-state" style="grid-column: 1 / -1; padding: 2rem;">
-        <div class="spinner"></div>
-        <p style="margin-top: 10px;">Chargement des mandats et valorisations...</p>
-      </div>
-    `;
-
+    this.managedFundsContainer.innerHTML = '<p>Chargement des portefeuilles…</p>';
     try {
       const res = await fetch('/api/funds');
-      if (!res.ok) throw new Error('Impossible de charger les portefeuilles.');
-      const data = await res.json();
-      const funds = data.portfolios || [];
-
-      if (funds.length === 0) {
-        if (this.kpiTotalAum) this.kpiTotalAum.textContent = '0,00 €';
-        if (this.kpiFundsCount) this.kpiFundsCount.textContent = '0';
-        if (this.kpiFundsCompliance) this.kpiFundsCompliance.textContent = '—';
-        this.managedFundsContainer.innerHTML = `
-          <div class="hub-empty-state" style="grid-column: 1 / -1; padding: 3rem 1.5rem; text-align: center;">
-            <div style="font-size: 32px; margin-bottom: 12px;">🏛️</div>
-            <h3 style="font-size: 17px; margin-bottom: 6px; color: var(--text-primary);">Aucun Portefeuille en Gestion Live</h3>
-            <p style="color: var(--text-secondary); max-width: 540px; margin: 0 auto 1.5rem auto; font-size: 13px;">
-              Initialisez instantanément les profils démonstrateurs institutionnels (Profil Équilibré 60/40 et Profil Offensif) conformes aux règles de diversification UCITS (Directive 2009/65/CE), ou créez un mandat personnalisé.
-            </p>
-            <button type="button" class="btn-primary" id="btn-empty-bootstrap" style="margin: 0 auto;">
-              Initialiser les Profils Démonstrateurs UCITS
-            </button>
-          </div>
-        `;
-        const btnEmptyBootstrap = document.getElementById('btn-empty-bootstrap');
-        if (btnEmptyBootstrap) {
-          btnEmptyBootstrap.addEventListener('click', () => this.bootstrapDemoFunds());
-        }
+      if (!res.ok) throw new Error('Impossible de charger les portefeuilles');
+      const funds = (await res.json()).portfolios || [];
+      if (this.kpiFundsCount) this.kpiFundsCount.textContent = `${funds.length} portefeuille${funds.length > 1 ? 's' : ''} virtuel${funds.length > 1 ? 's' : ''}`;
+      if (!funds.length) {
+        this.managedFundsContainer.innerHTML = '<div class="paper-empty"><strong>Aucun portefeuille paper</strong><p>Créez un portefeuille pour commencer votre suivi virtuel.</p></div>';
         return;
       }
-
-      // Fetch status for all funds in parallel
-      const statuses = await Promise.all(
-        funds.map(async (f) => {
-          try {
-            const sRes = await fetch(`/api/funds/${f.portfolio_id}/status`);
-            if (sRes.ok) return await sRes.json();
-          } catch (e) {
-            console.error(e);
-          }
-          return null;
-        })
-      );
-
-      // KPI Calculations
-      let totalAum = 0;
-      let compliantCount = 0;
-      funds.forEach((f, idx) => {
-        const st = statuses[idx];
-        const nav = st ? st.nav : f.initial_cash;
-        totalAum += nav;
-        if (st && st.compliance && st.compliance.is_compliant) {
-          compliantCount++;
-        }
-      });
-
-      if (this.kpiTotalAum) {
-        this.kpiTotalAum.textContent = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(totalAum);
-      }
-      if (this.kpiFundsCount) {
-        this.kpiFundsCount.textContent = `${funds.length} fonds`;
-      }
-      if (this.kpiFundsCompliance) {
-        const pct = Math.round((compliantCount / funds.length) * 100);
-        this.kpiFundsCompliance.textContent = `${pct}% Conforme`;
-        this.kpiFundsCompliance.style.color = pct === 100 ? '#10b981' : '#f59e0b';
-      }
-      if (this.kpiFundsComplianceSub) {
-        this.kpiFundsComplianceSub.textContent = `${compliantCount}/${funds.length} mandats respectent les règles UCITS`;
-      }
-
-      // Render cards
-      this.managedFundsContainer.innerHTML = funds.map((f, idx) => {
-        const st = statuses[idx];
-        const nav = st ? st.nav : f.initial_cash;
-        const cash = st ? st.cash : f.initial_cash;
-        const cashPct = nav > 0 ? (cash / nav) * 100 : 0;
-        const isCompliant = st && st.compliance ? st.compliance.is_compliant : true;
-        const ucitsMode = (f.mandate_rules && f.mandate_rules.ucits_mode) || 'etf_cis';
-        const ucitsLabel = ucitsMode === 'etf_cis' ? 'UCITS ETF (Max 20%)' : (ucitsMode === 'standard_5_10_40' ? 'UCITS 5/10/40' : 'Non-Contraint');
-
-        // Target weights chips
-        const targetWeights = f.target_weights || {};
-        const weightChips = Object.entries(targetWeights)
-          .filter(([_, w]) => w > 0.001)
-          .map(([sym, w]) => `<span class="fund-weight-chip">${sym}: <strong>${(w * 100).toFixed(0)}%</strong></span>`)
-          .join('');
-
-        const benchName = (f.benchmark_spec && f.benchmark_spec.name) || 'Composite Benchmark';
-        const navFmt = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: f.base_currency || 'EUR' }).format(nav);
-
-        return `
-          <div class="fund-card" data-fund-id="${f.portfolio_id}">
-            <div class="fund-card-header">
-              <div class="fund-card-title-group">
-                <div class="fund-card-name">${f.name}</div>
-                <div class="fund-card-meta">
-                  <span>ID: ${f.portfolio_id}</span>
-                  <span>•</span>
-                  <span>Créé le ${new Date(f.created_at).toLocaleDateString('fr-FR')}</span>
-                </div>
-              </div>
-              <div class="fund-badge-group">
-                <span class="fund-badge-ucits">${ucitsLabel}</span>
-                <span class="${isCompliant ? 'fund-badge-compliance-pass' : 'fund-badge-compliance-breach'}">
-                  ${isCompliant ? '✓ Conforme' : '⚠ Infraction'}
-                </span>
-              </div>
-            </div>
-
-            <div class="fund-card-metrics-grid">
-              <div class="fund-metric-item">
-                <span class="fund-metric-label">Valeur Liq. (NAV)</span>
-                <span class="fund-metric-value">${navFmt}</span>
-              </div>
-              <div class="fund-metric-item">
-                <span class="fund-metric-label">Liquidités (Cash)</span>
-                <span class="fund-metric-value">${cashPct.toFixed(1)}%</span>
-              </div>
-              <div class="fund-metric-item">
-                <span class="fund-metric-label">Gestion</span>
-                <span class="fund-metric-value" style="font-size: 11px; font-family: var(--font-sans); font-weight: 600;">${f.strategy_type === 'semi_active' ? 'Semi-Active' : 'Active'}</span>
-              </div>
-            </div>
-
-            <div class="fund-target-weights-wrap">
-              <div class="fund-target-weights-header">
-                <span>Allocation Cible :</span>
-                <span>Ref: ${benchName}</span>
-              </div>
-              <div class="fund-weights-chips">
-                ${weightChips}
-              </div>
-            </div>
-
-            <div class="fund-card-actions">
-              <a href="/api/funds/${f.portfolio_id}/factsheet/html" target="_blank" class="btn-factsheet-print" title="Ouvrir la Factsheet Mensuelle Officielle Imprimable">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-                  <polyline points="14 2 14 8 20 8"></polyline>
-                  <line x1="16" y1="13" x2="8" y2="13"></line>
-                  <line x1="16" y1="17" x2="8" y2="17"></line>
-                  <polyline points="10 9 9 9 8 9"></polyline>
-                </svg>
-                <span>Factsheet PDF</span>
-              </a>
-              <div style="display: flex; gap: 6px;">
-                <button type="button" class="btn-secondary btn-fund-details" data-id="${f.portfolio_id}" style="padding: 6px 10px; font-size: 12px;" title="Examiner positions, dérives et historique">
-                  Détails & Dérives
-                </button>
-                <button type="button" class="btn-secondary btn-fund-rebal" data-id="${f.portfolio_id}" style="padding: 6px 10px; font-size: 12px;" title="Rééquilibrer le portefeuille">
-                  ⚖️
-                </button>
-              </div>
-            </div>
-          </div>
-        `;
+      const statuses = await Promise.all(funds.map(async f => {
+        try { const r = await fetch(`/api/funds/${encodeURIComponent(f.portfolio_id)}/status`); return r.ok ? await r.json() : null; } catch { return null; }
+      }));
+      this.managedFundsContainer.innerHTML = funds.map((f, i) => {
+        const st = statuses[i];
+        const money = st ? new Intl.NumberFormat('fr-FR', {style:'currency', currency:f.base_currency}).format(st.nav) : 'Indisponible';
+        const issues = st ? (st.alerts || []).length : 0;
+        const label = !st ? 'Valorisation indisponible' : issues ? `${issues} alerte${issues > 1 ? 's' : ''}` : 'Aucune alerte';
+        const date = st?.oldest_price_date || 'Non disponible';
+        const rule = f.mandate_rules?.ucits_mode === 'disabled' ? 'Contrôle UCITS désactivé' : 'Règles de mandat activées';
+        return `<button type="button" class="paper-row btn-fund-details" data-id="${this.escapeHtml(f.portfolio_id)}">
+          <span class="paper-row-name"><strong>${this.escapeHtml(f.name)}</strong><small>Paper · ${this.escapeHtml(f.base_currency)} · ${this.escapeHtml(rule)}</small></span>
+          <span class="paper-row-value"><small>Valeur virtuelle</small><strong>${money}</strong></span>
+          <span class="paper-row-date"><small>Cours les plus anciens</small><strong>${this.escapeHtml(date)}</strong></span>
+          <span class="paper-status ${issues || !st ? 'attention' : ''}">${this.escapeHtml(label)}</span><span aria-hidden="true">→</span>
+        </button>`;
       }).join('');
-
-      // Wire card action buttons
-      this.managedFundsContainer.querySelectorAll('.btn-fund-details').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          this.showFundDetails(btn.dataset.id);
-        });
-      });
-      this.managedFundsContainer.querySelectorAll('.btn-fund-rebal').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          this.openRebalanceModal(btn.dataset.id);
-        });
-      });
+      this.managedFundsContainer.querySelectorAll('.btn-fund-details').forEach(btn => btn.addEventListener('click', () => this.showFundDetails(btn.dataset.id)));
     } catch (e) {
-      console.error('Error loading funds:', e);
-      this.managedFundsContainer.innerHTML = `
-        <div class="hub-empty-state hub-error-state" style="grid-column: 1 / -1;">
-          <p>Erreur lors du chargement des portefeuilles : ${e.message}</p>
-        </div>
-      `;
+      this.managedFundsContainer.innerHTML = `<p class="paper-error">${this.escapeHtml(e.message)}</p>`;
     }
+  }
+
+  addFundWeightRow(symbol = '', weight = '') {
+    const container = document.getElementById('cf-weight-rows');
+    const row = document.createElement('div');
+    row.className = 'paper-weight-row';
+    row.innerHTML = `<input class="form-input paper-symbol" aria-label="Ticker" placeholder="Ticker"><input class="form-input paper-weight" type="number" min="0" max="100" step="any" aria-label="Poids en pourcentage" placeholder="Poids %"><button type="button" class="btn-secondary" aria-label="Supprimer cet actif">×</button>`;
+    row.querySelector('.paper-symbol').value = symbol;
+    row.querySelector('.paper-weight').value = weight;
+    row.querySelector('button').addEventListener('click', () => { row.remove(); this.updateFundWeightTotal(); });
+    row.querySelector('.paper-weight').addEventListener('input', () => this.updateFundWeightTotal());
+    container.appendChild(row);
+    this.updateFundWeightTotal();
+  }
+
+  updateFundWeightTotal() {
+    const total = [...document.querySelectorAll('#cf-weight-rows .paper-weight')].reduce((n, e) => n + (Number(e.value) || 0), 0);
+    document.getElementById('cf-weight-total').textContent = `Total : ${total.toLocaleString('fr-FR', {maximumFractionDigits: 3})} % · requis : 100 %`;
+  }
+
+  async loadFundStrategies() {
+    const select = document.getElementById('cf-source');
+    try {
+      const res = await fetch('/api/mcp/invoke', {method:'POST', headers:this.getAuthHeaders(), body:JSON.stringify({tool_name:'list_strategies', arguments:{limit:100}, role:'READ'})});
+      const data = await res.json();
+      select.innerHTML = '<option value="">Saisie manuelle</option>';
+      (data.strategies || []).filter(s => ['fixed', 'fixed_allocation', 'static'].includes(s.method)).forEach(s => {
+        const option = document.createElement('option'); option.value = s.strategy_id; option.textContent = s.name; select.appendChild(option);
+      });
+    } catch (e) { console.error('Stratégies indisponibles', e); }
   }
 
   async bootstrapDemoFunds() {
@@ -8718,23 +8628,24 @@ class PortfolioStudioApp {
     if (decContainer) decContainer.innerHTML = '<p style="color: var(--text-muted); font-size: 12px;">Chargement des décisions...</p>';
 
     try {
-      const [statusRes, decRes, runsRes] = await Promise.all([
+      const [statusRes, decRes, runsRes, historyRes] = await Promise.all([
         fetch(`/api/funds/${portfolioId}/status`),
         fetch(`/api/funds/${portfolioId}/decisions`),
         fetch(`/api/funds/${portfolioId}/runs`),
+        fetch(`/api/funds/${portfolioId}/history`),
       ]);
 
       if (statusRes.ok) {
         const st = await statusRes.json();
         if (mfdFundName) mfdFundName.textContent = st.name;
-        if (mfdNav) mfdNav.textContent = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(st.nav);
-        if (mfdCash) mfdCash.textContent = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(st.cash);
+        if (mfdNav) mfdNav.textContent = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: st.base_currency }).format(st.nav);
+        if (mfdCash) mfdCash.textContent = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: st.base_currency }).format(st.cash);
         if (mfdCompliance) {
           const comp = st.compliance && st.compliance.is_compliant;
-          mfdCompliance.textContent = comp ? '✓ Conforme UCITS' : '⚠ Non-conforme';
+          mfdCompliance.textContent = st.ucits_mode === 'disabled' ? 'UCITS désactivé' : (comp ? 'Règles respectées' : 'À vérifier');
           mfdCompliance.style.color = comp ? '#10b981' : '#ef4444';
         }
-        if (mfdDate) mfdDate.textContent = st.as_of_date || '—';
+        if (mfdDate) mfdDate.textContent = st.oldest_price_date || '—';
 
         // Render operational alerts if any
         const alertsSection = document.getElementById('mfd-alerts-section');
@@ -8774,8 +8685,8 @@ class PortfolioStudioApp {
                 <tr>
                   <td style="font-weight: 700; color: var(--text-primary);">${p.symbol}</td>
                   <td style="text-align: right; font-family: var(--font-mono);">${p.quantity.toLocaleString('fr-FR', { maximumFractionDigits: 4 })}</td>
-                  <td style="text-align: right; font-family: var(--font-mono);">${p.current_price.toFixed(2)} €</td>
-                  <td style="text-align: right; font-family: var(--font-mono); font-weight: 600;">${p.market_value.toLocaleString('fr-FR', { maximumFractionDigits: 2 })} €</td>
+                  <td style="text-align: right; font-family: var(--font-mono);">${p.current_price.toFixed(2)} ${this.escapeHtml(p.currency)}</td>
+                  <td style="text-align: right; font-family: var(--font-mono); font-weight: 600;">${p.market_value.toLocaleString('fr-FR', { maximumFractionDigits: 2 })} ${this.escapeHtml(st.base_currency)}</td>
                   <td style="text-align: right; font-family: var(--font-mono);">${curW.toFixed(1)}%</td>
                   <td style="text-align: right; font-family: var(--font-mono); color: var(--text-muted);">${tgtW.toFixed(1)}%</td>
                   <td style="text-align: right; font-family: var(--font-mono); color: ${Math.abs(driftPct) > 5 ? '#f59e0b' : 'inherit'};">
@@ -8793,6 +8704,19 @@ class PortfolioStudioApp {
         }
       }
 
+      if (historyRes.ok) {
+        const history = await historyRes.json();
+        const el = document.getElementById('mfd-history');
+        const values = history.valuations || [];
+        if (el) {
+          if (values.length < 2) el.textContent = 'Pas encore assez de valorisations enregistrées pour tracer une courbe.';
+          else {
+            const vals = values.map(v => v.nav); const min = Math.min(...vals); const max = Math.max(...vals); const span = max - min || 1;
+            const points = vals.map((v, i) => `${(i / (vals.length - 1) * 600).toFixed(1)},${(125 - (v - min) / span * 105).toFixed(1)}`).join(' ');
+            el.innerHTML = `<svg viewBox="0 0 600 140" role="img" aria-label="Évolution des valorisations enregistrées"><polyline points="${points}" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke" /></svg><div class="paper-history-dates"><span>${this.escapeHtml(values[0].timestamp.slice(0,10))}</span><span>${this.escapeHtml(values[values.length-1].timestamp.slice(0,10))}</span></div>`;
+          }
+        }
+      }
       if (decRes.ok) {
         const decData = await decRes.json();
         const logs = decData.decision_logs || [];
@@ -8916,9 +8840,15 @@ class PortfolioStudioApp {
     const weightsStr = document.getElementById('cf-weights').value.trim();
     const benchStr = document.getElementById('cf-bench').value.trim();
 
-    const targetWeights = this.parseWeightsString(weightsStr);
+    const targetWeights = {};
+    for (const row of document.querySelectorAll('#cf-weight-rows .paper-weight-row')) {
+      const symbol = row.querySelector('.paper-symbol').value.trim().toUpperCase();
+      const raw = row.querySelector('.paper-weight').value;
+      if (!symbol || !raw || !Number.isFinite(Number(raw)) || Number(raw) < 0 || symbol in targetWeights) { alert('Vérifiez chaque ticker et chaque poids ; les doublons sont interdits.'); return; }
+      targetWeights[symbol] = Number(raw) / 100;
+    }
     const sumW = Object.values(targetWeights).reduce((a, b) => a + b, 0);
-    if (Math.abs(sumW - 1.0) > 0.02) {
+    if (Math.abs(sumW - 1.0) > 0.000001) {
       alert(`Erreur : La somme des poids cibles est de ${(sumW * 100).toFixed(1)}%. Elle doit être égale à 100%.`);
       return;
     }
@@ -8945,6 +8875,8 @@ class PortfolioStudioApp {
           target_weights: targetWeights,
           benchmark: benchmarkPayload,
           ucits_mode: ucits,
+          min_cash_pct: 0,
+          max_cash_pct: 1,
           execute_initial_allocation: true,
         }),
       });

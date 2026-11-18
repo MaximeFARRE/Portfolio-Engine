@@ -629,7 +629,10 @@ async def test_mcp_fixed_income_monitor(mem_store: DataStore) -> None:
 
 
 @pytest.mark.anyio
-async def test_mcp_portfolio_correlation(mem_store: DataStore) -> None:
+async def test_mcp_portfolio_correlation(
+    mem_store: DataStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(mem_store, "ensure_market_data", lambda *a, **k: None)
     # 1. Validation errors on empty or single symbol
     server = create_mcp_server(role=McpRole.READ, store=mem_store)
     res_err1 = await server.call_tool("get_portfolio_correlation", {"symbols": ["SPY"]})

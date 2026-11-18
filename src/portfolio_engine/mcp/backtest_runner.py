@@ -20,11 +20,15 @@ from portfolio_engine.analytics.returns import (
 )
 from portfolio_engine.backtest.engine import run_backtest
 from portfolio_engine.backtest.execution import ExecutionConfig
+from portfolio_engine.core import Instrument
+from portfolio_engine.data.factset_store import FACTSET_SYMBOLS, load_factset_universe
 from portfolio_engine.data.store import DataStore
 from portfolio_engine.mcp.errors import McpError, McpErrorCode
+from portfolio_engine.portfolio import Allocation
 from portfolio_engine.risk.metrics import historical_cvar, historical_var
 from portfolio_engine.strategies.definition import compile_strategy
 from portfolio_engine.strategies.registry import StrategyRegistry
+from portfolio_engine.strategies.strategy import OptimizationStrategy
 
 
 def init_backtest_schema(conn: Any) -> None:
@@ -178,15 +182,27 @@ def run_strategy_backtest(
     if benchmark and benchmark.strip().upper() not in symbols:
         symbols.append(benchmark.strip().upper())
 
+    uses_factset = bool(set(symbols) & FACTSET_SYMBOLS)
+    snapshot_id = None
+    currency = "USD"
     try:
-        market_prices, tr_prices = store.get_aligned_prices(
-            symbols, start=start, end=end
-        )
+        if uses_factset:
+            market_prices, tr_prices, currency, snapshot_id = load_factset_universe(
+                conn, symbols, start, end
+            )
+        else:
+            market_prices, tr_prices = store.get_aligned_prices(
+                symbols, start=start, end=end
+            )
     except Exception as exc:  # noqa: BLE001
         raise McpError(
             code=McpErrorCode.INSUFFICIENT_HISTORY,
             message=f"Failed to fetch market data for universe {symbols}: {exc}",
-            suggestion="Ensure assets are cached with add_instrument_by_isin.",
+            suggestion=(
+                "Use symbols from one FactSet snapshot and the same currency."
+                if uses_factset
+                else "Ensure assets are cached with add_instrument_by_isin."
+            ),
         ) from exc
 
     if pd.DatetimeIndex(market_prices.index).normalize().has_duplicates:
@@ -213,7 +229,25 @@ def run_strategy_backtest(
     if not rebalance_dates:
         rebalance_dates = [pd.Timestamp(cast_idx[0])]
 
+    # A predetermined allocation needs no estimation window. Invest on the
+    # next observation, then follow the requested calendar rebalance schedule.
+    if (
+        isinstance(opt_strat, OptimizationStrategy)
+        and opt_strat.method == "fixed_allocation"
+    ):
+        rebalance_dates = sorted({pd.Timestamp(cast_idx[0]), *rebalance_dates})
+
     signals = opt_strat.generate_signals(strategy_market, rebalance_dates)
+    if uses_factset and currency != "USD":
+        signals = {
+            date: Allocation(
+                {Instrument(inst.symbol, currency): weight
+                 for inst, weight in alloc.weights.items()},
+                cash_weight=alloc.cash_weight,
+                allow_leverage=alloc.allow_leverage,
+            )
+            for date, alloc in signals.items()
+        }
     if not signals:
         raise McpError(
             code=McpErrorCode.CONSTRAINTS_INFEASIBLE,
@@ -236,6 +270,7 @@ def run_strategy_backtest(
         initial_cash=initial_cash,
         execution_config=exec_config,
         total_return_prices=strategy_tr,
+        base_currency=currency,
     )
 
     nav = backtest_res.nav
@@ -319,6 +354,10 @@ def run_strategy_backtest(
     }
 
     metrics: dict[str, Any] = {
+        "data_source": "FactSet" if uses_factset else "market data cache",
+        "snapshot_id": snapshot_id,
+        "base_currency": currency,
+        "data_convention": "FactSet Gross TR; proxy, calendrier non vérifié" if uses_factset else None,
         "cagr": round(float(cagr_val), 4),
         "annual_volatility": round(float(vol_val), 4),
         "sharpe_ratio": round(float(sharpe_val), 4),
@@ -394,6 +433,13 @@ def run_strategy_backtest(
 
     return {
         "status": "COMPLETED",
+        "data_source": "FactSet" if uses_factset else "market data cache",
+        "snapshot_id": snapshot_id,
+        "currency": currency,
+        "data_convention": (
+            "FactSet gross total return; price proxy; World index non-tradable; "
+            "sessions and adjustments unverified" if uses_factset else None
+        ),
         "experiment_id": exp_id,
         "strategy_id": clean_strat_id,
         "name": strat_def.name,

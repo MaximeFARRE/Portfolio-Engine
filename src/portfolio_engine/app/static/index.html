@@ -69,12 +69,12 @@
           <span>Marchés & Indicateurs</span>
         </button>
 
-        <button class="nav-tab-btn" data-view="live" title="Gestion de Portefeuilles Profilés & Fonds Live (UCITS)">
+        <button class="nav-tab-btn" data-view="live" title="Suivi de portefeuilles virtuels">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
           </svg>
           <span>Portefeuilles & Mandats</span>
-          <span class="badge-pill" style="background: rgba(16, 185, 129, 0.15); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.3);">Live UCITS</span>
+          <span class="badge-pill" style="background: rgba(16, 185, 129, 0.15); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.3);">Paper</span>
         </button>
 
         <button class="nav-tab-btn" data-view="assets" title="Hub de Données & Catalogue d'Actifs">
@@ -228,7 +228,7 @@
                 <div class="portfolio-builder-header">
                   <div>
                     <h3>Actifs et règles de poids</h3>
-                    <p>Le Cash USD est synthétique, sans volatilité, et reste toujours disponible.</p>
+                    <p>Le cash est exprimé dans la devise du portefeuille et sans volatilité.</p>
                   </div>
                   <div class="builder-actions">
                     <button type="button" id="btn-equalize-weights" class="btn-ghost-sm">Équipondérer</button>
@@ -286,7 +286,7 @@
                     <input type="number" id="buy-fee-input" class="form-input" value="0.05" min="0" step="0.01" />
                     <select id="buy-fee-unit" class="form-select fee-unit-select" title="Unité des frais d'achat">
                       <option value="pct" selected>%</option>
-                      <option value="curr">€</option>
+                      <option value="curr">Devise du portefeuille</option>
                     </select>
                   </div>
                 </div>
@@ -297,7 +297,7 @@
                     <input type="number" id="sell-fee-input" class="form-input" value="0.05" min="0" step="0.01" />
                     <select id="sell-fee-unit" class="form-select fee-unit-select" title="Unité des frais de vente">
                       <option value="pct" selected>%</option>
-                      <option value="curr">€</option>
+                      <option value="curr">Devise du portefeuille</option>
                     </select>
                   </div>
                   <input type="hidden" id="costs-input" value="5" />
@@ -323,7 +323,7 @@
                 </div>
 
                 <div class="param-item">
-                  <label class="form-label" for="capital-input">Capital Initial ($)</label>
+                  <label class="form-label" for="capital-input">Capital initial (devise du portefeuille)</label>
                   <input type="number" id="capital-input" class="form-input" value="10000" min="100" step="1000" />
                 </div>
               </div>
@@ -2502,68 +2502,18 @@
       </section>
 
       <section id="view-live" class="view-panel">
-        <div class="panel-header">
-          <div class="panel-title-group">
-            <h2>Gestion de Portefeuilles Profilés & Fonds Institutionnels</h2>
-            <p class="panel-subtitle">Mandats d'investissement en temps réel, conformité UCITS (Directive 2009/65/CE), surveillance des dérives et publication des Factsheets Mensuelles imprimables.</p>
-          </div>
-          <div class="panel-actions">
-            <button type="button" id="btn-refresh-funds" class="btn-secondary" title="Actualiser la valorisation des portefeuilles">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <polyline points="23 4 23 10 17 10"></polyline>
-                <polyline points="1 20 1 14 7 14"></polyline>
-                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
-              </svg>
-              <span>Actualiser</span>
-            </button>
-            <button type="button" id="btn-run-eod-pipeline" class="btn-secondary" style="border-color: rgba(99, 102, 241, 0.4); color: #818cf8; background: rgba(99, 102, 241, 0.1);" title="Exécuter le fixing officiel de clôture EOD (Mark-to-Market, Dérives, Alertes, Factsheets)">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
-              </svg>
-              <span>🌙 Fixing EOD Quotidien</span>
-            </button>
-            <button type="button" id="btn-bootstrap-demo-funds" class="btn-secondary" title="Initialiser les profils démonstrateurs conformes UCITS">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
-              </svg>
-              <span>Initialiser Profils Démo</span>
-            </button>
-            <button type="button" id="btn-open-create-fund-modal" class="btn-primary" title="Créer un nouveau mandat / portefeuille">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <line x1="12" y1="5" x2="12" y2="19"></line>
-                <line x1="5" y1="12" x2="19" y2="12"></line>
-              </svg>
-              <span>Nouveau Mandat</span>
-            </button>
+        <div class="paper-header">
+          <div><p class="paper-eyebrow">SUIVI VIRTUEL</p><h2>Portefeuilles paper</h2>
+          <p>Suivez vos allocations et vos valorisations simulées, sans transaction réelle.</p></div>
+          <div class="paper-header-actions">
+            <button type="button" id="btn-refresh-funds" class="btn-secondary">Actualiser</button>
+            <button type="button" id="btn-open-create-fund-modal" class="btn-primary">+ Nouveau portefeuille</button>
           </div>
         </div>
-
-        <!-- KPI SUMMARY BAR -->
-        <div class="managed-funds-kpi-grid">
-          <div class="macro-kpi-card">
-            <span class="macro-kpi-label">Actifs Sous Gestion (AUM)</span>
-            <div class="macro-kpi-val" id="funds-kpi-total-aum">—</div>
-            <span class="macro-kpi-sub">Total valorisé en devises de référence</span>
-          </div>
-          <div class="macro-kpi-card">
-            <span class="macro-kpi-label">Portefeuilles Sous Mandat</span>
-            <div class="macro-kpi-val" id="funds-kpi-count">—</div>
-            <span class="macro-kpi-sub">Fonds profilés et semi-actifs</span>
-          </div>
-          <div class="macro-kpi-card">
-            <span class="macro-kpi-label">Conformité UCITS Globale</span>
-            <div class="macro-kpi-val" id="funds-kpi-compliance">—</div>
-            <span class="macro-kpi-sub" id="funds-kpi-compliance-sub">Plafond 20% ETF & Règle 5/10/40</span>
-          </div>
-          <div class="macro-kpi-card">
-            <span class="macro-kpi-label">Gouvernance & Rebalancement IA</span>
-            <div class="macro-kpi-val" id="funds-kpi-governance" style="color: #10b981;">Actif</div>
-            <span class="macro-kpi-sub">Audit trail avec rationale obligatoire</span>
-          </div>
-        </div>
-
+        <div class="paper-notice">Les dividendes et splits ne sont pas encore intégrés automatiquement au suivi paper. Les performances affichées peuvent être incomplètes. Rééquilibrage annuel non automatisé.</div>
+        <div class="paper-tools"><span id="funds-kpi-count">—</span><button type="button" id="btn-run-eod-pipeline" class="paper-link">Enregistrer les valorisations</button></div>
         <!-- MANAGED FUNDS GRID / LIST -->
-        <div id="managed-funds-container" class="managed-funds-cards-grid">
+        <div id="managed-funds-container" class="paper-funds-list">
           <div class="hub-empty-state">
             <p>Chargement des mandats institutionnels...</p>
           </div>
@@ -2986,8 +2936,8 @@
     <div class="modal-container" style="max-width: 600px; width: 92%;">
       <div class="modal-header">
         <div class="modal-header-info">
-          <span class="modal-pretitle">Mandat Institutionnel</span>
-          <h3 class="modal-title">Nouveau Portefeuille Profilé</h3>
+          <span class="modal-pretitle">PORTEFEUILLE VIRTUEL</span>
+          <h3 class="modal-title">Créer un portefeuille paper</h3>
         </div>
         <div class="modal-actions">
           <button type="button" class="btn-close-modal" id="btn-close-create-fund" title="Fermer">✕</button>
@@ -3002,7 +2952,7 @@
           <div class="form-group">
             <label class="form-label" for="cf-strategy">Type de Gestion *</label>
             <select id="cf-strategy" class="form-select">
-              <option value="semi_active">Semi-Active (Allocation Stratégique)</option>
+              <option value="passive">Passive</option><option value="semi_active">Semi-active</option>
               <option value="active">Active Opportuniste (Tactique Macro)</option>
             </select>
           </div>
@@ -3017,7 +2967,7 @@
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
           <div class="form-group">
             <label class="form-label" for="cf-cash">Capital Initial *</label>
-            <input type="number" id="cf-cash" class="form-input" value="100000" min="1000" step="1000" required />
+            <input type="number" id="cf-cash" class="form-input" value="10000" min="1" step="any" required />
           </div>
           <div class="form-group">
             <label class="form-label" for="cf-ucits">Règles UCITS / Diversification *</label>
@@ -3028,18 +2978,20 @@
             </select>
           </div>
         </div>
-        <div class="form-group">
+        <div class="form-group"><label class="form-label" for="cf-source">Partir d’une stratégie enregistrée</label><select id="cf-source" class="form-select"><option value="">Saisie manuelle</option></select><span class="paper-help">Les poids fixes sont copiés ; aucun lien ni rééquilibrage automatique n’est créé.</span></div>
+        <div class="form-group"><label class="form-label">Allocation cible</label><div id="cf-weight-rows"></div><button type="button" id="cf-add-weight" class="btn-secondary">+ Ajouter un actif</button><span id="cf-weight-total" class="paper-help"></span></div>
+        <div class="form-group hidden">
           <label class="form-label" for="cf-weights">Poids Cibles (format Ticker: Poids, séparés par virgule) *</label>
           <input type="text" id="cf-weights" class="form-input" value="SPY: 0.20, QQQ: 0.15, EZU: 0.20, EWJ: 0.15, GLD: 0.10, CASH: 0.20" placeholder="ex: SPY: 0.20, EZU: 0.20, CASH: 0.60" required />
           <span style="font-size: 11px; color: var(--text-muted); margin-top: 4px;">La somme des poids doit être strictement égale à 1.0 (100%). Pensez à inclure du CASH pour respecter les règles UCITS.</span>
         </div>
         <div class="form-group">
           <label class="form-label" for="cf-bench">Benchmark de Référence</label>
-          <input type="text" id="cf-bench" class="form-input" value="SPY: 0.60, EZU: 0.25, GLD: 0.15" placeholder="ex: SPY: 0.60, BND: 0.40 ou SPY" />
+          <input type="text" id="cf-bench" class="form-input" value="SPY" placeholder="ex: SPY ou SPY: 0.60, BND: 0.40" />
         </div>
         <div class="modal-footer-actions" style="display: flex; justify-content: flex-end; gap: 0.75rem; margin-top: 0.5rem;">
           <button type="button" class="btn-secondary" id="btn-cancel-create-fund">Annuler</button>
-          <button type="submit" class="btn-primary" id="btn-submit-create-fund">Créer et Allouer</button>
+          <button type="submit" class="btn-primary" id="btn-submit-create-fund">Créer et investir virtuellement</button>
         </div>
       </form>
     </div>
@@ -3081,27 +3033,29 @@
             <div class="macro-kpi-val" id="mfd-cash" style="font-size: 18px;">—</div>
           </div>
           <div class="macro-kpi-card" style="padding: 10px 14px;">
-            <span class="macro-kpi-label">Conformité Mandat</span>
+            <span class="macro-kpi-label">Règles activées</span>
             <div class="macro-kpi-val" id="mfd-compliance" style="font-size: 18px;">—</div>
           </div>
           <div class="macro-kpi-card" style="padding: 10px 14px;">
-            <span class="macro-kpi-label">Dernière Valorisation</span>
+            <span class="macro-kpi-label">Cours les plus anciens</span>
             <div class="macro-kpi-val" id="mfd-date" style="font-size: 18px;">—</div>
           </div>
         </div>
 
+        <div class="paper-notice">Valorisations paper enregistrées uniquement. Dividendes et splits non automatisés ; dépôts et retraits influencent la valeur. Rééquilibrage annuel non automatisé ; une option de rééquilibrage sur dérive existe.</div>
+        <div><h4>Historique des valorisations</h4><div id="mfd-history" class="paper-history">Chargement…</div></div>
         <!-- POSITIONS & DRIFTS TABLE -->
         <div>
-          <h4 style="font-size: 14px; margin-bottom: 8px; color: var(--text-primary); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
-            <span>Positions &amp; Dérives par rapport aux Cibles</span>
-            <div style="display: flex; gap: 6px; align-items: center;">
+          <div style="font-size: 14px; margin-bottom: 8px; color: var(--text-primary); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+            <h4>Positions et allocation cible</h4>
+            <details class="paper-action-menu"><summary>Actions</summary><div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center;">
               <button type="button" class="btn-secondary" id="mfd-btn-record-fixing" style="padding: 4px 10px; font-size: 12px; border-color: rgba(99, 102, 241, 0.4); color: #818cf8;" title="Calculer et enregistrer la NAV de clôture Mark-to-Market">🌙 Fixing NAV</button>
               <button type="button" class="btn-secondary" id="mfd-btn-check-triggers" style="padding: 4px 10px; font-size: 12px;" title="Diagnostiquer les déclencheurs automatiques de rééquilibrage">🔍 Détecter Déclencheurs</button>
               <button type="button" class="btn-secondary" id="mfd-btn-open-trade" style="padding: 4px 10px; font-size: 12px;">📈 Passer un Ordre</button>
               <button type="button" class="btn-secondary" id="mfd-btn-open-cash" style="padding: 4px 10px; font-size: 12px;">💶 Dépôt / Retrait</button>
               <button type="button" class="btn-primary" id="mfd-btn-open-rebalance" style="padding: 4px 10px; font-size: 12px;">⚖️ Rééquilibrer</button>
-            </div>
-          </h4>
+            </div></details>
+          </div>
           <div class="compare-table-wrapper">
             <table class="compare-metrics-table">
               <thead>
@@ -3125,7 +3079,7 @@
 
         <!-- DECISION AUDIT TRAIL TIMELINE -->
         <div>
-          <h4 style="font-size: 14px; margin-bottom: 8px; color: var(--text-primary);">Journal d'Audit des Décisions Managériales &amp; IA</h4>
+          <h4 style="font-size: 14px; margin-bottom: 8px; color: var(--text-primary);">Historique des opérations</h4>
           <div id="mfd-decisions-container" style="display: flex; flex-direction: column; gap: 10px;">
             <!-- Dynamically populated -->
           </div>
@@ -3142,8 +3096,8 @@
         <!-- SIMULATED LIVE EXECUTION RUNS HISTORY -->
         <div>
           <h4 style="font-size: 14px; margin-bottom: 8px; color: var(--text-primary); display: flex; justify-content: space-between; align-items: center;">
-            <span>Historique des Exécutions Quotidiennes Cloud (Live Runs)</span>
-            <span style="font-size: 11px; color: var(--text-muted); font-weight: 500;">Idempotence &amp; Verrou Transactionnel</span>
+            <span>Historique des traitements</span>
+            <span style="font-size: 11px; color: var(--text-muted); font-weight: 500;"></span>
           </h4>
           <div id="mfd-runs-container" style="display: flex; flex-direction: column; gap: 8px;">
             <!-- Dynamically populated -->
@@ -3580,6 +3534,6 @@
     </div>
   </div>
 
-  <script src="/js/app.js?v=audit-decision-log-v2" type="module"></script>
+  <script src="/js/app.js?v=factset-studio-v1" type="module"></script>
 </body>
 </html>

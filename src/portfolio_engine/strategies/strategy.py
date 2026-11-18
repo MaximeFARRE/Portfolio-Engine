@@ -116,7 +116,7 @@ class OptimizationStrategy:
                 t = valid_idx[-1]
 
             history = prices.loc[:t].tail(self.lookback_periods)
-            if len(history) < 2:
+            if len(history) < 2 and self.method != "fixed_allocation":
                 continue
 
             weights = self._compute_weights(history, assets)

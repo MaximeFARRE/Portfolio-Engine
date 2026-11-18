@@ -281,6 +281,7 @@ def test_compare_hub_assets_service(
 def test_compare_api_endpoint(
     monkeypatch: pytest.MonkeyPatch, memory_store: DataStore
 ) -> None:
+    monkeypatch.setattr(memory_store, "ensure_market_data", lambda *a, **k: None)
     monkeypatch.setattr(
         "portfolio_engine.data.store.get_default_datastore",
         lambda *a, **kw: memory_store,

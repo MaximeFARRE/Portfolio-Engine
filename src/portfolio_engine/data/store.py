@@ -825,6 +825,18 @@ class DataStore:
             if len(s_raw) < 2:
                 raise ValueError(f"Insufficient price points for symbol: {sym}")
             actions = self.get_corporate_actions(sym, start=start, end=end)
+            bars = self.get_market_bars(sym, start=start, end=end)
+            providers = set(bars["provider"].unique())
+            if "yahoo" in providers:
+                if providers != {"yahoo"}:
+                    raise ValueError(
+                        f"Mixed price bases for {sym}: Yahoo split-adjusted "
+                        "prices cannot be combined with other providers."
+                    )
+                # Yahoo Close and dividends are already split-adjusted, even
+                # with auto_adjust=False. Keep the stored split audit records,
+                # but never apply those splits again to the return series.
+                actions = actions.loc[actions["action_type"] != "split"]
             tr = compute_total_return_series(
                 s_raw, actions, initial_value=float(s_raw.iloc[0])
             )

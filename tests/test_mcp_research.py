@@ -15,9 +15,10 @@ from portfolio_engine.strategies.registry import StrategyRegistry
 
 
 @pytest.fixture
-def research_store() -> DataStore:
+def research_store(monkeypatch: pytest.MonkeyPatch) -> DataStore:
     """Provide isolated in-memory DataStore populated with 5 years of daily data."""
     store = DataStore(":memory:")
+    monkeypatch.setattr(store, "ensure_market_data", lambda *a, **k: None)
     symbols = ["SPY", "TLT", "GLD"]
     for s in symbols:
         store.insert_instruments(

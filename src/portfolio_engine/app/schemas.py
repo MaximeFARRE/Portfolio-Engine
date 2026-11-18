@@ -113,7 +113,10 @@ class AssetUniverseRequest(BaseModel):
         if len(symbols) != len(set(symbols)):
             raise ValueError("portfolio asset tickers must be unique")
         risky_assets = [symbol for symbol in symbols if symbol != "CASH"]
-        if len(risky_assets) < 2:
+        if len(risky_assets) < 2 and not (
+            len(risky_assets) == 1
+            and risky_assets[0] in {"MS139003", "LQQ-FR", "DBPG-DE"}
+        ):
             raise ValueError("portfolio requires at least two distinct risky assets")
         if sum(asset.min_weight for asset in configs) > 1.0 + 1e-12:
             raise ValueError("sum of minimum weights must not exceed one")
@@ -751,6 +754,7 @@ class BacktestResponse(BaseModel):
     train_end_date: str | None = None
     evaluation_start_date: str
     data_source: str
+    base_currency: str = "USD"
     execution_price_convention: str
     total_return_convention: str
     data_start_date: str

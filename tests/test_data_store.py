@@ -20,6 +20,48 @@ from portfolio_engine.data import (
 )
 
 
+@pytest.mark.parametrize("provider", ["yahoo", "test_raw"])
+@pytest.mark.parametrize("split", [2.0, 0.5])
+def test_aligned_returns_apply_splits_once_and_keep_dividends(
+    provider: str, split: float
+) -> None:
+    store = DataStore(":memory:")
+    dates = pd.date_range("2024-01-02", periods=3, tz="UTC")
+    # Adjusted price 50 -> 49 with a dividend of 1 is a flat total return.
+    prices = [50.0 if provider == "yahoo" else 50.0 * split, 49.0, 50.0]
+    store.insert_market_bars([
+        MarketBar("TEST", dt.to_pydatetime(), p, p, p, p, 100, provider)
+        for dt, p in zip(dates, prices, strict=True)
+    ])
+    # Raw-price dividends are expressed per pre-split share in this convention.
+    store.insert_corporate_actions([
+        CorporateAction("TEST", dates[1].to_pydatetime(), "split", split, provider),
+        CorporateAction(
+            "TEST", dates[1].to_pydatetime(), "dividend",
+            1.0 if provider == "yahoo" else split, provider,
+        ),
+    ])
+    _, tr = store.get_aligned_prices(
+        "TEST", "2024-01-02", "2024-01-05", ensure_cached=False
+    )
+    assert tr["TEST"].iloc[1] / tr["TEST"].iloc[0] == pytest.approx(1.0)
+    assert tr["TEST"].iloc[2] / tr["TEST"].iloc[1] == pytest.approx(50 / 49)
+    assert len(store.get_corporate_actions("TEST")) == 2
+
+
+def test_aligned_prices_reject_mixed_yahoo_price_bases() -> None:
+    store = DataStore(":memory:")
+    dates = pd.date_range("2024-01-02", periods=2, tz="UTC")
+    store.insert_market_bars([
+        MarketBar("TEST", dates[0].to_pydatetime(), 100, 100, 100, 100, 1, "raw"),
+        MarketBar("TEST", dates[1].to_pydatetime(), 50, 50, 50, 50, 1, "yahoo"),
+    ])
+    with pytest.raises(ValueError, match="Mixed price bases"):
+        store.get_aligned_prices(
+            "TEST", "2024-01-02", "2024-01-04", ensure_cached=False
+        )
+
+
 def test_data_store_initialization_and_instrument_roundtrip() -> None:
     store = DataStore()
     instruments = [

@@ -485,6 +485,39 @@ def create_mcp_server(
                     }
                 )
 
+            has_factset = data_store._conn.execute(
+                "SELECT count(*) FROM information_schema.tables "
+                "WHERE table_name = 'factset_history'"
+            ).fetchone()[0]
+            if has_factset:
+                rows = data_store._conn.execute(
+                    """SELECT symbol, COUNT(*), MIN(observation_date),
+                    MAX(observation_date) FROM factset_history
+                    GROUP BY symbol ORDER BY symbol"""
+                ).fetchall()
+                for symbol, count, first, last in rows:
+                    is_index = symbol == "MS139003"
+                    instruments.append(
+                        {
+                            "symbol": symbol,
+                            "name": (
+                                "FactSet World x2 (non-tradable index proxy)"
+                                if is_index else f"FactSet {symbol} (ETF x2)"
+                            ),
+                            "asset_class": "index proxy" if is_index else "etf",
+                            "currency": "USD" if is_index else "EUR",
+                            "exchange": "FactSet",
+                            "isin": None,
+                            "observations": count,
+                            "first_date": str(first),
+                            "last_date": str(last),
+                            "warning": (
+                                "Gross total return; proxy; trading sessions and "
+                                "price adjustments unverified"
+                            ),
+                        }
+                    )
+
             audit.record(
                 tool_name=tool_name,
                 role=active_role.name,

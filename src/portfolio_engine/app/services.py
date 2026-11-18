@@ -448,6 +448,12 @@ def load_aligned_prices(
 ) -> pd.DataFrame:
     """Load and inner-align daily adjusted prices for given tickers."""
     unique_tickers = list(dict.fromkeys(tickers))
+    from portfolio_engine.data.factset_store import FACTSET_SYMBOLS
+
+    if set(unique_tickers) & FACTSET_SYMBOLS:
+        return load_aligned_market_and_total_return_prices(
+            unique_tickers, start_date, end_date
+        )[1]
     series = [
         load_yahoo_adjusted_close(ticker, start_date, end_date)
         for ticker in unique_tickers
@@ -466,6 +472,18 @@ def load_aligned_market_and_total_return_prices(
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Load common raw execution and adjusted total-return price calendars."""
     unique_tickers = list(dict.fromkeys(tickers))
+    from portfolio_engine.data.factset_store import (
+        FACTSET_SYMBOLS,
+        load_factset_universe,
+    )
+
+    if set(unique_tickers) & FACTSET_SYMBOLS:
+        from portfolio_engine.data.store import get_default_datastore
+
+        market, total, _, _ = load_factset_universe(
+            get_default_datastore()._conn, unique_tickers, start_date, end_date
+        )
+        return market, total
     market_prices = pd.concat(
         [load_yahoo_close(ticker, start_date, end_date) for ticker in unique_tickers],
         axis=1,
@@ -494,9 +512,10 @@ def studio_rebalance_signals(
     prices: pd.DataFrame,
     weights: dict[str, float],
     rebalance_frequency: str,
+    currency: str = "USD",
 ) -> dict[pd.Timestamp, Allocation]:
     """Create explicit close signals for next-observation target execution."""
-    instruments = {ticker: Instrument(ticker) for ticker in prices.columns}
+    instruments = {ticker: Instrument(ticker, currency) for ticker in prices.columns}
     risky_weights = {
         instruments[ticker]: float(weights[ticker]) for ticker in prices.columns
     }
@@ -1091,6 +1110,8 @@ def run_studio_analysis(request: BacktestRequest) -> BacktestResponse:
     This service estimates optimizer inputs and evaluates the resulting allocation
     over the same requested window. It is not an out-of-sample backtest.
     """
+    from portfolio_engine.data.factset_store import FACTSET_SYMBOLS
+
     risky_tickers = _risky_tickers(request)
     all_tickers = list(risky_tickers)
     if request.benchmark and request.benchmark not in all_tickers:
@@ -1099,6 +1120,14 @@ def run_studio_analysis(request: BacktestRequest) -> BacktestResponse:
     market_prices, total_return_prices = load_aligned_market_and_total_return_prices(
         all_tickers, request.start_date, request.end_date
     )
+    uses_factset = bool(set(all_tickers) & FACTSET_SYMBOLS)
+    factset_snapshot = None
+    if uses_factset:
+        from portfolio_engine.data.store import get_default_datastore
+        factset_snapshot = get_default_datastore()._conn.execute(
+            "SELECT snapshot_id FROM factset_snapshots"
+        ).fetchone()[0]
+    currency = "EUR" if uses_factset and "MS139003" not in all_tickers else "USD"
     evaluation_market_prices = market_prices
     evaluation_total_return_prices = total_return_prices
     train_end_date: str | None = None
@@ -1158,7 +1187,7 @@ def run_studio_analysis(request: BacktestRequest) -> BacktestResponse:
     portfolio_result = run_backtest(
         prices=asset_market_prices,
         signals=studio_rebalance_signals(
-            asset_market_prices, weights_dict, request.rebalance_frequency
+            asset_market_prices, weights_dict, request.rebalance_frequency, currency
         ),
         initial_cash=request.initial_capital,
         execution_config=ExecutionConfig(
@@ -1179,6 +1208,7 @@ def run_studio_analysis(request: BacktestRequest) -> BacktestResponse:
             annual_cash_rate=request.risk_free_rate,
         ),
         total_return_prices=asset_total_return_prices,
+        base_currency=currency,
     )
     portfolio_nav = portfolio_result.nav
     final_weights = _portfolio_weights_at_last_mark(
@@ -1214,9 +1244,11 @@ def run_studio_analysis(request: BacktestRequest) -> BacktestResponse:
                 benchmark_market_prices,
                 {request.benchmark: 1.0},
                 "none",
+                currency,
             ),
             initial_cash=request.initial_capital,
             total_return_prices=benchmark_total_return_prices,
+            base_currency=currency,
         ).nav
         bench_kpis = compute_kpis(bench_nav, request.risk_free_rate)
         bench_dd = drawdown_series(simple_returns(bench_nav).dropna())
@@ -1633,9 +1665,28 @@ def run_studio_analysis(request: BacktestRequest) -> BacktestResponse:
         evaluation_mode=request.evaluation_mode,
         train_end_date=train_end_date,
         evaluation_start_date=portfolio_nav.index[0].strftime("%Y-%m-%d"),
-        data_source="Yahoo Finance (unversioned)",
-        execution_price_convention="Yahoo raw Close; next-observation execution",
-        total_return_convention="Yahoo adjusted Close proxy; distributions reinvested",
+        data_source=(
+            f"FactSet {factset_snapshot} ({currency})"
+            + ("; World x2: indice non négociable" if "MS139003" in all_tickers else "")
+            if uses_factset
+            else "Yahoo Finance (unversioned)"
+        ),
+        base_currency=currency,
+        execution_price_convention=(
+            (
+                "Indice non négociable utilisé comme proxy; séance suivante"
+                if "MS139003" in all_tickers
+                else "FactSet proxy; volume positif, jours ouvrés; séance suivante; "
+                     "calendrier et ajustements non validés"
+            )
+            if uses_factset
+            else "Yahoo raw Close; next-observation execution"
+        ),
+        total_return_convention=(
+            "FactSet Gross Total Return; réinvestissement"
+            if uses_factset
+            else "Yahoo adjusted Close proxy; distributions reinvested"
+        ),
         data_start_date=market_prices.index[0].strftime("%Y-%m-%d"),
         data_end_date=market_prices.index[-1].strftime("%Y-%m-%d"),
         assumptions=AnalysisAssumptions(
@@ -3892,9 +3943,13 @@ def list_hub_assets_service(data_store: Any | None = None) -> list[HubAssetItem]
         "SELECT symbol FROM instruments"
     ).fetchall()
     if not existing_symbols_rows:
+        from portfolio_engine.data.factset_store import FACTSET_SYMBOLS
+
         records_to_insert = []
         for item in ASSET_DATABASE:
             sym = item.ticker.upper()
+            if sym in FACTSET_SYMBOLS:
+                continue
             meta = ASSET_METADATA_REGISTRY.get(sym, {})
             records_to_insert.append(
                 InstrumentRecord(
