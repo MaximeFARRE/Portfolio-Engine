@@ -19,6 +19,8 @@ def _json_ready(value):
         return {field.name: _json_ready(getattr(value, field.name)) for field in fields(value)}
     if isinstance(value, dict):
         return {key: _json_ready(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_ready(item) for item in value]
     return value
 
 
@@ -33,6 +35,8 @@ def main() -> None:
     optimizer.add_argument("config", type=Path)
     search = commands.add_parser("strategy-search", help="Search strategies with separate research, validation and test periods")
     search.add_argument("config", type=Path)
+    validation = commands.add_parser("validate", help="Run chronological validation and robustness diagnostics")
+    validation.add_argument("config", type=Path)
     strategies = commands.add_parser("strategies", help="Discover strategy families")
     action = strategies.add_subparsers(dest="action", required=True)
     action.add_parser("list")
@@ -81,6 +85,11 @@ def main() -> None:
             from portfolio_engine.strategy_lab.strategy_optimization import search_strategies
             config = json.loads(args.config.read_text(encoding="utf-8"))
             print(json.dumps(_json_ready(search_strategies(**config)), allow_nan=False))
+            return
+        if args.command == "validate":
+            from portfolio_engine.strategy_lab.validation import validate_strategy
+            config = json.loads(args.config.read_text(encoding="utf-8"))
+            print(json.dumps(_json_ready(validate_strategy(**config)), allow_nan=False))
             return
         result = run_backtest(**json.loads(args.config.read_text(encoding="utf-8")))
         output = {

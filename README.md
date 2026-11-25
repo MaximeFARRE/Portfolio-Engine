@@ -161,3 +161,22 @@ Les données courantes restent exploratoires, non point-in-time, et une étude n
 | [Références](docs/references.md) | Projets open source et critères de réutilisation |
 
 Les exemples exécutables et les schémas générés compléteront ces documents au fur et à mesure. Ne pas créer de documentation redondante.
+
+### Validation et robustesse
+
+`uv run pe validate validation.json` ou `validation.validate_strategy(**config)` accepte les mêmes `base_config`, `space` et `periods` que `strategy-search`. Ajouter ces options au niveau supérieur selon l'étude :
+
+| Option | Exemple et usage |
+|---|---|
+| `search` | `{"objectives":["cagr","max_drawdown"]}` transmet les options au Strategy Optimizer. |
+| `walk_forward` | `{"train_size":252,"validation_size":126,"test_size":63,"expanding":true}` fixe les tailles en séances. Chaque fenêtre sélectionne sur deux segments passés, puis évalue sur un segment suivant dans la période de validation. Les fenêtres fixes utilisent `expanding:false`. |
+| `label_horizon`, `embargo` | Suppriment respectivement les observations terminales potentiellement chevauchantes et ajoutent un tampon, en séances. Les deux sont nuls par défaut. En walk-forward, le tampon espace aussi les évaluations. Chaque entraînement est exclusivement antérieur à son évaluation. |
+| `stress_periods`, `subperiods` | Dictionnaires `{"nom":["AAAA-MM-JJ","AAAA-MM-JJ"]}` à l'intérieur d'une période de développement, pour rejouer la règle retenue et produire métriques, base 100 et drawdown. |
+| `sensitivity` | `{"fee_rates":[0,0.001],"frequencies":["monthly","quarterly"]}` rejoue le produit des scénarios sur la validation. L'étude fournit également les médianes par valeur et les essais qui diffèrent du choix par un seul paramètre. |
+| `bootstrap` | `{"block_size":10,"simulations":500,"seed":0}` simule des trajectoires en rééchantillonnant des blocs circulaires de rendements réalisés. Renvoie quantiles par horizon et distribution terminale. Les blocs conservent une dépendance locale et supposent un historique représentatif. |
+| `selection_diagnostics` | `{"complete_cohort":true,"n_blocks":8}` demande le PBO CSCV si la grille entière, préétablie, fournit des séries distinctes et synchronisées. DSR exige aussi `dsr_assumptions:true`, réservé à des rendements approximativement indépendants et un nombre d'essais défendable. FFN utilise le nombre brut de variantes et le gagnant par Sharpe en recherche. Les diagnostics indéfinis indiquent leur motif. |
+| `evaluate_final` | `true` évalue une seule fois la configuration retenue après les diagnostics. Par défaut, la période finale reste intacte. |
+
+Pour une allocation réoptimisée avec Skfolio, utiliser `base_config.allocation_optimizer`, par exemple `{"method":"min_variance","lookback":63,"frequency":"monthly"}`, et scinder l'espace par `allocation_optimizer.method`, `allocation_optimizer.lookback` ou `allocation_optimizer.frequency`. Les clés de `initial_weights` fixent alors l'univers, tandis que Skfolio calcule les poids. Les options usuelles de devise, coûts, disponibilité et proxys s'appliquent.
+
+Chaque simulation redémarre en trésorerie et traite son initialisation dans sa propre fenêtre. Les fenêtres walk-forward utilisent la chronologie des séances de développement, y compris les éventuelles séances intermédiaires entre recherche et validation. Un PBO CSCV mesure le biais de sélection et ne constitue pas un walk-forward. Les diagnostics de sélection sont refusés avec des labels chevauchants, une recherche adaptative ou une grille incomplète. Les sous-périodes, stress et variantes de frais restent descriptifs. Le module préserve les avertissements sur les données révisées ou les proxys et ne déclare aucun résultat scientifiquement validé. La protection du test final entre plusieurs appels dépend du protocole de recherche.

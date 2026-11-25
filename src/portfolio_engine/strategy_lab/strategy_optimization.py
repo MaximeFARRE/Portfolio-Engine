@@ -44,10 +44,16 @@ def _parameters(base, space):
     if not space:
         raise ValueError('Search space must not be empty')
     for path, choices in space.items():
-        allowed = (path in {'strategy.name', 'strategy.frequency', 'rebalance'}
+        allowed = (path in {'strategy.name', 'strategy.frequency', 'rebalance',
+                            'allocation_optimizer.method', 'allocation_optimizer.lookback',
+                            'allocation_optimizer.frequency'}
                    or path.startswith('strategy.params.') or path.startswith('initial_weights.'))
         if not allowed or path.count('.') > 2:
             raise ValueError(f'Unsupported parameter path: {path}')
+        if 'allocation_optimizer' in base and not path.startswith('allocation_optimizer.'):
+            raise ValueError('Search rolling allocations through allocation_optimizer parameters')
+        if path.startswith('allocation_optimizer.') and 'allocation_optimizer' not in base:
+            raise ValueError('Rolling allocation search requires allocation_optimizer in base_config')
         if path.startswith('initial_weights.') and path.split('.')[1] not in base.get('initial_weights', {}):
             raise ValueError('Search cannot change the asset universe')
         if not isinstance(choices, list) or not choices:
@@ -88,13 +94,25 @@ def _satisfies(metrics, rule):
             and (value <= rule['value'] if rule['op'] == '<=' else value >= rule['value']))
 
 
+def _run_candidate(config, start, end):
+    if "allocation_optimizer" not in config:
+        return run_backtest(**config, start=start, end=end)
+    from portfolio_engine.strategy_lab.optimization import historical_backtest
+
+    settings = dict(config)
+    optimizer = settings.pop("allocation_optimizer")
+    settings["assets"] = list(settings.pop("initial_weights"))
+    return historical_backtest(**settings, **optimizer, start=start, end=end)
+
+
 def search_strategies(base_config: dict, space: dict, periods: dict, *, objectives=None,
                       constraints=None, method: str = 'grid', n_trials: int | None = None,
-                      seed: int = 0, risk_free: float = 0.0, annualization: int = 252) -> dict:
+                      seed: int = 0, risk_free: float = 0.0, annualization: int = 252,
+                      evaluate_test: bool = True) -> dict:
     """Search research/validation only; evaluate one selected candidate on test.
 
     Each split is an independent fresh-cash simulation, without pre-split warmup.
-    The final test is executed once after selection; repeated studies are not a
+    When enabled, the final test runs once after selection; studies are not a
     persistent holdout quarantine. All candidate outcomes are returned.
     """
     started = perf_counter()
@@ -126,7 +144,7 @@ def search_strategies(base_config: dict, space: dict, periods: dict, *, objectiv
             candidate = _candidate(base_config, values)
             for phase in ('research', 'validation'):
                 start, end = ranges[phase]
-                result = run_backtest(**candidate, start=start.isoformat(), end=end.isoformat())
+                result = _run_candidate(candidate, start.isoformat(), end.isoformat())
                 info = result.metadata
                 fingerprint = info.get('input_hash_sha256')
                 if not fingerprint:
@@ -191,11 +209,11 @@ def search_strategies(base_config: dict, space: dict, periods: dict, *, objectiv
     frontier_ids = {x['id'] for x in frontier}
     selection = next((x for x in ranking if x['id'] in frontier_ids), None)
     final = None
-    if selection is not None:
+    if selection is not None and evaluate_test:
         candidate = _candidate(base_config, selection['parameters'])
         start, end = ranges['test']
         try:
-            result = run_backtest(**candidate, start=start.isoformat(), end=end.isoformat())
+            result = _run_candidate(candidate, start.isoformat(), end.isoformat())
             metrics = dict(analyze(result, risk_free=risk_free, annualization=annualization).metrics)
             metrics['max_exposure'] = None if result.exposure is None else float(result.exposure.max())
             metrics['min_exposure'] = None if result.exposure is None else float(result.exposure.min())
@@ -219,7 +237,8 @@ def search_strategies(base_config: dict, space: dict, periods: dict, *, objectiv
             'objectives': {x: DIRECTIONS[x] for x in objectives}, 'constraints': constraints,
             'trials': records, 'ranking': [x['id'] for x in ranking],
             'pareto': [x['id'] for x in frontier], 'selected': None if selection is None else selection['id'],
-            'final_test': final, 'provenance': provenance, 'heatmap_cells': cells, 'sensitivity': sensitivity,
+            'final_test': final, 'evaluate_test': evaluate_test, 'provenance': provenance,
+            'heatmap_cells': cells, 'sensitivity': sensitivity,
             'duration_seconds': perf_counter() - started,
             'limitations': ['Separate fresh-cash splits; no pre-split warmup.',
                             'Final test is not quarantined across repeated studies.',
