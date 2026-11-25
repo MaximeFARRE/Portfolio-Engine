@@ -12,8 +12,24 @@ def main() -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     backtest = commands.add_parser("backtest", help="Run a backtest from a JSON file")
     backtest.add_argument("config", type=Path)
+    strategies = commands.add_parser("strategies", help="Discover strategy families")
+    action = strategies.add_subparsers(dest="action", required=True)
+    action.add_parser("list")
+    describe = action.add_parser("describe")
+    describe.add_argument("name")
     args = parser.parse_args()
     try:
+        if args.command == "strategies":
+            from portfolio_engine.strategy_lab.strategies import PARAMETERS, STRATEGIES
+            if args.action == "list":
+                print(json.dumps(STRATEGIES))
+            else:
+                print(json.dumps({"name": args.name, "description": STRATEGIES[args.name],
+                                  "parameters": PARAMETERS[args.name],
+                                  "frequency": ["daily", "weekly", "monthly", "quarterly"],
+                                  "availability_lag": 1, "constraints": ["max_weights", "min_exposure", "max_exposure"],
+                                  "config": "See README for inputs and availability requirements"}))
+            return
         result = run_backtest(**json.loads(args.config.read_text(encoding="utf-8")))
         output = {
             "nav": json.loads(result.nav.to_json(date_format="iso")),

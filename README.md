@@ -51,7 +51,29 @@ print(result.nav.tail(), result.transactions)
 
 La même configuration peut être enregistrée en JSON et exécutée avec `uv run pe backtest config.json`. Le JSON contient les arguments nommés ci-dessus : `{"initial_weights":{"MSCI_WORLD_NET_USD":1.0},"start":"2020-01-01","end":"2024-12-31","currency":"USD","allow_index_proxy":true}`. La commande renvoie les historiques en JSON et un code non nul en cas d'erreur.
 
-L'allocation initiale est supposée connue avant la première séance et exécutée à sa clôture. `decisions={"2024-01-03": {"ASSET_A": 0.2, "ASSET_B": 0.8}}` indique des poids décidés à cette clôture, exécutés à la clôture de la séance suivante. Le calcul et la disponibilité du signal restent sous la responsabilité de l'appelant. `rebalance="monthly"`, `"quarterly"` ou `"yearly"` restaure les poids initiaux à la séance suivant la dernière observation de la période ; une collision avec une décision explicite est refusée. Le résidu de poids est de la trésorerie non rémunérée.
+### Stratégies et disponibilité des signaux
+
+`uv run pe strategies list` énumère les familles ; `uv run pe strategies describe sma` affiche ses paramètres et les options communes. Pour exécuter une stratégie, ajouter au JSON du backtest, par exemple :
+
+```json
+{
+  "initial_weights": {"MSCI_WORLD_NET_USD": 1.0},
+  "start": "2020-01-01", "end": "2024-12-31", "currency": "USD",
+  "allow_index_proxy": true,
+  "availability": "assumed_next_session",
+  "strategy": {"name": "sma", "frequency": "monthly", "params": {"window": 50}}
+}
+```
+
+Python utilise les mêmes arguments : `run_backtest(..., strategy={"name": "sma", "params": {"window": 50}}, availability="assumed_next_session")`. Les familles sont `buy_hold`, `equal_weight`, `fixed_allocation`, `sma`, `ema`, `absolute_momentum`, `relative_momentum`, `dual_momentum`, `volatility_targeting` et `leveraged_rotation`.
+
+Les décisions sont prises quotidiennement ou à la première observation de chaque semaine, mois ou trimestre. Leurs poids sont exécutés à l'observation suivante, une seule fois. Les stratégies actives restent en espèces pendant l'initialisation. Par défaut, chaque décision utilise uniquement les observations jusqu'à la séance précédente ; `strategy.availability_lag` peut imposer un délai plus long. Cette hypothèse conservatrice **ne prouve pas** la date de publication historique et ne corrige pas les révisions. Les stratégies actives et les décisions manuelles exigent donc `availability="assumed_next_session"` et restent des recherches exploratoires, non point-in-time. Aucune option ne les présente comme historiquement vérifiées.
+
+SMA et EMA comparent le premier actif à sa moyenne ; momentum absolu teste son rendement sur `window` séances ; momentum relatif choisit le meilleur actif ; Dual Momentum n'investit dans ce gagnant que si son rendement absolu dépasse `threshold`, avec `absolute_window` configurable. Volatility Targeting utilise la volatilité échantillonnale annualisée des rendements, plafonne l'allocation avec `max_allocation` et revient en espèces si la volatilité est nulle. Pour la rotation, les deux clés de `initial_weights` définissent dans l'ordre les ETF x1 et x2 ; les deux historiques doivent être réels et distincts. Le premier actif fournit le signal de momentum. La rotation exige les facteurs explicites 1 et 2, ainsi que les métadonnées Financial Data Engine `instrument_type="etf"`, `leverage_factor` et, pour le x2, `leverage_reset="daily"`. Si elles manquent, elle est bloquée : un indice proxy ne prouve pas l'existence d'un ETF à levier. Les facteurs d'exposition passés par `leverage` sont distincts des pondérations du capital.
+
+Dans `strategy`, `max_weights`, `min_exposure` et `max_exposure` contrôlent les allocations cibles ; une contrainte impossible provoque une erreur. Les limites d'exposition exigent des facteurs `leverage` pour chaque actif. Elles s'appliquent aux décisions produites, pas à la phase d'initialisation en espèces des stratégies actives, et ne garantissent pas leur respect entre deux décisions lorsque les poids dérivent. Les paramètres `window`, `threshold`, `allocation`, `target_volatility` et `annualization` sont proposés selon la famille ; les paramètres non applicables sont refusés. Les fenêtres se calculent uniquement sur la période fournie : prévoir assez d'historique pour l'initialisation.
+
+L'allocation initiale d'un backtest sans stratégie active est supposée connue avant la première séance et exécutée à sa clôture. `decisions={"2024-01-03": {"ASSET_A": 0.2, "ASSET_B": 0.8}}` indique des poids décidés à cette clôture, exécutés à la clôture de la séance suivante ; ces décisions manuelles exigent aussi `availability="assumed_next_session"`. Le calcul et la disponibilité du signal restent sous la responsabilité de l'appelant. `rebalance="monthly"`, `"quarterly"` ou `"yearly"` restaure les poids initiaux à la séance suivant la dernière observation de la période ; une collision avec une décision explicite est refusée. Le résidu de poids est de la trésorerie non rémunérée.
 
 `fee_rate` est un coût proportionnel à chaque achat et vente, zéro par défaut ; les parts fractionnaires sont permises. `leverage={"ASSET_A": 1, "ASSET_B": 2}` précise le facteur d'exposition de chaque actif et ne modifie pas ses rendements. Sans facteurs explicites pour tous les actifs, l'exposition n'est pas calculée. Pour une exposition actions, préciser par exemple zéro pour un actif sans exposition actions. Le résultat contient NAV, liquidités, positions, poids effectifs, transactions et commissions, exposition, benchmark et hypothèses. Le benchmark est un indice normalisé sans frais ; il ne constitue pas une simulation de portefeuille investissable.
 

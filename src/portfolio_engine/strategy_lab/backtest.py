@@ -156,6 +156,8 @@ def run_backtest(
     initial_cash: float = 1_000_000.0,
     leverage: Mapping[str, float] | None = None,
     allow_index_proxy: bool = False,
+    strategy: Mapping | None = None,
+    availability: str | None = None,
 ) -> BacktestResult:
     """Read Data Engine levels and simulate; dates are inclusive ISO dates.
 
@@ -187,11 +189,40 @@ def run_backtest(
     levels = levels.loc[:, ids]
     asset_levels = levels.loc[:, list(initial_weights)]
     benchmark_levels = levels[benchmark] if benchmark else None
-    result = _simulate(asset_levels, initial_weights, decisions=decisions, rebalance=rebalance,
+    effective_initial = _weights(initial_weights, list(initial_weights))
+    if decisions is not None and availability != "assumed_next_session":
+        raise ValueError("Manual decisions require availability='assumed_next_session'; verify their inputs independently")
+    if strategy is not None:
+        from portfolio_engine.strategy_lab.strategies import PASSIVE, generate_targets
+
+        if decisions is not None or rebalance is not None:
+            raise ValueError("A strategy cannot be combined with manual decisions or rebalance")
+        spec = dict(strategy)
+        name = spec.pop("name")
+        if name not in PASSIVE and availability != "assumed_next_session":
+            raise ValueError("Active strategies require availability='assumed_next_session'; current data is not point-in-time")
+        if name == "leveraged_rotation":
+            assets = list(initial_weights)
+            if len(assets) != 2 or leverage != {assets[0]: 1, assets[1]: 2}:
+                raise ValueError("Rotation requires explicit x1 and x2 exposure factors")
+            for asset, factor in zip(assets, (1, 2)):
+                info = metadata[asset]
+                details = info.get("metadata") or {}
+                if (info.get("kind") != "market" or details.get("instrument_type") != "etf"
+                        or details.get("leverage_factor") != factor
+                        or (factor == 2 and details.get("leverage_reset") != "daily")):
+                    raise ValueError(f"ETF identity, leverage and daily reset must be verified in Data Engine metadata: {asset}")
+        if name == "equal_weight":
+            effective_initial = {asset: 1 / len(initial_weights) for asset in initial_weights}
+        if name not in PASSIVE:
+            effective_initial = dict.fromkeys(initial_weights, 0.0)
+        decisions = generate_targets(asset_levels, name, initial_weights, exposure_factors=leverage, **spec)
+    result = _simulate(asset_levels, effective_initial, decisions=decisions, rebalance=rebalance,
                        fee_rate=fee_rate, initial_cash=initial_cash, leverage=leverage,
                        benchmark=benchmark_levels)
     result.metadata.update({"series": metadata, "start": start, "end": end, "currency": currency, "benchmark": benchmark,
                             "index_proxy": allow_index_proxy,
+                            "strategy": dict(strategy) if strategy else None, "availability": availability,
                             "input_hash_sha256": hashlib.sha256(pd.util.hash_pandas_object(levels, index=True).values.tobytes()).hexdigest(),
-                            "warning": "Historical levels may be revised; index proxies are not executable prices."})
+                            "warning": "Publication timing and revisions are not verified point-in-time; index proxies are not executable prices."})
     return result
