@@ -126,6 +126,30 @@ Les bornes `min_weights` et `max_weights` sont des scalaires ou dictionnaires pa
 
 En mode historique, la première allocation attend `lookback` rendements ; à chaque décision mensuelle, trimestrielle ou annuelle, l'estimation s'arrête à la séance précédente et BT exécute à la séance suivante. La trésorerie reste non investie pendant l'initialisation. Les contraintes de turnover historique sont refusées : le moteur devrait connaître les poids effectifs avant chaque transaction, et non réutiliser les dernières cibles. Le mode historique exige `availability="assumed_next_session"` et reste exploratoire, non point-in-time. Les données sont vérifiées avant et après optimisation pour détecter une modification pendant le run, mais aucun instantané des données n'est sauvegardé. Les résultats historiques ne prouvent ni robustesse ni performance hors échantillon.
 
+### Recherche de paramètres de stratégie
+
+`search_strategies` utilise les backtests BT et Performance Analytics existants. La grille évalue toutes les combinaisons ; `method="optuna"`, avec `n_trials` et `seed`, utilise un échantillonneur TPE séquentiel. Exemple de fichier `recherche.json` pour `uv run pe strategy-search recherche.json` :
+
+```json
+{
+  "base_config": {"initial_weights":{"MSCI_WORLD_NET_USD":1}, "currency":"USD",
+    "allow_index_proxy":true, "availability":"assumed_next_session",
+    "strategy":{"name":"sma", "frequency":"monthly"}},
+  "space": {"strategy.params.window":[20,40,80]},
+  "periods": {"research":["2020-01-01","2021-12-31"],
+    "validation":["2022-01-01","2023-12-31"], "test":["2024-01-01","2024-12-31"]},
+  "objectives":["sharpe","max_drawdown"]
+}
+```
+
+En Python : `search_strategies(base_config, space, periods, objectives=[...])`. Les clés de l'espace peuvent viser `strategy.name`, `strategy.frequency`, `strategy.params.<paramètre>`, `initial_weights.<actif>` ou `rebalance`, avec une liste de valeurs scalaires par clé. L'univers et les périodes ne sont pas des paramètres de recherche. Les combinaisons impossibles sont conservées comme échecs, sans correction silencieuse.
+
+Objectifs : `cagr`, `sharpe`, `sortino`, `calmar`, `max_drawdown` (négatif, maximisé), `turnover`, `turnover_annualized`, `rebalance_dates` et `rebalance_dates_annualized` (minimisés). `constraints` accepte des règles comme `{"metric":"max_drawdown","op":">=","value":-0.3}` ; elles sont vérifiées en recherche et validation. Les expositions minimales ou maximales réalisées peuvent aussi être contraintes avec `min_exposure` / `max_exposure` lorsque les facteurs sont renseignés.
+
+Chaque période redémarre en trésorerie, sans historique préalable pour initialiser les indicateurs. Parmi les essais admissibles, le front de Pareto est établi sur la validation ; la sélection privilégie ensuite le meilleur pire rang entre objectifs et périodes de recherche/validation, avec l'identifiant pour départager. Optuna utilise aussi la validation pour proposer les essais : elle sert donc à la sélection, pas à une estimation indépendante. Le test final est exécuté une seule fois après la sélection et ne modifie jamais celle-ci. Les résultats comprennent tous les essais et erreurs, les paramètres, métriques, avertissements et empreintes, les rangs, le front, les cellules pour heatmaps et les médianes de sensibilité. Les contraintes du test final sont rapportées sans nouvelle sélection. Rediriger le JSON dans un fichier pour conserver l'étude ; le système ne met pas le test final en quarantaine entre études répétées.
+
+Les données courantes restent exploratoires, non point-in-time, et une étude ne devient pas robuste simplement parce qu'elle obtient le meilleur rang. Sur ce Mac, une grille réelle de trois fenêtres SMA et sept backtests a pris environ 0,7 s ; quatre essais Optuna ont pris environ 0,9 s sur les mêmes périodes. Il s'agit d'une mesure ponctuelle, pas d'un benchmark comparatif ; Optuna peut répéter une combinaison et ses premiers essais servent à l'initialisation du modèle.
+
 ## Documentation
 | Document | Usage |
 |---|---|

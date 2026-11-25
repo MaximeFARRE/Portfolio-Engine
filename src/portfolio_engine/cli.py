@@ -31,6 +31,8 @@ def main() -> None:
     analytics.add_argument("config", type=Path)
     optimizer = commands.add_parser("optimize", help="Optimize or historically reoptimize from JSON")
     optimizer.add_argument("config", type=Path)
+    search = commands.add_parser("strategy-search", help="Search strategies with separate research, validation and test periods")
+    search.add_argument("config", type=Path)
     strategies = commands.add_parser("strategies", help="Discover strategy families")
     action = strategies.add_subparsers(dest="action", required=True)
     action.add_parser("list")
@@ -74,6 +76,11 @@ def main() -> None:
                 print(json.dumps(_json_ready(output), allow_nan=False))
             else:
                 raise ValueError("mode must be single or historical")
+            return
+        if args.command == "strategy-search":
+            from portfolio_engine.strategy_lab.strategy_optimization import search_strategies
+            config = json.loads(args.config.read_text(encoding="utf-8"))
+            print(json.dumps(_json_ready(search_strategies(**config)), allow_nan=False))
             return
         result = run_backtest(**json.loads(args.config.read_text(encoding="utf-8")))
         output = {

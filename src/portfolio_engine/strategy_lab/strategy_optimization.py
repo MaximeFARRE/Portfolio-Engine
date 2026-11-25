@@ -1,0 +1,226 @@
+"""Bounded, chronological strategy parameter search using the existing engine."""
+
+from copy import deepcopy
+from datetime import date
+from itertools import product
+import math
+from time import perf_counter
+
+import optuna
+import pandas as pd
+
+from portfolio_engine.strategy_lab.analytics import analyze
+from portfolio_engine.strategy_lab.backtest import run_backtest
+
+
+DIRECTIONS = {
+    'cagr': 'maximize', 'sharpe': 'maximize', 'sortino': 'maximize',
+    'calmar': 'maximize', 'max_drawdown': 'maximize',
+    'turnover': 'minimize', 'turnover_annualized': 'minimize',
+    'rebalance_dates': 'minimize', 'rebalance_dates_annualized': 'minimize',
+}
+CONSTRAINT_METRICS = set(DIRECTIONS) | {'total_return', 'volatility', 'turnover', 'rebalance_dates',
+                                        'fees', 'max_exposure', 'min_exposure'}
+
+
+def _periods(periods):
+    if set(periods) != {'research', 'validation', 'test'}:
+        raise ValueError('Provide research, validation and test periods')
+    parsed = {}
+    for name in ('research', 'validation', 'test'):
+        bounds = periods[name]
+        if not isinstance(bounds, (list, tuple)) or len(bounds) != 2:
+            raise ValueError('Each period needs start and end dates')
+        start, end = (date.fromisoformat(x) for x in bounds)
+        if start >= end:
+            raise ValueError('Each period must cover at least two calendar dates')
+        parsed[name] = (start, end)
+    if parsed['research'][1] >= parsed['validation'][0] or parsed['validation'][1] >= parsed['test'][0]:
+        raise ValueError('Research, validation and test must be strictly chronological and disjoint')
+    return parsed
+
+
+def _parameters(base, space):
+    if not space:
+        raise ValueError('Search space must not be empty')
+    for path, choices in space.items():
+        allowed = (path in {'strategy.name', 'strategy.frequency', 'rebalance'}
+                   or path.startswith('strategy.params.') or path.startswith('initial_weights.'))
+        if not allowed or path.count('.') > 2:
+            raise ValueError(f'Unsupported parameter path: {path}')
+        if path.startswith('initial_weights.') and path.split('.')[1] not in base.get('initial_weights', {}):
+            raise ValueError('Search cannot change the asset universe')
+        if not isinstance(choices, list) or not choices:
+            raise ValueError(f'Parameter {path} needs a nonempty list of choices')
+        if any(not isinstance(v, (str, int, float, bool, type(None))) or isinstance(v, float) and not math.isfinite(v) for v in choices):
+            raise ValueError('Choices must be finite JSON scalars')
+        if len(set(choices)) != len(choices):
+            raise ValueError(f'Duplicate choices for {path}')
+
+
+def _candidate(base, values):
+    config = deepcopy(base)
+    for path, value in values.items():
+        parts = path.split('.')
+        node = config
+        for part in parts[:-1]:
+            node = node.setdefault(part, {})
+            if not isinstance(node, dict):
+                raise ValueError(f'Cannot assign parameter {path}')
+        node[parts[-1]] = value
+    return config
+
+
+def _dominates(a, b, objectives):
+    better_or_equal, strictly_better = True, False
+    for name in objectives:
+        x, y = a['validation'][name], b['validation'][name]
+        if DIRECTIONS[name] == 'minimize':
+            x, y = -x, -y
+        better_or_equal &= x >= y
+        strictly_better |= x > y
+    return better_or_equal and strictly_better
+
+
+def _satisfies(metrics, rule):
+    value = metrics.get(rule['metric'])
+    return (value is not None and math.isfinite(value)
+            and (value <= rule['value'] if rule['op'] == '<=' else value >= rule['value']))
+
+
+def search_strategies(base_config: dict, space: dict, periods: dict, *, objectives=None,
+                      constraints=None, method: str = 'grid', n_trials: int | None = None,
+                      seed: int = 0, risk_free: float = 0.0, annualization: int = 252) -> dict:
+    """Search research/validation only; evaluate one selected candidate on test.
+
+    Each split is an independent fresh-cash simulation, without pre-split warmup.
+    The final test is executed once after selection; repeated studies are not a
+    persistent holdout quarantine. All candidate outcomes are returned.
+    """
+    started = perf_counter()
+    ranges = _periods(periods)
+    _parameters(base_config, space)
+    if 'start' in base_config or 'end' in base_config:
+        raise ValueError('Dates belong in periods, not base_config')
+    if method not in {'grid', 'optuna'}:
+        raise ValueError('method must be grid or optuna')
+    objectives = list(objectives or ['sharpe'])
+    if not objectives or len(set(objectives)) != len(objectives) or set(objectives) - set(DIRECTIONS):
+        raise ValueError('Unknown or duplicate objective')
+    constraints = list(constraints or [])
+    for rule in constraints:
+        if set(rule) != {'metric', 'op', 'value'} or rule['metric'] not in CONSTRAINT_METRICS or rule['op'] not in {'<=', '>='} or not isinstance(rule['value'], (int, float)) or not math.isfinite(rule['value']):
+            raise ValueError('Invalid financial constraint')
+    if method == 'optuna' and (isinstance(n_trials, bool) or not isinstance(n_trials, int) or n_trials < 1):
+        raise ValueError('Optuna needs a positive n_trials')
+    if method == 'grid' and n_trials is not None:
+        raise ValueError('Grid evaluates the complete space; omit n_trials')
+    records, provenance = [], {}
+    keys = list(space)
+
+    def evaluate(values):
+        entry = {'id': len(records), 'parameters': dict(values), 'status': 'complete',
+                 'research': None, 'validation': None, 'warnings': [], 'error': None}
+        records.append(entry)
+        try:
+            candidate = _candidate(base_config, values)
+            for phase in ('research', 'validation'):
+                start, end = ranges[phase]
+                result = run_backtest(**candidate, start=start.isoformat(), end=end.isoformat())
+                info = result.metadata
+                fingerprint = info.get('input_hash_sha256')
+                if not fingerprint:
+                    raise RuntimeError(f'Data changed during {phase} search: missing fingerprint')
+                if phase in provenance and (fingerprint != provenance[phase].get('input_hash_sha256')
+                                            or info.get('series') != provenance[phase].get('series')):
+                    raise RuntimeError(f'Data changed during {phase} search')
+                provenance.setdefault(phase, {key: info.get(key) for key in (
+                    'series', 'start', 'end', 'currency', 'benchmark', 'index_proxy',
+                    'input_hash_sha256', 'warning', 'availability')})
+                if info.get('warning') and info['warning'] not in entry['warnings']:
+                    entry['warnings'].append(info['warning'])
+                metrics = dict(analyze(result, risk_free=risk_free, annualization=annualization).metrics)
+                metrics['max_exposure'] = None if result.exposure is None else float(result.exposure.max())
+                metrics['min_exposure'] = None if result.exposure is None else float(result.exposure.min())
+                retained = set(objectives) | {rule['metric'] for rule in constraints} | {
+                    'cagr', 'sharpe', 'max_drawdown', 'turnover_annualized', 'rebalance_dates_annualized'}
+                entry[phase] = {key: metrics.get(key) for key in sorted(retained)}
+                for rule in constraints:
+                    if not _satisfies(metrics, rule):
+                        entry['status'] = 'rejected'
+                        entry['error'] = f"{phase}: constraint {rule['metric']} {rule['op']} {rule['value']} not satisfied"
+                        return entry
+                if any(metrics.get(key) is None or not math.isfinite(metrics[key]) for key in objectives):
+                    entry['status'] = 'rejected'
+                    entry['error'] = f'{phase}: objective undefined'
+                    return entry
+        except (ValueError, TypeError, KeyError, RuntimeError, ArithmeticError) as exc:
+            # Data changing mid-study invalidates the entire comparison.
+            if isinstance(exc, RuntimeError) and str(exc).startswith('Data changed during'):
+                raise
+            entry['status'] = 'failed'
+            entry['error'] = f'{type(exc).__name__}: {exc}'
+        return entry
+
+    if method == 'grid':
+        for combo in product(*(space[key] for key in keys)):
+            evaluate(dict(zip(keys, combo)))
+    else:
+        sampler = optuna.samplers.TPESampler(seed=seed)
+        study = optuna.create_study(directions=[DIRECTIONS[x] for x in objectives], sampler=sampler)
+        def objective(trial):
+            values = {key: trial.suggest_categorical(key, space[key]) for key in keys}
+            entry = evaluate(values)
+            if entry['status'] != 'complete':
+                raise optuna.TrialPruned(entry['error'])
+            return tuple(entry['validation'][key] for key in objectives)
+        study.optimize(objective, n_trials=n_trials, n_jobs=1, show_progress_bar=False)
+
+    eligible = [x for x in records if x['status'] == 'complete']
+    frontier = [x for x in eligible if not any(_dominates(y, x, objectives) for y in eligible if y is not x)]
+    # Prefer candidates with no weak objective in either research or validation.
+    for phase in ('research', 'validation'):
+        for metric in objectives:
+            series = pd.Series({x['id']: x[phase][metric] for x in eligible}, dtype=float)
+            ranks = series.rank(ascending=DIRECTIONS[metric] == 'minimize', method='min')
+            for x in eligible:
+                x.setdefault('ranks', []).append(float(ranks[x['id']]))
+    for x in eligible:
+        x['worst_rank'] = max(x.pop('ranks'))
+    ranking = sorted(eligible, key=lambda x: (x['worst_rank'], x['id']))
+    frontier_ids = {x['id'] for x in frontier}
+    selection = next((x for x in ranking if x['id'] in frontier_ids), None)
+    final = None
+    if selection is not None:
+        candidate = _candidate(base_config, selection['parameters'])
+        start, end = ranges['test']
+        try:
+            result = run_backtest(**candidate, start=start.isoformat(), end=end.isoformat())
+            metrics = dict(analyze(result, risk_free=risk_free, annualization=annualization).metrics)
+            metrics['max_exposure'] = None if result.exposure is None else float(result.exposure.max())
+            metrics['min_exposure'] = None if result.exposure is None else float(result.exposure.min())
+            final = {'metrics': metrics, 'metadata': {key: value for key, value in result.metadata.items() if key != 'decisions'},
+                     'constraint_checks': [{'rule': rule, 'satisfied': _satisfies(metrics, rule)} for rule in constraints]}
+        except (ValueError, TypeError, KeyError, RuntimeError, ArithmeticError) as exc:
+            final = {'error': f'{type(exc).__name__}: {exc}'}
+    sensitivity = []
+    for key in keys:
+        for choice in space[key]:
+            matching = [trial for trial in eligible if trial['parameters'][key] == choice]
+            sensitivity.append({'parameter': key, 'value': choice, 'count': len(matching),
+                                'validation_median': {metric: float(pd.Series([trial['validation'][metric] for trial in matching], dtype=float).median())
+                                                      if matching else None for metric in objectives}})
+    cells = [{'id': x['id'], 'parameters': x['parameters'],
+              'validation': {metric: x['validation'][metric] for metric in objectives}} for x in eligible]
+    return {'method': method, 'seed': seed, 'n_trials': n_trials, 'risk_free': risk_free,
+            'annualization': annualization, 'optuna_version': optuna.__version__ if method == 'optuna' else None,
+            'base_config': base_config, 'space': space,
+            'periods': {key: [v.isoformat() for v in value] for key, value in ranges.items()},
+            'objectives': {x: DIRECTIONS[x] for x in objectives}, 'constraints': constraints,
+            'trials': records, 'ranking': [x['id'] for x in ranking],
+            'pareto': [x['id'] for x in frontier], 'selected': None if selection is None else selection['id'],
+            'final_test': final, 'provenance': provenance, 'heatmap_cells': cells, 'sensitivity': sensitivity,
+            'duration_seconds': perf_counter() - started,
+            'limitations': ['Separate fresh-cash splits; no pre-split warmup.',
+                            'Final test is not quarantined across repeated studies.',
+                            'Current data revisions and publication timing are not guaranteed point-in-time.']}
