@@ -1,96 +1,73 @@
-"""Tests for minimal external market-data loading."""
+"""Exercise the public data boundary against a disposable Data Engine database."""
 
-from __future__ import annotations
+import importlib
 
-from typing import Any
-
-import pandas as pd
+import financial_data as fd
 import pytest
 
-from portfolio_engine.analytics import simple_returns
-from portfolio_engine.data import load_yahoo_adjusted_close, load_yahoo_close
+from portfolio_engine import data
 
 
-def test_load_yahoo_adjusted_close_returns_clean_series(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    captured: dict[str, Any] = {}
-
-    def fake_download(ticker: str, **kwargs: object) -> pd.DataFrame:
-        captured["ticker"] = ticker
-        captured.update(kwargs)
-        return pd.DataFrame(
-            {"Close": [100.0, 110.0]},
-            index=pd.to_datetime(["2024-01-02", "2024-01-03"]),
-        )
-
-    monkeypatch.setattr("portfolio_engine.data.loaders.yf.download", fake_download)
-
-    prices = load_yahoo_adjusted_close(" spy ", "2024-01-02", "2024-01-04")
-
-    assert prices.name == "SPY"
-    assert prices.tolist() == [100.0, 110.0]
-    assert simple_returns(prices).iloc[-1] == pytest.approx(0.1)
-    assert captured == {
-        "ticker": "SPY",
-        "start": "2024-01-02",
-        "end": "2024-01-04",
-        "interval": "1d",
-        "auto_adjust": True,
-        "progress": False,
-        "threads": False,
-        "multi_level_index": False,
-    }
+@pytest.fixture
+def store(tmp_path, monkeypatch):
+    monkeypatch.setenv("FINANCIAL_DATA_HOME", str(tmp_path / "data"))
+    fd.init()
+    fd.register_series("TEST", "Synthetic index", "fred", "TEST", "D", "index")
+    return importlib.import_module("financial_data.sync")
 
 
-def test_load_yahoo_close_disables_adjustment_for_execution_prices(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    captured: dict[str, Any] = {}
+def test_read_and_incremental_refresh(store, monkeypatch):
+    requests = []
 
-    def fake_download(ticker: str, **kwargs: object) -> pd.DataFrame:
-        captured["ticker"] = ticker
-        captured.update(kwargs)
-        return pd.DataFrame(
-            {"Close": [100.0, 101.0]},
-            index=pd.to_datetime(["2024-01-02", "2024-01-03"]),
-        )
+    def fetch(code, start, request):
+        requests.append((code, start))
+        return {"frequency": "D", "unit": "index", "observations": [
+            {"observation_date": "2024-01-02", "value": 100.0},
+            {"observation_date": "2024-01-03", "value": 110.0},
+        ]}
 
-    monkeypatch.setattr("portfolio_engine.data.loaders.yf.download", fake_download)
+    monkeypatch.setitem(store.PROVIDERS, "fred", fetch)
+    first = data.refresh("TEST")
+    second = data.refresh(["TEST"])
+    assert first[0]["status"] == second[0]["status"] == "success"
+    assert first[0]["rows_new"] == 2
+    assert second[0]["rows_new"] == 0
+    assert requests == [("TEST", None), ("TEST", "2024-01-03")]
+    assert data.search("Synthetic").series_id.tolist() == ["TEST"]
+    assert data.metadata("TEST")["unit"] == "index"
+    assert data.get("TEST", start="2024-01-03").tolist() == [110.0]
+    assert data.status().iloc[0]["status"] == "success"
+    assert not data.search_catalog("VIX").empty
+    assert data.refresh("TEST", due_only=True) == []
 
-    prices = load_yahoo_close("SPY", "2024-01-02", "2024-01-04")
 
-    assert prices.tolist() == [100.0, 101.0]
-    assert captured["auto_adjust"] is False
+def test_market_prices_preserve_missing_adjusted_values(store):
+    from financial_data.database import write_prices, write_series
+
+    write_series({"series_id": "MARKET", "name": "Synthetic market", "kind": "market",
+                  "provider": "test", "provider_code": "MARKET", "currency": "USD",
+                  "value_kind": "price", "adjustment": "unadjusted"})
+    write_prices([{"series_id": "MARKET", "session_date": "2024-01-02", "close": 100.0,
+                   "fetched_at": "2024-01-03T00:00:00Z"}])
+    prices = data.get_prices("MARKET")
+    assert prices["close"].tolist() == [100.0]
+    assert prices["adjusted_close"].isna().all()
+    with pytest.raises(ValueError, match="Not a market series"):
+        data.get_prices("TEST")
 
 
-@pytest.mark.parametrize(
-    "frame",
-    [
-        pd.DataFrame(),
-        pd.DataFrame(
-            {"Close": [100.0, float("nan")]},
-            index=pd.to_datetime(["2024-01-02", "2024-01-03"]),
-        ),
-        pd.DataFrame(
-            {"Close": [100.0, 0.0]},
-            index=pd.to_datetime(["2024-01-02", "2024-01-03"]),
-        ),
-    ],
-)
-def test_load_yahoo_adjusted_close_rejects_invalid_data(
-    monkeypatch: pytest.MonkeyPatch, frame: pd.DataFrame
-) -> None:
-    monkeypatch.setattr(
-        "portfolio_engine.data.loaders.yf.download", lambda *_args, **_kwargs: frame
-    )
+def test_refresh_reports_partial_failure(store, monkeypatch):
+    def fetch(code, start, request):
+        return {"frequency": "D", "unit": "index", "observations": [
+            {"observation_date": "2024-01-02", "value": 100.0}
+        ]}
 
+    monkeypatch.setitem(store.PROVIDERS, "fred", fetch)
+    result = data.refresh(["TEST", "MISSING"])
+    assert [row["status"] for row in result] == ["success", "error"]
+    assert result[1]["series_id"] == "MISSING"
+    assert data.get("TEST").tolist() == [100.0]
+    with pytest.raises(KeyError):
+        data.get("MISSING")
     with pytest.raises(ValueError):
-        load_yahoo_adjusted_close("SPY", "2024-01-02", "2024-01-04")
-
-
-def test_load_yahoo_adjusted_close_validates_request_dates() -> None:
-    with pytest.raises(ValueError, match="earlier"):
-        load_yahoo_adjusted_close("SPY", "2024-01-04", "2024-01-04")
-    with pytest.raises(ValueError, match="valid date"):
-        load_yahoo_adjusted_close("SPY", "not-a-date", "2024-01-04")
+        data.refresh(full=True, due_only=True)
