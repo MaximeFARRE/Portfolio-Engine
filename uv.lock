@@ -876,6 +876,7 @@ version = "0.2.0"
 source = { editable = "." }
 dependencies = [
     { name = "bt" },
+    { name = "ffn" },
     { name = "financial-data-engine" },
     { name = "scipy" },
 ]
@@ -888,6 +889,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "bt", specifier = "==1.4.1" },
+    { name = "ffn", specifier = "==1.4.1" },
     { name = "financial-data-engine", editable = "../financial-data-engine-starter" },
     { name = "scipy", specifier = ">=1.18.1" },
 ]

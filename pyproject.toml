@@ -9,6 +9,7 @@ description = "Portfolio research engine"
 requires-python = ">=3.12"
 dependencies = [
     "bt==1.4.1",
+    "ffn==1.4.1",
     "financial-data-engine",
     "scipy>=1.18.1",
 ]

@@ -79,6 +79,24 @@ L'allocation initiale d'un backtest sans stratégie active est supposée connue 
 
 Les données doivent avoir la même devise, des niveaux quotidiens en rendement total documentés et des dates strictement communes ; tout trou est refusé. Les transactions sur ces niveaux et leurs quantités sont des simulations : des niveaux ajustés ne sont pas nécessairement des prix ou des nombres de parts négociables. Aucun change, distribution séparée, spread, slippage, impôt ou financement n'est calculé. Les indices ne sont admis qu'avec `allow_index_proxy=True` et restent des proxys non négociables, pas des prix d'exécution réels. Les lectures courantes peuvent être révisées ; aucun traitement point-in-time des signaux n'est fourni. L'empreinte des entrées permet de détecter un changement dans le même environnement, mais ne sauvegarde pas un instantané reproductible.
 
+### Performance Analytics
+
+```python
+from portfolio_engine.strategy_lab.analytics import analyze, compare
+
+analysis = analyze(result, risk_free=0.0, annualization=252, rolling_window=63)
+print(analysis.metrics, analysis.monthly_returns)
+comparison = compare({"strategie_a": result, "strategie_b": another_result})
+```
+
+`analyze` fournit métriques, base 100, drawdown, rendements par mois et année, volatilité et Sharpe glissants, allocations, exposition et benchmark éventuel. Les statistiques relatives incluent tracking error, information ratio, bêta et alpha arithmétique annualisé. `compare(..., benchmark_runs={"reference": benchmark_result})` compare aussi chaque stratégie aux références fournies, en conservant leurs métadonnées respectives. Les séries doivent avoir exactement les mêmes dates de séance et la même devise ; aucun remplissage ni alignement implicite n'est effectué. Deux copies d'un benchmark de même identifiant doivent être identiques.
+
+Depuis la CLI, `uv run pe analytics comparaison.json` accepte `{"runs":{"nom":{...configuration du backtest...}},"benchmarks":{"nom":{...configuration du backtest...}},"risk_free":0.0,"annualization":252,"rolling_window":63}`. `benchmarks` est facultatif ; chaque configuration utilise les mêmes arguments que `pe backtest`. La sortie JSON inclut les métriques, séries et provenances de chaque run.
+
+Les frais initiaux sont inclus dans la performance totale, le CAGR, le drawdown et les rendements calendaires. Les ratios de risque périodiques commencent entre la première et la deuxième valorisation : le coût initial, survenu sans période de rendement observée, n'y est pas ajouté comme fausse séance. CAGR utilise ACT/365,25 ; volatilité et Sharpe utilisent l'écart-type échantillonnal et le facteur d'annualisation indiqué. Sortino emploie la racine de la moyenne des carrés des rendements excédentaires négatifs, annualisée. Le taux sans risque annuel est composé à la fréquence déclarée. Une mesure indéfinie est `null`, sans arrondi silencieux.
+
+Le turnover est la demi-somme des variations absolues de poids avant/après transaction, trésorerie incluse. Le premier jour de transactions est compté séparément comme initialisation et exclu du turnover et des dates d'arbitrage. Les commissions sont celles du moteur et ne sont pas déduites une seconde fois. Les métadonnées et avertissements du backtest sont propagés. Les dates communes et l'absence de valeurs nulles sont vérifiées ; faute de calendrier boursier fiable dans la source, une séance entièrement absente de tous les runs ne peut pas être détectée automatiquement.
+
 ## Documentation
 | Document | Usage |
 |---|---|

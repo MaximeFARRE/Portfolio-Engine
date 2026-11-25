@@ -52,3 +52,9 @@ La comparaison n'établit pas un classement de performance. L'exemple réel MSCI
 ### Indicateurs de stratégie
 
 Les indicateurs SMA, EMA, momentum et volatilité de Financial Data Engine sont réutilisés directement. BT reste l'unique moteur d'exécution. [ML4T Engineer](https://github.com/ml4t/engineer/blob/main/api.yaml) et [VectorBT](https://vectorbt.dev/api/indicators/basic/) proposent aussi des indicateurs, mais leur ajout dupliquerait ces calculs ; ils ne sont pas installés. Les [exemples Fincept](https://github.com/Fincept-Corporation/FinceptTerminal/blob/main/fincept-qt/scripts/Analytics/backtesting/bt/bt_strategies.py) illustrent notamment Dual Momentum et les allocations périodiques. [Machine Learning for Trading](https://github.com/stefan-jansen/machine-learning-for-trading/blob/main/08_financial_features/01_price_volume_features.py) souligne l'ordre chronologique et les risques de fuite. Aucun code de ces projets n'est copié.
+
+### Analyse de performance
+
+FFN 1.4.1, déjà installé par BT et désormais dépendance explicite, fournit les rendements, drawdowns, Sharpe et Sortino ; les entrées sont contrôlées avant ses fonctions qui peuvent remplir des valeurs manquantes. [QuantStats](https://github.com/ranaroussi/quantstats), [ML4T Diagnostic](https://github.com/ml4t/diagnostic) et les rapports Fincept ont été examinés comme références, sans ajouter des calculs concurrents. Les conventions propres au projet, les comparaisons, les séries glissantes et le turnover sont implémentés dans le module commun et testés indépendamment.
+
+Avec Pandas 3, BT appelle FFN `infer_freq`, qui émet un avertissement sur le type de retour prévu dans une future version de Pandas. Les tests actuels réussissent ; aucun filtre global ni modification de bibliothèque tierce n'est appliqué. La compatibilité avec cette future version doit être vérifiée avant mise à niveau.

@@ -1,10 +1,25 @@
 """Command-line entry point for a JSON backtest specification."""
 
 import argparse
+from dataclasses import fields, is_dataclass
 import json
 from pathlib import Path
 
+import pandas as pd
+
 from portfolio_engine.strategy_lab.backtest import run_backtest
+
+
+def _json_ready(value):
+    if isinstance(value, pd.DataFrame):
+        return json.loads(value.to_json(orient="index", date_format="iso"))
+    if isinstance(value, pd.Series):
+        return json.loads(value.to_json(date_format="iso"))
+    if is_dataclass(value):
+        return {field.name: _json_ready(getattr(value, field.name)) for field in fields(value)}
+    if isinstance(value, dict):
+        return {key: _json_ready(item) for key, item in value.items()}
+    return value
 
 
 def main() -> None:
@@ -12,6 +27,8 @@ def main() -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     backtest = commands.add_parser("backtest", help="Run a backtest from a JSON file")
     backtest.add_argument("config", type=Path)
+    analytics = commands.add_parser("analytics", help="Compare backtests from a JSON file")
+    analytics.add_argument("config", type=Path)
     strategies = commands.add_parser("strategies", help="Discover strategy families")
     action = strategies.add_subparsers(dest="action", required=True)
     action.add_parser("list")
@@ -29,6 +46,13 @@ def main() -> None:
                                   "frequency": ["daily", "weekly", "monthly", "quarterly"],
                                   "availability_lag": 1, "constraints": ["max_weights", "min_exposure", "max_exposure"],
                                   "config": "See README for inputs and availability requirements"}))
+            return
+        if args.command == "analytics":
+            from portfolio_engine.strategy_lab.analytics import compare
+            config = json.loads(args.config.read_text(encoding="utf-8"))
+            runs = {name: run_backtest(**spec) for name, spec in config.pop("runs").items()}
+            benchmarks = {name: run_backtest(**spec) for name, spec in config.pop("benchmarks", {}).items()}
+            print(json.dumps(_json_ready(compare(runs, benchmark_runs=benchmarks, **config)), allow_nan=False))
             return
         result = run_backtest(**json.loads(args.config.read_text(encoding="utf-8")))
         output = {
