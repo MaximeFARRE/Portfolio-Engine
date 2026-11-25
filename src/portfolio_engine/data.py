@@ -5,6 +5,7 @@ warnings and errors. Synchronization returns a result for each attempted series.
 """
 
 from financial_data import (
+    ensure,
     get,
     get_prices,
     metadata,
@@ -17,6 +18,7 @@ from financial_data import (
 )
 
 __all__ = [
+    "ensure",
     "get",
     "get_prices",
     "metadata",

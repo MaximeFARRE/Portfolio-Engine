@@ -47,3 +47,5 @@ Pour chaque run, enregistrer identifiants de séries, requêtes, période, méta
 
 ## Données prioritaires pour les premiers cas
 MSCI World, S&P 500, Nasdaq-100 ; ETF x1/x2 et indices de référence ; obligations court terme, monétaire, or, taux et devises nécessaires. Les historiques FactSet peuvent servir si leur présence et leurs droits d'usage sont confirmés. Le moteur ne doit pas supposer que toutes les séries existent ni que leur période commune couvre 2008.
+
+`portfolio_engine.data.ensure(identifier, provider=None, full=False)` délègue à Financial Data Engine la résolution, la synchronisation et le stockage ; le résultat indique les données effectivement chargées et la convention d’ajustement. Les identifiants ambigus ou indisponibles échouent explicitement.

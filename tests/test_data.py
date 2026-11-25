@@ -71,3 +71,14 @@ def test_refresh_reports_partial_failure(store, monkeypatch):
         data.get("MISSING")
     with pytest.raises(ValueError):
         data.refresh(full=True, due_only=True)
+
+
+def test_ensure_delegates_to_data_engine(store, monkeypatch):
+    def fetch(code, start, request):
+        return {"frequency": "D", "unit": "index", "observations": [
+            {"observation_date": "2024-01-02", "value": 100.0}
+        ]}
+    monkeypatch.setitem(store.PROVIDERS, "fred", fetch)
+    result = data.ensure("TEST")
+    assert result["series_id"] == "TEST" and result["observations"] == 1
+    assert data.get("TEST").tolist() == [100.0]
