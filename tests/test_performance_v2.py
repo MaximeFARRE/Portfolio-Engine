@@ -115,8 +115,9 @@ def test_reject_misalignment_and_invalid_data():
 
 def test_cli_comparison_uses_shared_analytics(monkeypatch, tmp_path, capsys):
     from portfolio_engine import cli
+    from portfolio_engine.strategy_lab import runs
     result = sample()
-    monkeypatch.setattr(cli, 'run_backtest', lambda **kwargs: result)
+    monkeypatch.setattr(runs, 'run_backtest', lambda **kwargs: result)
     config = tmp_path / 'config.json'
     config.write_text(json.dumps({'runs': {'a': {}, 'b': {}}, 'rolling_window': 2}))
     monkeypatch.setattr(sys, 'argv', ['pe', 'analytics', str(config)])

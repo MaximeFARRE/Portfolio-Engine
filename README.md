@@ -180,3 +180,22 @@ Les exemples exécutables et les schémas générés compléteront ces documents
 Pour une allocation réoptimisée avec Skfolio, utiliser `base_config.allocation_optimizer`, par exemple `{"method":"min_variance","lookback":63,"frequency":"monthly"}`, et scinder l'espace par `allocation_optimizer.method`, `allocation_optimizer.lookback` ou `allocation_optimizer.frequency`. Les clés de `initial_weights` fixent alors l'univers, tandis que Skfolio calcule les poids. Les options usuelles de devise, coûts, disponibilité et proxys s'appliquent.
 
 Chaque simulation redémarre en trésorerie et traite son initialisation dans sa propre fenêtre. Les fenêtres walk-forward utilisent la chronologie des séances de développement, y compris les éventuelles séances intermédiaires entre recherche et validation. Un PBO CSCV mesure le biais de sélection et ne constitue pas un walk-forward. Les diagnostics de sélection sont refusés avec des labels chevauchants, une recherche adaptative ou une grille incomplète. Les sous-périodes, stress et variantes de frais restent descriptifs. Le module préserve les avertissements sur les données révisées ou les proxys et ne déclare aucun résultat scientifiquement validé. La protection du test final entre plusieurs appels dépend du protocole de recherche.
+
+### Registre des expériences
+
+Ajouter `--save --name "Étude SMA"` à `pe backtest`, `pe analytics`, `pe optimize`, `pe strategy-search` ou `pe validate` pour conserver le résultat et obtenir son identifiant. `pe strategy config.json --name "SMA mensuelle"` conserve une configuration à réutiliser. Les commandes usuelles de calcul gardent leur sortie sans enregistrement lorsqu'on omet `--save`.
+
+```bash
+uv run pe experiments list --kind validate --query SMA --since 2026-11-01
+uv run pe experiments show ID
+uv run pe experiments compare ID_A ID_B
+uv run pe experiments export ID --output experience.json
+uv run pe experiments rerun ID
+uv run pe experiments delete ID
+```
+
+En Python, utiliser `ExperimentStore` depuis `portfolio_engine.strategy_lab.runs`. `store.run(kind, config, name=...)` exécute et enregistre. `store.save(kind, config, result, name=...)` conserve une sortie du moteur déjà calculée, avec les versions du processus qui l'enregistre. `list`, `get`, `compare`, `export`, `rerun` et `delete` partagent le même registre avec la CLI. Une comparaison restitue les résumés stockés et leur contexte, sans classement entre périodes. `get` restitue aussi les séries et les essais rejetés sans recalcul.
+
+Le fichier par défaut est `~/.portfolio_engine/experiments.db`. `PORTFOLIO_ENGINE_EXPERIMENTS_DB` permet de choisir un autre fichier commun à Python et à la CLI. Les résultats dérivés sont compressés dans SQLite et supprimés avec leur enregistrement. Les exports JSON restent des copies distinctes. Un échec fatal du moteur ne crée pas de ligne de résultat, tandis que les essais rejetés retournés par un moteur restent dans l'expérience.
+
+Une relance crée un nouveau résultat lié à l'original et utilise les données actuellement accessibles. Les versions des paquets, empreintes du code local et empreintes d'entrée disponibles accompagnent le résultat. Le contrôle distingue les entrées observées, les versions et la sortie enregistrée, en ignorant le temps d'exécution pour cette dernière. Le registre ne conserve aucun instantané des prix et une concordance ne garantit pas de retrouver les mêmes données plus tard. Relancer une étude peut réévaluer son test final si sa configuration le demande.

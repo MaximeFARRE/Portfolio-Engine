@@ -1,0 +1,114 @@
+"""Persistence checks using existing engines and deterministic local fixtures."""
+
+import json
+import sqlite3
+import sys
+
+import pandas as pd
+import pytest
+
+from portfolio_engine import cli
+from portfolio_engine.strategy_lab import runs
+from portfolio_engine.strategy_lab.backtest import _simulate
+
+
+@pytest.fixture
+def store(tmp_path, monkeypatch):
+    path = tmp_path / "research.db"
+    monkeypatch.setenv("PORTFOLIO_ENGINE_EXPERIMENTS_DB", str(path))
+    return runs.ExperimentStore()
+
+
+def test_backtest_round_trip_replay_and_input_drift(store, monkeypatch, tmp_path):
+    prices = pd.DataFrame({"Z": [100, 110, 99], "A": [100, 102, 106]},
+                          index=pd.date_range("2024-01-01", periods=3))
+    config = {"initial_weights": {"Z": .75, "A": .25}, "currency": "USD"}
+    calls = []
+
+    def backtest(initial_weights, currency):
+        calls.append(list(initial_weights))
+        result = _simulate(prices, initial_weights)
+        result.metadata.update(currency=currency, input_hash_sha256=str(prices.iloc[-1, 0]),
+                               warning="Exploratory index proxy")
+        return result
+
+    monkeypatch.setattr(runs, "run_backtest", backtest)
+    first = store.run("backtest", config, name="Étude Z")
+    reopened = runs.ExperimentStore(store.path)
+    assert reopened.get(first["id"]) == first
+    assert reopened.list(kind="backtest", query="Étude", limit=1)[0]["id"] == first["id"]
+    assert not reopened.list(since="2099-01-01")
+    assert "result" not in reopened.list()[0]
+    assert first["summary"]["metrics"]["total_return"] == pytest.approx(.0075)
+    assert first["result"]["transactions"][0]["price"] == pytest.approx(100)
+    assert first["versions"]["packages"]["bt"]
+    assert "Exploratory index proxy" in first["warnings"]
+    path = tmp_path / "export.json"
+    reopened.export(first["id"], path)
+    assert json.loads(path.read_text()) == first
+    with pytest.raises(FileExistsError):
+        reopened.export(first["id"], path)
+    assert len(calls) == 1
+
+    monkeypatch.setattr(sys, "argv", ["pe", "backtest", str(tmp_path / "run.json"), "--save"])
+    (tmp_path / "run.json").write_text(json.dumps({"initial_weights": {"Z": 2}, "currency": "USD"}))
+    with pytest.raises(SystemExit) as error:
+        cli.main()
+    assert error.value.code == 1
+    assert len(reopened.list()) == 1
+    calls.pop()
+
+    second = reopened.rerun(first["id"])
+    assert second["replay"] == {"data_inputs": "match", "versions_match": True,
+                                "recorded_result_matches": True}
+    assert calls[-1] == ["Z", "A"]
+    second_id = second["experiment"]["id"]
+    prices.iloc[-1, 0] = 103
+    third = reopened.rerun(first["id"])
+    assert third["replay"]["data_inputs"] == "changed"
+    assert not third["replay"]["recorded_result_matches"]
+
+    compared = reopened.compare(first["id"], second_id)
+    assert [item["id"] for item in compared["experiments"]] == [first["id"], second_id]
+    assert len(calls) == 3
+    reopened.delete(first["id"])
+    with pytest.raises(KeyError):
+        reopened.get(first["id"])
+    assert reopened.get(second_id)["parent_id"] == first["id"]
+    with sqlite3.connect(store.path) as conn:
+        assert conn.execute("SELECT count(*) FROM experiments").fetchone()[0] == 2
+
+
+def test_python_save_keeps_nested_trials_without_rerunning(store, monkeypatch):
+    monkeypatch.setattr(runs, "execute", lambda *args: pytest.fail("Unexpected recomputation"))
+    study = {"trials": [{"id": 0, "status": "rejected", "error": "Constraint violated"}],
+             "periods": {}, "objectives": {}, "selected": None, "risk_free": 0, "annualization": 252}
+    result = {"study": study, "final_test": None, "limitations": ["Exploratory"],
+              "walk_forward": [{"evaluation": {"base_100": pd.Series([100., 105.])}}]}
+    record = store.save("validate", {"bootstrap": {"seed": 7}}, result)
+    reopened = store.get(record["id"])
+    assert reopened["result"]["study"]["trials"][0]["status"] == "rejected"
+    assert reopened["result"]["walk_forward"][0]["evaluation"]["base_100"]["1"] == 105
+    assert reopened["summary"]["trial_count"] == 1
+    assert reopened["config"]["bootstrap"]["seed"] == 7
+
+
+def test_cli_strategy_lifecycle(store, tmp_path, monkeypatch, capsys):
+    spec = tmp_path / "sma.json"
+    spec.write_text(json.dumps({"name": "sma", "params": {"window": 45}}))
+
+    def command(*args):
+        monkeypatch.setattr(sys, "argv", ["pe", *args])
+        cli.main()
+        return json.loads(capsys.readouterr().out)
+
+    saved = command("strategy", str(spec), "--name", "SMA")
+    identifier = saved["id"]
+    assert "result" not in saved
+    assert command("experiments", "list", "--kind", "strategy")[0]["id"] == identifier
+    assert command("experiments", "show", identifier)["result"]["strategy_config"]["name"] == "sma"
+    assert command("experiments", "export", identifier)["id"] == identifier
+    replay = command("experiments", "rerun", identifier)
+    assert replay["replay"]["data_inputs"] == "unknown"
+    assert replay["experiment"]["parent_id"] == identifier
+    assert command("experiments", "delete", identifier) == {"deleted": identifier}
