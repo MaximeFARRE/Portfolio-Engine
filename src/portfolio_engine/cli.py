@@ -29,6 +29,8 @@ def main() -> None:
     backtest.add_argument("config", type=Path)
     analytics = commands.add_parser("analytics", help="Compare backtests from a JSON file")
     analytics.add_argument("config", type=Path)
+    optimizer = commands.add_parser("optimize", help="Optimize or historically reoptimize from JSON")
+    optimizer.add_argument("config", type=Path)
     strategies = commands.add_parser("strategies", help="Discover strategy families")
     action = strategies.add_subparsers(dest="action", required=True)
     action.add_parser("list")
@@ -53,6 +55,25 @@ def main() -> None:
             runs = {name: run_backtest(**spec) for name, spec in config.pop("runs").items()}
             benchmarks = {name: run_backtest(**spec) for name, spec in config.pop("benchmarks", {}).items()}
             print(json.dumps(_json_ready(compare(runs, benchmark_runs=benchmarks, **config)), allow_nan=False))
+            return
+        if args.command == "optimize":
+            from portfolio_engine.strategy_lab.optimization import historical_backtest, optimize
+            config = json.loads(args.config.read_text(encoding="utf-8"))
+            mode = config.pop("mode", "single")
+            if mode == "single":
+                result = optimize(**config)
+                print(json.dumps(_json_ready(result), allow_nan=False))
+            elif mode == "historical":
+                from portfolio_engine.strategy_lab.analytics import analyze
+                result = historical_backtest(**config)
+                # Multi-index transaction history is represented as records.
+                transactions = result.transactions.reset_index()
+                output = {"nav": result.nav, "weights": result.weights,
+                          "transactions": json.loads(transactions.to_json(orient="records", date_format="iso")),
+                          "metadata": result.metadata, "analytics": analyze(result)}
+                print(json.dumps(_json_ready(output), allow_nan=False))
+            else:
+                raise ValueError("mode must be single or historical")
             return
         result = run_backtest(**json.loads(args.config.read_text(encoding="utf-8")))
         output = {

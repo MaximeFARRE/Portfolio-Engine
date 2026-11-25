@@ -97,6 +97,35 @@ Les frais initiaux sont inclus dans la performance totale, le CAGR, le drawdown 
 
 Le turnover est la demi-somme des variations absolues de poids avant/après transaction, trésorerie incluse. Le premier jour de transactions est compté séparément comme initialisation et exclu du turnover et des dates d'arbitrage. Les commissions sont celles du moteur et ne sont pas déduites une seconde fois. Les métadonnées et avertissements du backtest sont propagés. Les dates communes et l'absence de valeurs nulles sont vérifiées ; faute de calendrier boursier fiable dans la source, une séance entièrement absente de tous les runs ne peut pas être détectée automatiquement.
 
+### Portfolio Optimizer
+
+```python
+from portfolio_engine.strategy_lab.optimization import optimize, historical_backtest
+from portfolio_engine.strategy_lab.analytics import analyze
+
+assets = ["MSCI_WORLD_NET_USD", "MSCI_WORLD_VALUE_NET_USD", "MSCI_WORLD_GROWTH_NET_USD"]
+allocation = optimize(assets, "2020-01-01", "2024-12-31", currency="USD",
+                      method="min_variance", allow_index_proxy=True)
+history = historical_backtest(assets, "2020-01-01", "2024-12-31", currency="USD",
+                              method="min_variance", lookback=126,
+                              availability="assumed_next_session", allow_index_proxy=True)
+print(allocation.weights, allocation.risk_contributions, analyze(history).metrics)
+```
+
+`uv run pe optimize config.json` utilise les mêmes arguments, avec `"mode":"single"` ou `"mode":"historical"`. Exemple de fichier :
+
+```json
+{"mode":"single", "assets":["MSCI_WORLD_NET_USD", "MSCI_WORLD_VALUE_NET_USD"],
+ "start":"2020-01-01", "end":"2024-12-31", "currency":"USD",
+ "method":"min_variance", "allow_index_proxy":true, "frontier_size":3}
+```
+
+Les méthodes sont `equal_weight`, `min_variance`, `markowitz`, `max_sharpe`, `risk_parity`, `hrp`, `max_diversification` et `min_cvar`. `frontier_size` (minimum variance seulement) renvoie les points de la frontière ; les contributions au risque sont annualisées et leur somme vaut la volatilité estimée. Les estimations utilisent rendements simples, moyenne arithmétique et covariance empirique Skfolio ; annualisation configurable, 252 par défaut. Markowitz maximise moyenne moins `risk_aversion` fois variance ; CVaR utilise `cvar_confidence` (0,95 par défaut). Le taux sans risque est annuel et converti pour maximum Sharpe. Les estimations ponctuelles sont descriptives **en échantillon**.
+
+Les bornes `min_weights` et `max_weights` sont des scalaires ou dictionnaires par actif ; elles s'appliquent aux parts de capital, avec budget total 100 % et sans vente à découvert. `exposure_factors`, `min_exposure` et `max_exposure` définissent une exposition économique théorique, distincte des poids ; dans un backtest historique, `leverage` fournit les mêmes facteurs au moteur BT. Aucune dette ni position courte n'est simulée. Pour l'optimisation ponctuelle, `previous_weights` et `max_turnover` limitent la demi-somme des changements de poids pour minimum variance, Markowitz et CVaR. Les autres méthodes refusent cette combinaison ; équipondération et HRP vérifient les contraintes d'exposition après calcul et échouent si elles ne sont pas satisfaites. Une frontière avec limite de turnover est refusée. Les solutions signalées comme imprécises par le solveur sont refusées.
+
+En mode historique, la première allocation attend `lookback` rendements ; à chaque décision mensuelle, trimestrielle ou annuelle, l'estimation s'arrête à la séance précédente et BT exécute à la séance suivante. La trésorerie reste non investie pendant l'initialisation. Les contraintes de turnover historique sont refusées : le moteur devrait connaître les poids effectifs avant chaque transaction, et non réutiliser les dernières cibles. Le mode historique exige `availability="assumed_next_session"` et reste exploratoire, non point-in-time. Les données sont vérifiées avant et après optimisation pour détecter une modification pendant le run, mais aucun instantané des données n'est sauvegardé. Les résultats historiques ne prouvent ni robustesse ni performance hors échantillon.
+
 ## Documentation
 | Document | Usage |
 |---|---|

@@ -9,9 +9,11 @@ description = "Portfolio research engine"
 requires-python = ">=3.12"
 dependencies = [
     "bt==1.4.1",
+    "cvxpy-base>=1.9,<2",
     "ffn==1.4.1",
     "financial-data-engine",
     "scipy>=1.18.1",
+    "skfolio==1.12.8",
 ]
 
 [project.scripts]

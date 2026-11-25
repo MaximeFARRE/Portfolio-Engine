@@ -143,27 +143,8 @@ def _simulate(
                                       "rebalance": rebalance})
 
 
-def run_backtest(
-    initial_weights: Mapping[str, float],
-    start: str,
-    end: str,
-    *,
-    currency: str,
-    benchmark: str | None = None,
-    decisions: Mapping[str, Mapping[str, float]] | None = None,
-    rebalance: str | None = None,
-    fee_rate: float = 0.0,
-    initial_cash: float = 1_000_000.0,
-    leverage: Mapping[str, float] | None = None,
-    allow_index_proxy: bool = False,
-    strategy: Mapping | None = None,
-    availability: str | None = None,
-) -> BacktestResult:
-    """Read Data Engine levels and simulate; dates are inclusive ISO dates.
-
-    Explicitly permit index proxies for descriptive research only. Prices must
-    share one currency, be total-return levels and have matching sessions.
-    """
+def _load_inputs(initial_weights, start, end, currency, benchmark, allow_index_proxy):
+    """Read and validate the common Data Engine input for research runs."""
     if not initial_weights or not currency:
         raise ValueError("An asset universe and currency are required")
     if date.fromisoformat(start) > date.fromisoformat(end):
@@ -187,6 +168,32 @@ def run_backtest(
             raise ValueError(f"{name} is an index, not an executable asset; enable index proxy explicitly")
     levels = data.get(ids, start=start, end=end)
     levels = levels.loc[:, ids]
+    return levels, metadata
+
+
+def run_backtest(
+    initial_weights: Mapping[str, float],
+    start: str,
+    end: str,
+    *,
+    currency: str,
+    benchmark: str | None = None,
+    decisions: Mapping[str, Mapping[str, float]] | None = None,
+    rebalance: str | None = None,
+    fee_rate: float = 0.0,
+    initial_cash: float = 1_000_000.0,
+    leverage: Mapping[str, float] | None = None,
+    allow_index_proxy: bool = False,
+    strategy: Mapping | None = None,
+    availability: str | None = None,
+) -> BacktestResult:
+    """Read Data Engine levels and simulate; dates are inclusive ISO dates.
+
+    Explicitly permit index proxies for descriptive research only. Prices must
+    share one currency, be total-return levels and have matching sessions.
+    """
+    levels, metadata = _load_inputs(initial_weights, start, end, currency, benchmark, allow_index_proxy)
+    ids = list(levels.columns)
     asset_levels = levels.loc[:, list(initial_weights)]
     benchmark_levels = levels[benchmark] if benchmark else None
     effective_initial = _weights(initial_weights, list(initial_weights))
