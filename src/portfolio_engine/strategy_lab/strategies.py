@@ -6,30 +6,29 @@ from typing import Mapping
 import financial_data as fd
 import pandas as pd
 
+from portfolio_engine.data import validate_levels
 
-STRATEGIES = {
-    "buy_hold": "Keep the initial allocation without rebalancing.",
-    "equal_weight": "Allocate equally to all assets at each decision.",
-    "fixed_allocation": "Restore configured weights at each decision.",
-    "sma": "Invest in the first asset when its level exceeds its trailing SMA.",
-    "ema": "Invest in the first asset when its level exceeds its trailing EMA.",
-    "absolute_momentum": "Invest in the first asset when trailing return is positive.",
-    "relative_momentum": "Invest in the asset with the highest trailing return.",
-    "dual_momentum": "Invest in the best asset only if its trailing return is positive.",
-    "volatility_targeting": "Scale the first asset to a target annual volatility.",
-    "leveraged_rotation": "Switch between x1 and x2 instruments using x1 momentum.",
+
+_TREND = {"window": 20, "threshold": 0.0, "allocation": 1.0}
+_FAMILIES = {
+    "buy_hold": ("Keep the initial allocation without rebalancing.", {}, True),
+    "equal_weight": ("Allocate equally to all assets at each decision.", {}, True),
+    "fixed_allocation": ("Restore configured weights at each decision.", {}, True),
+    "sma": ("Invest above the trailing SMA.", _TREND, False),
+    "ema": ("Invest above the trailing EMA.", _TREND, False),
+    "absolute_momentum": ("Invest when trailing return exceeds the threshold.", _TREND, False),
+    "relative_momentum": ("Invest in the best trailing performer.", {"window": 20, "allocation": 1.0}, False),
+    "dual_momentum": ("Invest in the best performer if it passes an absolute threshold.",
+                      {**_TREND, "absolute_window": None}, False),
+    "volatility_targeting": ("Scale the first asset to a target annual volatility.",
+                             {"window": 20, "annualization": 252, "target_volatility": .1,
+                              "max_allocation": 1.0}, False),
+    "leveraged_rotation": ("Switch between x1 and x2 instruments using x1 momentum.", _TREND, False),
 }
-PASSIVE = {"buy_hold", "equal_weight", "fixed_allocation"}
-PARAMETERS = {
-    "buy_hold": {}, "equal_weight": {}, "fixed_allocation": {},
-    "sma": {"window": 20, "threshold": 0.0, "allocation": 1.0},
-    "ema": {"window": 20, "threshold": 0.0, "allocation": 1.0},
-    "absolute_momentum": {"window": 20, "threshold": 0.0, "allocation": 1.0},
-    "relative_momentum": {"window": 20, "allocation": 1.0},
-    "dual_momentum": {"window": 20, "absolute_window": None, "threshold": 0.0, "allocation": 1.0},
-    "volatility_targeting": {"window": 20, "annualization": 252, "target_volatility": .1, "max_allocation": 1.0},
-    "leveraged_rotation": {"window": 20, "threshold": 0.0, "allocation": 1.0},
-}
+STRATEGIES = {name: spec[0] for name, spec in _FAMILIES.items()}
+PARAMETERS = {name: dict(spec[1]) for name, spec in _FAMILIES.items()}
+PASSIVE = {name for name, spec in _FAMILIES.items() if spec[2]}
+FREQUENCIES = {"daily": None, "weekly": "W", "monthly": "M", "quarterly": "Q"}
 
 
 def generate_targets(
@@ -44,6 +43,7 @@ def generate_targets(
     exposure_factors: Mapping[str, float] | None = None,
     min_exposure: float | None = None,
     max_exposure: float | None = None,
+    decision_start: pd.Timestamp | None = None,
 ) -> dict[str, dict[str, float]]:
     """Return decision-date targets; execution is performed once by the BT engine.
 
@@ -52,25 +52,19 @@ def generate_targets(
     """
     if name not in STRATEGIES:
         raise ValueError(f"Unknown strategy: {name}")
-    if frequency not in {"daily", "weekly", "monthly", "quarterly"}:
+    if frequency not in FREQUENCIES:
         raise ValueError("Unknown decision frequency")
     if not isinstance(availability_lag, int) or isinstance(availability_lag, bool) or availability_lag < 1:
         raise ValueError("availability_lag must be at least one session")
-    if levels.empty or not levels.index.is_unique or not levels.index.is_monotonic_increasing:
-        raise ValueError("Levels must be non-empty, sorted and unique")
-    if levels.columns.has_duplicates or set(levels.columns) != set(initial_weights):
+    validate_levels(levels)
+    if set(levels.columns) != set(initial_weights):
         raise ValueError("Initial weights must define exactly the level columns")
     assets = list(levels.columns)
-    if not pd.api.types.is_datetime64_any_dtype(levels.index) or levels.index.tz is not None:
-        raise ValueError("Levels need timezone-naive session dates")
-    if not all(pd.api.types.is_numeric_dtype(levels[x]) for x in assets):
-        raise ValueError("Levels must be numeric")
-    if levels.isna().any().any() or not all(math.isfinite(float(v)) and v > 0 for v in levels.to_numpy().flat):
-        raise ValueError("Levels must be finite and positive")
-    params = dict(params or {})
-    allowed = set(PARAMETERS[name])
-    if set(params) - allowed:
+    given = dict(params or {})
+    defaults = PARAMETERS[name]
+    if set(given) - set(defaults):
         raise ValueError("Unknown strategy parameter")
+    params = {**defaults, **given}
     window = params.get("window", 20)
     if isinstance(window, bool) or not isinstance(window, int) or window < 1:
         raise ValueError("window must be a positive integer")
@@ -126,9 +120,10 @@ def generate_targets(
 
     results = {}
     index = levels.index
-    periods = None if frequency == "daily" else index.to_period({"weekly": "W", "monthly": "M", "quarterly": "Q"}[frequency])
-    for i in range(len(index) - 1):
-        if periods is not None and i and periods[i] == periods[i - 1]:
+    periods = None if frequency == "daily" else index.to_period(FREQUENCIES[frequency])
+    first = 0 if decision_start is None else index.searchsorted(decision_start)
+    for i in range(first, len(index) - 1):
+        if periods is not None and i != first and periods[i] == periods[i - 1]:
             continue
         if name == "buy_hold":
             continue

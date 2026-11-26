@@ -75,17 +75,19 @@ def test_inaccurate_solver_result_is_not_accepted(returns, monkeypatch):
         optimize_returns(returns, 'min_variance')
 
 
-def test_historical_causality_and_execution(monkeypatch):
-    from portfolio_engine.strategy_lab import backtest, optimization
+def test_historical_causality_and_execution(market_prices):
     dates = pd.bdate_range('2024-01-01', periods=85)
     rng = np.random.default_rng(11)
     p = pd.DataFrame(100 * np.cumprod(1 + rng.normal(.0005, .01, (len(dates), 2)), axis=0), index=dates, columns=['A','B'])
-    meta = {n: {'kind':'market', 'currency':'USD', 'frequency':'D', 'adjustment':'total return'} for n in p}
-    monkeypatch.setattr(optimization, '_load_inputs', lambda *args: (p.copy(), meta))
-    monkeypatch.setattr(backtest, '_load_inputs', lambda *args: (p.copy(), meta))
+    reads = market_prices(p)
     kwargs = dict(assets=['A','B'], start='2024-01-01', end='2024-04-30', currency='USD', method='min_variance',
                   lookback=10, frequency='monthly', availability='assumed_next_session')
-    before = historical_backtest(**kwargs)
+    factors = {'A': 1., 'B': 2.}
+    before = historical_backtest(**kwargs, exposure_factors=factors)
+    assert len(reads) == 2
+    pd.testing.assert_series_equal(before.exposure, (before.weights.A + 2 * before.weights.B).rename('exposure'))
+    with pytest.raises(ValueError, match='must match'):
+        historical_backtest(**kwargs, exposure_factors=factors, leverage={'A': 1., 'B': 1.})
     decisions = before.metadata['decisions']
     first = next(iter(decisions))
     i = p.index.get_loc(pd.Timestamp(first))
@@ -101,3 +103,14 @@ def test_historical_causality_and_execution(monkeypatch):
         historical_backtest(**kwargs, previous_weights={'A': .5, 'B': .5}, max_turnover=.2)
     with pytest.raises(ValueError, match='availability'):
         historical_backtest(**{**kwargs, 'availability': None})
+
+def test_max_sharpe_rejects_non_positive_excess_and_reports_infeasible_domain(returns):
+    shifted = returns - returns.mean() - .01
+    with pytest.raises(ValueError, match="positive expected excess return"):
+        optimize_returns(shifted, "max_sharpe")
+
+    limited = shifted.copy()
+    allowed = limited.columns[0]
+    limited[allowed] += .02
+    with pytest.raises(ValueError, match="positive expected excess return"):
+        optimize_returns(limited, "max_sharpe", max_weights={allowed: 0.})

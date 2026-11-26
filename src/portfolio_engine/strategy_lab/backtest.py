@@ -1,8 +1,6 @@
 """Daily long-only portfolio simulations using BT and Financial Data Engine."""
 
 from dataclasses import dataclass
-from datetime import date
-import hashlib
 from typing import Mapping
 
 import bt
@@ -25,6 +23,19 @@ class BacktestResult:
     exposure: pd.Series | None
     benchmark: pd.Series | None
     metadata: dict
+
+
+class _StatPrices(pd.Series):
+    def calc_perf_stats(self):
+        # Analytics owns the conventions. BT still runs its execution and accounting.
+        return {}
+
+
+class _ExecutionBacktest(bt.Backtest):
+    """Use the BT 1.4 execution loop without its FFN report."""
+
+    def _compute_stat_prices(self):
+        return _StatPrices(self.strategy.prices)
 
 
 class _RebalanceAfterFees(bt.Algo):
@@ -73,14 +84,8 @@ def _simulate(
     benchmark: pd.Series | None = None,
 ) -> BacktestResult:
     """Run the engine on validated levels; synthetic frames are reserved for tests."""
-    if prices.empty or prices.columns.has_duplicates or prices.index.has_duplicates:
-        raise ValueError("Prices must be non-empty with unique dates and assets")
-    prices = prices.astype(float).copy()
-    prices.index = pd.to_datetime(prices.index)
-    if prices.index.tz is not None or not prices.index.is_monotonic_increasing or prices.index.has_duplicates:
-        raise ValueError("Dates must be unique, ordered and timezone-naive")
-    if not np.isfinite(prices.to_numpy()).all() or (prices <= 0).any().any():
-        raise ValueError("All prices must be finite, positive and present on every session")
+    data.validate_levels(prices)
+    prices = prices.astype(float)
     if not np.isfinite(initial_cash) or initial_cash <= 0 or not np.isfinite(fee_rate) or not 0 <= fee_rate < 1:
         raise ValueError("Invalid initial cash or fee rate")
     if rebalance not in (None, "monthly", "quarterly", "yearly"):
@@ -114,10 +119,10 @@ def _simulate(
         targets[execution] = _weights(allocation, assets)
     target_frame = pd.DataFrame.from_dict(targets, orient="index", columns=assets).sort_index()
     strategy = bt.Strategy("portfolio", [bt.algos.WeighTarget(target_frame), _RebalanceAfterFees(fee_rate)])
-    test = bt.Backtest(strategy, prices, initial_capital=initial_cash, integer_positions=False,
+    test = _ExecutionBacktest(strategy, prices, initial_capital=initial_cash, integer_positions=False,
                        commissions=lambda quantity, price: abs(quantity * price) * fee_rate,
                        progress_bar=False)
-    output = bt.run(test)
+    test.run()
     nav = test.strategy.values.reindex(prices.index).rename("nav")
     cash = test.strategy.cash.reindex(prices.index).rename("cash")
     if (cash < -initial_cash * 1e-8).any():
@@ -125,7 +130,7 @@ def _simulate(
     weights = test.security_weights.reindex(index=prices.index, columns=assets, fill_value=0).fillna(0)
     positions = test.positions.reindex(index=prices.index, columns=assets, fill_value=0).fillna(0)
     if (positions != 0).any().any():
-        trades = output.get_transactions().copy()
+        trades = test.strategy.get_transactions().copy()
     else:
         trades = pd.DataFrame(columns=["price", "quantity"], index=pd.MultiIndex.from_arrays([[], []], names=["Date", "Security"]))
     trades["commission"] = trades["price"].abs() * trades["quantity"].abs() * fee_rate
@@ -143,34 +148,6 @@ def _simulate(
                                       "rebalance": rebalance})
 
 
-def _load_inputs(initial_weights, start, end, currency, benchmark, allow_index_proxy):
-    """Read and validate the common Data Engine input for research runs."""
-    if not initial_weights or not currency:
-        raise ValueError("An asset universe and currency are required")
-    if date.fromisoformat(start) > date.fromisoformat(end):
-        raise ValueError("Start must not be after end")
-    ids = list(initial_weights)
-    if benchmark and benchmark not in ids:
-        ids.append(benchmark)
-    metadata = {name: data.metadata(name) for name in ids}
-    for name, info in metadata.items():
-        if info.get("currency") != currency:
-            raise ValueError(f"Currency missing or different for {name}")
-        if info.get("frequency") != "D":
-            raise ValueError(f"Daily frequency not verified for {name}")
-        adjustment = (info.get("adjustment") or "").lower()
-        if "total return" not in adjustment:
-            raise ValueError(f"Total-return convention not verified for {name}")
-        is_index = info.get("value_kind") == "index level"
-        if info.get("kind") != "market" and not is_index:
-            raise ValueError(f"{name} is not a market price or a documented index level")
-        if is_index and not allow_index_proxy:
-            raise ValueError(f"{name} is an index, not an executable asset; enable index proxy explicitly")
-    levels = data.get(ids, start=start, end=end)
-    levels = levels.loc[:, ids]
-    return levels, metadata
-
-
 def run_backtest(
     initial_weights: Mapping[str, float],
     start: str,
@@ -186,14 +163,22 @@ def run_backtest(
     allow_index_proxy: bool = False,
     strategy: Mapping | None = None,
     availability: str | None = None,
+    warmup_start: str | None = None,
+    expected_sessions: list[str] | None = None,
+    _inputs: data.MarketInputs | None = None,
 ) -> BacktestResult:
     """Read Data Engine levels and simulate; dates are inclusive ISO dates.
 
     Explicitly permit index proxies for descriptive research only. Prices must
     share one currency, be total-return levels and have matching sessions.
     """
-    levels, metadata = _load_inputs(initial_weights, start, end, currency, benchmark, allow_index_proxy)
-    ids = list(levels.columns)
+    history_start = start if warmup_start is None else warmup_start
+    if pd.Timestamp(history_start) > pd.Timestamp(start):
+        raise ValueError("Warmup must start on or before the simulation start")
+    inputs = _inputs or data.load_market_inputs(initial_weights, history_start, end, currency,
+                                               benchmark, allow_index_proxy, expected_sessions)
+    levels = inputs.window(start, end)
+    metadata = inputs.series
     asset_levels = levels.loc[:, list(initial_weights)]
     benchmark_levels = levels[benchmark] if benchmark else None
     effective_initial = _weights(initial_weights, list(initial_weights))
@@ -223,13 +208,16 @@ def run_backtest(
             effective_initial = {asset: 1 / len(initial_weights) for asset in initial_weights}
         if name not in PASSIVE:
             effective_initial = dict.fromkeys(initial_weights, 0.0)
-        decisions = generate_targets(asset_levels, name, initial_weights, exposure_factors=leverage, **spec)
+        history = inputs.window(history_start, end).loc[:, list(initial_weights)]
+        decisions = generate_targets(history, name, initial_weights, exposure_factors=leverage,
+                                     decision_start=levels.index[0], **spec)
+        if name not in PASSIVE and not decisions:
+            raise ValueError("Insufficient warmup for any executable strategy decision")
     result = _simulate(asset_levels, effective_initial, decisions=decisions, rebalance=rebalance,
                        fee_rate=fee_rate, initial_cash=initial_cash, leverage=leverage,
                        benchmark=benchmark_levels)
-    result.metadata.update({"series": metadata, "start": start, "end": end, "currency": currency, "benchmark": benchmark,
-                            "index_proxy": allow_index_proxy,
+    result.metadata.update(inputs.provenance(start, end, history_start=history_start))
+    result.metadata.update({"start": start, "end": end, "currency": currency, "benchmark": benchmark,
                             "strategy": dict(strategy) if strategy else None, "availability": availability,
-                            "input_hash_sha256": hashlib.sha256(pd.util.hash_pandas_object(levels, index=True).values.tobytes()).hexdigest(),
-                            "warning": "Publication timing and revisions are not verified point-in-time; index proxies are not executable prices."})
+                            "warning": "Historical availability and revisions are unverified; index proxies are not tradable."})
     return result

@@ -8,8 +8,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from portfolio_engine.strategy_lab import strategy_optimization, validation
-from portfolio_engine.strategy_lab.backtest import _simulate
+from portfolio_engine.strategy_lab import validation
 
 
 def test_walk_forward_exact_boundaries_and_embargo():
@@ -64,21 +63,12 @@ def test_bootstrap_seed_and_block_invariants():
     assert "reason" in validation.bootstrap_paths(returns.iloc[:10], **options)
 
 
-def test_cli_runs_development_only_and_final_is_explicit(monkeypatch, tmp_path, capsys):
+def test_cli_runs_development_only_and_final_is_explicit(monkeypatch, tmp_path, capsys, market_prices, research_db):
     from portfolio_engine import cli
 
     index = pd.bdate_range("2023-01-02", "2024-06-28")
     prices = pd.DataFrame({"A": 100 * 1.001 ** np.arange(len(index))}, index=index)
-    calls = []
-
-    def backtest(initial_weights, start, end, currency, fee_rate=0, rebalance=None):
-        calls.append((start, end))
-        result = _simulate(prices.loc[start:end], initial_weights, fee_rate=fee_rate, rebalance=rebalance)
-        result.metadata.update(input_hash_sha256=start, warning="exploratory")
-        return result
-
-    monkeypatch.setattr(strategy_optimization, "run_backtest", backtest)
-    monkeypatch.setattr(validation, "_load_inputs", lambda *args: (prices.loc[args[1]:args[2]], {}))
+    calls = market_prices(prices)
     config = {
         "base_config": {"initial_weights": {"A": 1.0}, "currency": "USD"},
         "space": {"initial_weights.A": [0.5, 1]},
@@ -96,11 +86,11 @@ def test_cli_runs_development_only_and_final_is_explicit(monkeypatch, tmp_path, 
     }
     path = tmp_path / "validation.json"
     path.write_text(json.dumps(config))
-    monkeypatch.setattr(sys, "argv", ["pe", "validate", str(path)])
+    monkeypatch.setattr(sys, "argv", ["pe", "validate", str(path), "--details"])
     cli.main()
     report = json.loads(capsys.readouterr().out)
     assert report["final_test"] is None
-    assert all(end < "2024-01-02" for _, end in calls)
+    assert calls == [("A", "2023-01-02", "2023-12-29")]
     assert report["assessment"] == "diagnostic_only"
     assert report["walk_forward"] and report["stress"] and report["subperiods"]
     assert len(report["sensitivity"]) == 4
@@ -108,8 +98,9 @@ def test_cli_runs_development_only_and_final_is_explicit(monkeypatch, tmp_path, 
 
     with_final = validation.validate_strategy(**config, evaluate_final=True)
     assert with_final["study"]["selected"] == report["study"]["selected"]
-    assert with_final["final_test"]["metadata"]["warning"] == "exploratory"
-    assert calls.count(("2024-01-02", "2024-06-28")) == 1
+    assert "point-in-time" in with_final["limitations"][1]
+    assert calls[-1] == ("A", "2023-12-30", "2024-06-28")
+    assert len(calls) == 3
     config["stress_periods"]["holdout"] = config["periods"]["test"]
     with pytest.raises(ValueError, match="development"):
         validation.validate_strategy(**config)

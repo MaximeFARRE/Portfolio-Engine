@@ -1,7 +1,7 @@
 """Bounded, chronological strategy parameter search using the existing engine."""
 
 from copy import deepcopy
-from datetime import date
+from datetime import date, timedelta
 from itertools import product
 import math
 from time import perf_counter
@@ -9,6 +9,7 @@ from time import perf_counter
 import optuna
 import pandas as pd
 
+from portfolio_engine import data
 from portfolio_engine.strategy_lab.analytics import analyze
 from portfolio_engine.strategy_lab.backtest import run_backtest
 
@@ -19,8 +20,7 @@ DIRECTIONS = {
     'turnover': 'minimize', 'turnover_annualized': 'minimize',
     'rebalance_dates': 'minimize', 'rebalance_dates_annualized': 'minimize',
 }
-CONSTRAINT_METRICS = set(DIRECTIONS) | {'total_return', 'volatility', 'turnover', 'rebalance_dates',
-                                        'fees', 'max_exposure', 'min_exposure'}
+CONSTRAINT_METRICS = set(DIRECTIONS) | {'total_return', 'volatility', 'fees', 'max_exposure', 'min_exposure'}
 
 
 def _periods(periods):
@@ -94,32 +94,71 @@ def _satisfies(metrics, rule):
             and (value <= rule['value'] if rule['op'] == '<=' else value >= rule['value']))
 
 
-def _run_candidate(config, start, end):
-    if "allocation_optimizer" not in config:
-        return run_backtest(**config, start=start, end=end)
+def _run_candidate(config, start, end, inputs):
+    settings = dict(config)
+    optimizer = settings.pop("allocation_optimizer", None)
+    if (optimizer is not None or settings.get("strategy")) and settings.get("warmup_start") is None:
+        settings["warmup_start"] = inputs.levels.index[0].date().isoformat()
+    if optimizer is None:
+        return run_backtest(**settings, start=start, end=end, _inputs=inputs)
     from portfolio_engine.strategy_lab.optimization import historical_backtest
 
-    settings = dict(config)
-    optimizer = settings.pop("allocation_optimizer")
     settings["assets"] = list(settings.pop("initial_weights"))
-    return historical_backtest(**settings, **optimizer, start=start, end=end)
+    return historical_backtest(**settings, **optimizer, start=start, end=end, _inputs=inputs)
+
+
+def _development_inputs(config, ranges):
+    start = config.get("warmup_start") or ranges["research"][0].isoformat()
+    if date.fromisoformat(start) > ranges["research"][0]:
+        raise ValueError("Warmup must start on or before research")
+    return data.load_market_inputs(config["initial_weights"], start, ranges["validation"][1].isoformat(),
+                                   config["currency"], config.get("benchmark"),
+                                   config.get("allow_index_proxy", False), config.get("expected_sessions"))
+
+
+def _research_protocol(store, name, bounds):
+    from portfolio_engine.strategy_lab.runs import ExperimentStore
+
+    store = ExperimentStore() if store is None else store
+    dates = [bound.isoformat() for bound in bounds]
+    return store, store.register_protocol(name, dates)
+
+
+def _final_inputs(config, development, store, protocol, ranges, candidate):
+    start, end = (bound.isoformat() for bound in ranges["test"])
+    protocol.update(store.register_protocol(protocol["name"], [start, end], candidate=candidate))
+    # Read only after consumption. Include any intervening sessions for causal warmup.
+    next_day = (ranges["validation"][1] + timedelta(days=1)).isoformat()
+    final = development.read(next_day, end, config.get("expected_sessions"))
+    return data.MarketInputs(pd.concat([development.levels, final.levels]), development.series,
+                             development.fields, development.calendar_verified)
+
+
+def _study_metrics(result, *, risk_free, annualization):
+    analysis = analyze(result, risk_free=risk_free, annualization=annualization)
+    metrics = analysis.metrics
+    for key, reduction in (("max_exposure", "max"), ("min_exposure", "min")):
+        metrics[key] = None if result.exposure is None else float(getattr(result.exposure, reduction)())
+    return metrics, analysis.returns
 
 
 def search_strategies(base_config: dict, space: dict, periods: dict, *, objectives=None,
                       constraints=None, method: str = 'grid', n_trials: int | None = None,
                       seed: int = 0, risk_free: float = 0.0, annualization: int = 252,
-                      evaluate_test: bool = True) -> dict:
+                      evaluate_test: bool = False, protocol: str = 'default',
+                      _store=None, _inputs=None, _research_returns=None) -> dict:
     """Search research/validation only; evaluate one selected candidate on test.
 
-    Each split is an independent fresh-cash simulation, without pre-split warmup.
-    When enabled, the final test runs once after selection; studies are not a
-    persistent holdout quarantine. All candidate outcomes are returned.
+    Splits start in cash with earlier frozen observations available for warmup.
+    The final period is sealed in the experiment registry before loading data.
     """
     started = perf_counter()
     ranges = _periods(periods)
     _parameters(base_config, space)
-    if 'start' in base_config or 'end' in base_config:
-        raise ValueError('Dates belong in periods, not base_config')
+    if {'start', 'end', '_inputs', 'decisions'} & base_config.keys():
+        raise ValueError('Use study periods and a reproducible strategy rule')
+    if type(evaluate_test) is not bool:
+        raise ValueError('evaluate_test must be a boolean')
     if method not in {'grid', 'optuna'}:
         raise ValueError('method must be grid or optuna')
     objectives = list(objectives or ['sharpe'])
@@ -133,6 +172,14 @@ def search_strategies(base_config: dict, space: dict, periods: dict, *, objectiv
         raise ValueError('Optuna needs a positive n_trials')
     if method == 'grid' and n_trials is not None:
         raise ValueError('Grid evaluates the complete space; omit n_trials')
+    protocol_info = None
+    if _inputs is None:
+        _store, protocol_info = _research_protocol(_store, protocol, ranges['test'])
+        if evaluate_test and protocol_info['consumed_at'] is not None:
+            raise ValueError(f"Final test already consumed for research protocol {protocol!r}")
+        _inputs = _development_inputs(base_config, ranges)
+    elif evaluate_test:
+        raise ValueError("A nested development search cannot open a final period")
     records, provenance = [], {}
     keys = list(space)
 
@@ -144,22 +191,16 @@ def search_strategies(base_config: dict, space: dict, periods: dict, *, objectiv
             candidate = _candidate(base_config, values)
             for phase in ('research', 'validation'):
                 start, end = ranges[phase]
-                result = _run_candidate(candidate, start.isoformat(), end.isoformat())
+                result = _run_candidate(candidate, start.isoformat(), end.isoformat(), _inputs)
                 info = result.metadata
-                fingerprint = info.get('input_hash_sha256')
-                if not fingerprint:
-                    raise RuntimeError(f'Data changed during {phase} search: missing fingerprint')
-                if phase in provenance and (fingerprint != provenance[phase].get('input_hash_sha256')
-                                            or info.get('series') != provenance[phase].get('series')):
-                    raise RuntimeError(f'Data changed during {phase} search')
                 provenance.setdefault(phase, {key: info.get(key) for key in (
                     'series', 'start', 'end', 'currency', 'benchmark', 'index_proxy',
-                    'input_hash_sha256', 'warning', 'availability')})
+                    'price_fields', 'coverage', 'input_hash_sha256', 'warning', 'availability')})
                 if info.get('warning') and info['warning'] not in entry['warnings']:
                     entry['warnings'].append(info['warning'])
-                metrics = dict(analyze(result, risk_free=risk_free, annualization=annualization).metrics)
-                metrics['max_exposure'] = None if result.exposure is None else float(result.exposure.max())
-                metrics['min_exposure'] = None if result.exposure is None else float(result.exposure.min())
+                metrics, returns = _study_metrics(result, risk_free=risk_free, annualization=annualization)
+                if phase == 'research' and _research_returns is not None:
+                    _research_returns[str(entry['id'])] = returns.iloc[1:]
                 retained = set(objectives) | {rule['metric'] for rule in constraints} | {
                     'cagr', 'sharpe', 'max_drawdown', 'turnover_annualized', 'rebalance_dates_annualized'}
                 entry[phase] = {key: metrics.get(key) for key in sorted(retained)}
@@ -173,9 +214,6 @@ def search_strategies(base_config: dict, space: dict, periods: dict, *, objectiv
                     entry['error'] = f'{phase}: objective undefined'
                     return entry
         except (ValueError, TypeError, KeyError, RuntimeError, ArithmeticError) as exc:
-            # Data changing mid-study invalidates the entire comparison.
-            if isinstance(exc, RuntimeError) and str(exc).startswith('Data changed during'):
-                raise
             entry['status'] = 'failed'
             entry['error'] = f'{type(exc).__name__}: {exc}'
         return entry
@@ -212,11 +250,10 @@ def search_strategies(base_config: dict, space: dict, periods: dict, *, objectiv
     if selection is not None and evaluate_test:
         candidate = _candidate(base_config, selection['parameters'])
         start, end = ranges['test']
+        final_inputs = _final_inputs(base_config, _inputs, _store, protocol_info, ranges, candidate)
         try:
-            result = _run_candidate(candidate, start.isoformat(), end.isoformat())
-            metrics = dict(analyze(result, risk_free=risk_free, annualization=annualization).metrics)
-            metrics['max_exposure'] = None if result.exposure is None else float(result.exposure.max())
-            metrics['min_exposure'] = None if result.exposure is None else float(result.exposure.min())
+            result = _run_candidate(candidate, start.isoformat(), end.isoformat(), final_inputs)
+            metrics, _ = _study_metrics(result, risk_free=risk_free, annualization=annualization)
             final = {'metrics': metrics, 'metadata': {key: value for key, value in result.metadata.items() if key != 'decisions'},
                      'constraint_checks': [{'rule': rule, 'satisfied': _satisfies(metrics, rule)} for rule in constraints]}
         except (ValueError, TypeError, KeyError, RuntimeError, ArithmeticError) as exc:
@@ -237,9 +274,8 @@ def search_strategies(base_config: dict, space: dict, periods: dict, *, objectiv
             'objectives': {x: DIRECTIONS[x] for x in objectives}, 'constraints': constraints,
             'trials': records, 'ranking': [x['id'] for x in ranking],
             'pareto': [x['id'] for x in frontier], 'selected': None if selection is None else selection['id'],
-            'final_test': final, 'evaluate_test': evaluate_test, 'provenance': provenance,
+            'final_test': final, 'evaluate_test': evaluate_test, 'provenance': provenance, 'protocol': protocol_info,
             'heatmap_cells': cells, 'sensitivity': sensitivity,
             'duration_seconds': perf_counter() - started,
-            'limitations': ['Separate fresh-cash splits; no pre-split warmup.',
-                            'Final test is not quarantined across repeated studies.',
-                            'Current data revisions and publication timing are not guaranteed point-in-time.']}
+            'limitations': ['Fresh-cash splits; warmup uses earlier frozen observations.',
+                            'Current data revisions and publication timing are not verified point-in-time.']}

@@ -1,5 +1,6 @@
 """Local, immutable experiment records and replay through the existing research engines."""
 
+from collections import Counter
 from contextlib import closing, contextmanager
 from dataclasses import fields, is_dataclass
 from datetime import datetime, timezone
@@ -43,7 +44,7 @@ def json_ready(value):
     return value
 
 
-def execute(kind, config):
+def execute(kind, config, *, store=None, details=True):
     """Execute the same JSON specification from Python or the command line."""
     if kind == "strategy":
         return {"strategy_config": config}
@@ -66,16 +67,17 @@ def execute(kind, config):
             return optimize(**options)
         if mode == "historical":
             result = historical_backtest(**options)
-            return {**json_ready(result), "analytics": analyze(result)}
+            analysis = {"analytics": analyze(result)}
+            return {**json_ready(result), **analysis} if details else analysis
         raise ValueError("mode must be single or historical")
     if kind == "strategy-search":
         from portfolio_engine.strategy_lab.strategy_optimization import search_strategies
 
-        return search_strategies(**config)
+        return search_strategies(**config, _store=store)
     if kind == "validate":
         from portfolio_engine.strategy_lab.validation import validate_strategy
 
-        return validate_strategy(**config)
+        return validate_strategy(**config, _store=store)
     raise ValueError(f"Unknown experiment kind: {kind}")
 
 
@@ -128,29 +130,69 @@ def _stable_result(value):
     return value
 
 
+def summarize(kind, result):
+    """Return metrics and provenance for the CLI without encoding time series."""
+    if isinstance(result, BacktestResult):
+        from portfolio_engine.strategy_lab.analytics import analyze
+
+        analysis = analyze(result) if len(result.nav) >= 2 else None
+        return {"metrics": None if analysis is None else analysis.metrics,
+                "coverage": result.metadata.get("coverage"),
+                "observations": len(result.nav),
+                "currency": result.metadata.get("currency"),
+                "index_proxy": result.metadata.get("index_proxy"),
+                "price_fields": result.metadata.get("price_fields"),
+                "input_hash_sha256": result.metadata.get("input_hash_sha256"),
+                "warning": result.metadata.get("warning")}
+    if kind == "optimize" and not isinstance(result, dict):
+        return {"weights": result.weights, "expected_return": result.expected_return,
+                "volatility": result.volatility, "risk_contributions": result.risk_contributions,
+                "metadata": {key: value for key, value in result.metadata.items() if key != "frontier"},
+                "frontier_points": len(result.metadata.get("frontier") or [])}
+    summary = _summary(kind, result)
+    if kind == "validate":
+        summary["assessment"] = result["assessment"]
+        summary["walk_forward_folds"] = len(result["walk_forward"])
+        if "selection_bias" in result:
+            summary["selection_bias"] = {
+                name: {key: value for key, value in diagnostic.items() if key != "logits"}
+                if isinstance(diagnostic, dict) else diagnostic
+                for name, diagnostic in result["selection_bias"].items()
+            }
+    return summary
+
+
 def _summary(kind, result):
     if kind == "strategy":
-        return {}
+        return {"status": "draft"}
     if kind == "analytics":
-        return {group: {name: _summary("backtest", item) for name, item in result[group].items()}
-                for group in ("runs", "reference_runs")}
+        return {**{group: {name: _summary("backtest", item) for name, item in result[group].items()}
+                   for group in ("runs", "reference_runs")},
+                "relative_metrics": result.get("relative_metrics", {})}
     if kind in {"validate", "strategy-search"}:
         study = result["study"] if kind == "validate" else result
         selected = next((trial for trial in study["trials"] if trial["id"] == study["selected"]), {})
         return {"periods": study["periods"], "objectives": study["objectives"],
                 "risk_free": study["risk_free"], "annualization": study["annualization"],
                 "trial_count": len(study["trials"]), "selected_parameters": selected.get("parameters"),
+                "protocol": result.get("protocol"),
+                "trial_statuses": dict(Counter(trial["status"] for trial in study["trials"])),
                 "research": selected.get("research"), "validation": selected.get("validation"),
                 "final_test": _summary("backtest", final) if (final := result["final_test"]) else None}
     if kind == "optimize" and "analytics" not in result:
         return {key: result[key] for key in ("weights", "expected_return", "volatility")}
-    report = result.get("analytics", result)
+    report = result if is_dataclass(result) else result.get("analytics", result)
+    if is_dataclass(report):
+        report = {"metrics": report.metrics, "metadata": report.metadata, "base_100": report.base_100}
     metadata = report.get("metadata", {})
     context = {key: metadata.get(key) for key in
-               ("currency", "benchmark", "risk_free", "annualization", "index_proxy", "availability")}
+               ("currency", "benchmark", "risk_free", "annualization", "index_proxy", "availability",
+                "coverage", "input_hash_sha256", "warning")}
     series = report.get("base_100", {})
-    context["observed_range"] = [next(iter(series)), next(reversed(series))] if series else None
-    nav = result.get("nav")
+    if isinstance(series, pd.Series):
+        series = series.index.strftime("%Y-%m-%d")
+    context["observed_range"] = [next(iter(series)), next(reversed(series))] if len(series) else None
+    nav = result.get("nav") if isinstance(result, dict) else None
     return {"metrics": report.get("metrics"), "context": context,
             "nav_range": [next(iter(nav)), next(reversed(nav))] if nav else None,
             "error": report.get("error")}
@@ -175,6 +217,39 @@ class ExperimentStore:
                     created_at TEXT NOT NULL, parent_id TEXT, config TEXT NOT NULL,
                     details TEXT NOT NULL, result BLOB NOT NULL)""")
                 yield conn
+
+    def register_protocol(self, name, bounds, *, candidate=None):
+        """Seal one final period per protocol and atomically consume it before reading."""
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError("A named research protocol is required")
+        start, end = bounds
+        with self._connect() as conn:
+            conn.execute("""CREATE TABLE IF NOT EXISTS research_protocols (
+                name TEXT PRIMARY KEY, test_start TEXT NOT NULL, test_end TEXT NOT NULL,
+                consumed_at TEXT, candidate TEXT)""")
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute("SELECT * FROM research_protocols WHERE name = ?", (name,)).fetchone()
+            if row is not None and (row["test_start"], row["test_end"]) != (start, end):
+                raise ValueError(f"Research protocol {name!r} has a different sealed test period")
+            if row is None:
+                conn.execute("INSERT INTO research_protocols VALUES (?, ?, ?, NULL, NULL)", (name, start, end))
+            consumed_at = row["consumed_at"] if row else None
+            if candidate is not None:
+                if consumed_at is not None:
+                    raise ValueError(f"Final test already consumed for research protocol {name!r}")
+                legacy = conn.execute("""SELECT 1 FROM experiments
+                    WHERE kind IN ('strategy-search', 'validate')
+                    AND json_extract(details, '$.summary.protocol') IS NULL
+                    AND json_type(details, '$.summary.final_test') = 'object'
+                    AND json_extract(details, '$.summary.periods.test[0]') <= ?
+                    AND json_extract(details, '$.summary.periods.test[1]') >= ? LIMIT 1""",
+                    (end, start)).fetchone()
+                if legacy is not None:
+                    raise ValueError("Final test overlaps a previously recorded legacy test")
+                consumed_at = datetime.now(timezone.utc).isoformat()
+                conn.execute("UPDATE research_protocols SET consumed_at = ?, candidate = ? WHERE name = ?",
+                             (consumed_at, _dump(candidate), name))
+        return {"name": name, "test_period": list(bounds), "consumed_at": consumed_at}
 
     def save(self, kind, config, result=None, *, name=None, parent_id=None, runtime_warnings=()):
         """Save an already computed result, or register a strategy configuration."""
@@ -222,7 +297,8 @@ class ExperimentStore:
             raise ValueError("Expected a JSON configuration object")
         config = json.loads(_dump(config))
         with warnings.catch_warnings(record=True) as captured:
-            result = execute(kind, config)
+            result = (execute(kind, config, store=self) if kind in {"strategy-search", "validate"}
+                      else execute(kind, config))
         messages = [f"{item.category.__name__}: {item.message}" for item in captured]
         return self.save(kind, config, result, name=name, parent_id=parent_id, runtime_warnings=messages)
 
@@ -282,6 +358,8 @@ class ExperimentStore:
         """Replay against current inputs and compare recorded evidence with the original."""
         original = self.get(identifier)
         kind, config = original["kind"], original["config"]
+        if kind in {"strategy-search", "validate"} and original["summary"].get("final_test") is not None:
+            raise ValueError("This experiment consumed a final test. Use its saved result.")
         new = self.run(kind, config, name=original["name"], parent_id=identifier)
         old_data, new_data = original["data_fingerprints"], new["data_fingerprints"]
         return {"experiment": new, "replay": {

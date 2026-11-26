@@ -112,3 +112,87 @@ def test_cli_strategy_lifecycle(store, tmp_path, monkeypatch, capsys):
     assert replay["replay"]["data_inputs"] == "unknown"
     assert replay["experiment"]["parent_id"] == identifier
     assert command("experiments", "delete", identifier) == {"deleted": identifier}
+
+
+def test_sealed_period_is_shared_across_python_cli_and_survives_deletion(market_prices, monkeypatch, tmp_path, capsys):
+    index = pd.bdate_range("2024-01-01", "2024-06-28")
+    reads = market_prices(pd.DataFrame({"A": range(100, 100 + len(index))}, index=index))
+    registry = tmp_path / "custom.db"
+    monkeypatch.setenv("PORTFOLIO_ENGINE_EXPERIMENTS_DB", str(registry))
+    store = runs.ExperimentStore(registry)
+    config = {"base_config": {"initial_weights": {"A": 1}, "currency": "USD"},
+              "space": {"initial_weights.A": [.5, 1]}, "objectives": ["cagr"],
+              "protocol": "world-monthly",
+              "periods": {"research": ["2024-01-01", "2024-02-29"], "validation": ["2024-03-01", "2024-04-30"],
+                          "test": ["2024-05-01", "2024-06-28"]}}
+    record = store.run("strategy-search", {**config, "evaluate_test": True})
+    assert record["summary"]["protocol"]["consumed_at"]
+    with pytest.raises(ValueError, match="consumed"):
+        store.rerun(record["id"])
+    store.delete(record["id"])
+    shifted = {**config, "periods": {"research": ["2024-01-01", "2024-02-29"],
+                                    "validation": ["2024-05-01", "2024-06-28"],
+                                    "test": ["2024-07-01", "2024-08-30"]}}
+    with pytest.raises(ValueError, match="sealed test period"):
+        store.run("strategy-search", shifted)
+
+    path = tmp_path / "validate.json"
+    validation = {key: value for key, value in config.items() if key != "objectives"}
+    path.write_text(json.dumps({**validation, "evaluate_final": True}))
+    monkeypatch.setattr(sys, "argv", ["pe", "validate", str(path)])
+    with pytest.raises(SystemExit) as error:
+        cli.main()
+    assert error.value.code == 1
+    assert "already consumed" in capsys.readouterr().err
+    assert reads == [("A", "2024-01-01", "2024-04-30"), ("A", "2024-05-01", "2024-06-28")]
+
+
+def test_concurrent_consumption_has_exactly_one_winner(research_db):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    bounds = ["2024-01-01", "2024-12-31"]
+    barrier = Barrier(2)
+
+    def consume(asset):
+        store = runs.ExperimentStore(research_db)
+        store.register_protocol("parallel", bounds)
+        barrier.wait(timeout=5)
+        try:
+            return store.register_protocol("parallel", bounds, candidate={"asset": asset})["consumed_at"]
+        except ValueError as exc:
+            assert "already consumed" in str(exc)
+            return None
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        claims = list(executor.map(consume, ["A", "B"]))
+    assert sum(claim is not None for claim in claims) == 1
+
+
+def test_legacy_final_results_cannot_be_reopened(store):
+    periods = {"research": ["2023-01-01", "2023-06-30"],
+               "validation": ["2023-07-01", "2023-12-31"], "test": ["2024-01-01", "2024-06-30"]}
+    legacy = {"periods": periods, "objectives": {"cagr": "maximize"}, "risk_free": 0, "annualization": 252,
+              "trials": [], "selected": None, "final_test": {"metrics": {"total_return": .01}}}
+    original = store.save("strategy-search", {}, legacy)
+    with pytest.raises(ValueError, match="consumed"):
+        store.rerun(original["id"])
+    with pytest.raises(ValueError, match="legacy test"):
+        store.register_protocol("legacy-overlap", ["2024-06-30", "2024-12-31"], candidate={"A": 1})
+    available = store.register_protocol("legacy-overlap", ["2024-07-01", "2024-12-31"], candidate={"A": 1})
+    assert available["consumed_at"]
+
+
+def test_failed_final_read_remains_consumed(market_prices, research_db):
+    from portfolio_engine.strategy_lab.strategy_optimization import search_strategies
+
+    index = pd.bdate_range("2024-01-01", "2024-04-30")
+    reads = market_prices(pd.DataFrame({"A": range(100, 100 + len(index))}, index=index))
+    periods = {"research": ["2024-01-01", "2024-02-29"], "validation": ["2024-03-01", "2024-04-30"],
+               "test": ["2024-05-01", "2024-06-28"]}
+    base = {"initial_weights": {"A": 1}, "currency": "USD"}
+    for problem in ("nonempty data", "already consumed"):
+        with pytest.raises(ValueError, match=problem):
+            search_strategies(base, {"initial_weights.A": [.5, 1]}, periods,
+                              evaluate_test=True, objectives=["cagr"], protocol="missing-final")
+    assert len(reads) == 2

@@ -1,6 +1,6 @@
 """Common performance analytics for completed BT backtests."""
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Mapping
 
 import ffn
@@ -92,6 +92,21 @@ def _trading(result: BacktestResult) -> dict:
             "rebalance_dates_annualized": rebalances / years if years > 0 else None}
 
 
+def _relative_metrics(returns, benchmark_returns, total_return, benchmark_total_return,
+                      annualization, period_rf):
+    realized = returns.dropna()
+    reference = benchmark_returns.dropna()
+    active = (returns - benchmark_returns).dropna()
+    tracking = (0.0 if _constant(active) else active.std(ddof=1) * np.sqrt(annualization)) if len(active) >= 2 else np.nan
+    variance = 0.0 if _constant(reference) else reference.var(ddof=1)
+    beta = realized.cov(reference) / variance if len(active) >= 2 and variance > 0 else np.nan
+    alpha = ((realized.mean() - period_rf) - beta * (reference.mean() - period_rf)) * annualization
+    return {"benchmark_total_return": benchmark_total_return,
+            "excess_total_return": total_return - benchmark_total_return,
+            "tracking_error": _finite(tracking), "beta": _finite(beta), "alpha": _finite(alpha),
+            "information_ratio": _finite(active.mean() * annualization / tracking) if tracking > 0 else None}
+
+
 def analyze(result: BacktestResult, *, risk_free: float = 0.0,
             annualization: int = 252, rolling_window: int = 63,
             benchmark_initial: float | None = None) -> PerformanceAnalysis:
@@ -153,15 +168,9 @@ def analyze(result: BacktestResult, *, risk_free: float = 0.0,
             raise ValueError("Benchmark initial value must be positive and finite")
         benchmark_base = (benchmark / reference_initial * 100).rename("benchmark_base_100")
         bench_returns = ffn.to_returns(benchmark)
-        active = (returns - bench_returns).dropna()
-        tracking = (0.0 if _constant(active) else active.std(ddof=1) * np.sqrt(annualization)) if len(active) >= 2 else np.nan
-        variance = 0.0 if _constant(bench_returns.dropna()) else bench_returns.dropna().var(ddof=1)
-        beta = realized.cov(bench_returns.dropna()) / variance if len(active) >= 2 and variance > 0 else np.nan
-        alpha = ((realized.mean() - period_rf) - beta * (bench_returns.dropna().mean() - period_rf)) * annualization
-        metrics.update({"benchmark_total_return": float(benchmark.iloc[-1] / reference_initial - 1),
-                        "excess_total_return": float(nav.iloc[-1] / initial - benchmark.iloc[-1] / reference_initial),
-                        "tracking_error": _finite(tracking), "beta": _finite(beta), "alpha": _finite(alpha),
-                        "information_ratio": _finite(active.mean() * annualization / tracking) if tracking > 0 else None})
+        metrics.update(_relative_metrics(returns, bench_returns, metrics["total_return"],
+                                         float(benchmark.iloc[-1] / reference_initial - 1),
+                                         annualization, period_rf))
         rolling_var = bench_returns.rolling(rolling_window, min_periods=rolling_window).var(ddof=1)
         bench_max = bench_returns.rolling(rolling_window, min_periods=rolling_window).max()
         bench_min = bench_returns.rolling(rolling_window, min_periods=rolling_window).min()
@@ -200,11 +209,15 @@ def compare(results: Mapping[str, BacktestResult], *,
             observed_benchmarks[benchmark_id] = normalized
     analyses = {name: analyze(result, **options) for name, result in results.items()}
     references = {name: analyze(result, **options) for name, result in (benchmark_runs or {}).items()}
+    settings = next(iter(analyses.values())).metadata
+    annualization = settings["annualization"]
+    period_rf = (1 + settings["risk_free"]) ** (1 / annualization) - 1
     relative = {
-        name: {reference: analyze(replace(result, benchmark=benchmark.nav),
-                                  benchmark_initial=benchmark.metadata["initial_cash"], **options).metrics
-               for reference, benchmark in (benchmark_runs or {}).items()}
-        for name, result in results.items()
+        name: {reference: {**analysis.metrics, **_relative_metrics(
+                            analysis.returns, other.returns, analysis.metrics["total_return"],
+                            other.metrics["total_return"], annualization, period_rf)}
+               for reference, other in references.items()}
+        for name, analysis in analyses.items()
     }
     return {"runs": analyses, "base_100": pd.concat({name: a.base_100 for name, a in analyses.items()}, axis=1),
             "benchmarks": {name: a.benchmark_base_100 for name, a in analyses.items() if a.benchmark_base_100 is not None},

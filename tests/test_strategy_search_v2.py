@@ -7,7 +7,6 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from portfolio_engine.strategy_lab.backtest import _simulate
 from portfolio_engine.strategy_lab.strategy_optimization import _dominates, search_strategies
 
 
@@ -19,41 +18,33 @@ SPACE = {'initial_weights.A': [0.0, 1.0], 'initial_weights.B': [0.0, 1.0]}
 
 
 @pytest.fixture
-def setup_prices(monkeypatch):
-    from portfolio_engine.strategy_lab import strategy_optimization as module
+def setup_prices(market_prices, research_db):
     dates = pd.bdate_range('2020-01-01', '2020-06-30')
     prices = pd.DataFrame({'A': 100 * (1.002 ** np.arange(len(dates))),
                            'B': 100 * (1.001 ** np.arange(len(dates)))}, index=dates)
-    calls = []
-    def backtest(initial_weights, start, end, currency):
-        calls.append((start, end))
-        frame = prices.loc[start:end]
-        result = _simulate(frame, initial_weights)
-        result.metadata.update({'currency': currency, 'input_hash_sha256': start, 'warning': 'synthetic'})
-        return result
-    monkeypatch.setattr(module, 'run_backtest', backtest)
+    calls = market_prices(prices)
     return prices, calls
 
 
 def test_grid_is_complete_and_test_only_selected_once(setup_prices):
     _, calls = setup_prices
-    result = search_strategies(BASE, SPACE, PERIODS, objectives=['cagr', 'max_drawdown'])
+    result = search_strategies(BASE, SPACE, PERIODS, objectives=['cagr', 'max_drawdown'], evaluate_test=True)
     assert len(result['trials']) == 4
     assert [x['status'] for x in result['trials']].count('failed') == 1
     assert len(result['heatmap_cells']) == 3
     assert len(result['sensitivity']) == 4
     assert result['selected'] in result['pareto']
-    assert result['final_test']['metadata']['warning'] == 'synthetic'
-    assert calls.count(tuple(PERIODS['test'])) == 1
-    assert result['provenance']['research']['warning'] == 'synthetic'
+    assert result['final_test']['metadata']['coverage']['first'] == PERIODS['test'][0]
+    assert len(calls) == 4
+    assert [args[1:] for args in calls] == [("2020-01-01", "2020-04-30")] * 2 + [tuple(PERIODS["test"])] * 2
 
 
 def test_final_period_cannot_change_selection(setup_prices):
     prices, _ = setup_prices
-    before = search_strategies(BASE, SPACE, PERIODS, objectives=['cagr'])
+    before = search_strategies(BASE, SPACE, PERIODS, objectives=['cagr'], evaluate_test=True, protocol='before')
     mask = prices.index >= '2020-05-01'
     prices.loc[mask, 'A'] *= np.linspace(1, .2, mask.sum())
-    after = search_strategies(BASE, SPACE, PERIODS, objectives=['cagr'])
+    after = search_strategies(BASE, SPACE, PERIODS, objectives=['cagr'], evaluate_test=True, protocol='after')
     assert before['selected'] == after['selected']
     assert before['ranking'] == after['ranking']
     assert before['trials'] == after['trials']
@@ -95,19 +86,30 @@ def test_periods_and_parameter_paths_are_strict(setup_prices):
         search_strategies(BASE, {'initial_weights.C': [1]}, PERIODS)
 
 
-def test_revision_during_search_is_not_silently_compared(setup_prices, monkeypatch):
+def test_study_uses_one_snapshot_and_rejects_uninitialized_candidates(setup_prices, monkeypatch):
     from portfolio_engine.strategy_lab import strategy_optimization as module
-    original = module.run_backtest
-    count = 0
-    def revised(*args, **kwargs):
-        nonlocal count
-        count += 1
-        result = original(*args, **kwargs)
-        result.metadata['input_hash_sha256'] += str(count)
+    prices, reads = setup_prices
+    original = module._run_candidate
+    base = {**BASE, "availability": "assumed_next_session",
+            "strategy": {"name": "sma", "frequency": "daily"}}
+    space = {"strategy.params.window": [5, 10000]}
+    baseline = search_strategies(base, space, PERIODS, objectives=["cagr"])
+    reads.clear()
+
+    def revise_source_after_snapshot(*args):
+        result = original(*args)
+        prices.loc['2020-03-10':, "A"] *= .5
         return result
-    monkeypatch.setattr(module, 'run_backtest', revised)
-    with pytest.raises(RuntimeError, match='Data changed'):
-        search_strategies(BASE, SPACE, PERIODS, objectives=['cagr'])
+
+    monkeypatch.setattr(module, "_run_candidate", revise_source_after_snapshot)
+    result = search_strategies(base, space, PERIODS, objectives=["cagr"])
+    assert len(reads) == 2  # one read per field for all trials and development phases
+    assert result["trials"] == baseline["trials"]
+    assert result["provenance"] == baseline["provenance"]
+    assert result["selected"] == 0
+    assert result["trials"][1]["status"] == "failed"
+    assert "Insufficient warmup" in result["trials"][1]["error"]
+    assert result["final_test"] is None
 
 
 def test_pareto_respects_min_and_max_directions():
@@ -127,5 +129,10 @@ def test_cli_reports_rejected_trials(setup_prices, monkeypatch, tmp_path, capsys
     monkeypatch.setattr(sys, 'argv', ['pe', 'strategy-search', str(config)])
     cli.main()
     result = json.loads(capsys.readouterr().out)
-    assert len(result['trials']) == 4
-    assert any(t['status'] == 'failed' for t in result['trials'])
+    assert 'trials' not in result
+    assert result['trial_count'] == 4
+    assert result['trial_statuses']['failed'] == 1
+    monkeypatch.setattr(sys, 'argv', ['pe', 'strategy-search', str(config), '--details'])
+    cli.main()
+    details = json.loads(capsys.readouterr().out)
+    assert any(t['status'] == 'failed' for t in details['trials'])

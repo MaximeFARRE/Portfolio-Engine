@@ -1197,7 +1197,9 @@ dependencies = [
     { name = "cvxpy-base" },
     { name = "ffn" },
     { name = "financial-data-engine" },
+    { name = "numpy" },
     { name = "optuna" },
+    { name = "pandas" },
     { name = "scipy" },
     { name = "skfolio" },
 ]
@@ -1213,7 +1215,9 @@ requires-dist = [
     { name = "cvxpy-base", specifier = ">=1.9,<2" },
     { name = "ffn", specifier = "==1.4.1" },
     { name = "financial-data-engine", editable = "../financial-data-engine-starter" },
+    { name = "numpy", specifier = ">=2.0" },
     { name = "optuna", specifier = "==4.9.0" },
+    { name = "pandas", specifier = ">=2.1" },
     { name = "scipy", specifier = ">=1.18.1" },
     { name = "skfolio", specifier = "==1.12.8" },
 ]

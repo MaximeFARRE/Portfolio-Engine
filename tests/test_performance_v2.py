@@ -120,7 +120,7 @@ def test_cli_comparison_uses_shared_analytics(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(runs, 'run_backtest', lambda **kwargs: result)
     config = tmp_path / 'config.json'
     config.write_text(json.dumps({'runs': {'a': {}, 'b': {}}, 'rolling_window': 2}))
-    monkeypatch.setattr(sys, 'argv', ['pe', 'analytics', str(config)])
+    monkeypatch.setattr(sys, 'argv', ['pe', 'analytics', str(config), '--details'])
     cli.main()
     out = json.loads(capsys.readouterr().out)
     assert out['runs']['a']['metrics']['total_return'] == pytest.approx(-.01)

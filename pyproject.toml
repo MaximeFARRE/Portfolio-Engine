@@ -12,7 +12,9 @@ dependencies = [
     "cvxpy-base>=1.9,<2",
     "ffn==1.4.1",
     "financial-data-engine",
+    "numpy>=2.0",
     "optuna==4.9.0",
+    "pandas>=2.1",
     "scipy>=1.18.1",
     "skfolio==1.12.8",
 ]

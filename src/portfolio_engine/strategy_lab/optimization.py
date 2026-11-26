@@ -1,18 +1,20 @@
 """Portfolio allocations via Skfolio; historical execution remains in BT."""
 
 from dataclasses import dataclass
-import hashlib
 import warnings
 from typing import Mapping
 
 import cvxpy as cp
 import numpy as np
 import pandas as pd
+from scipy.optimize import linprog
 from skfolio import RiskMeasure
+from skfolio.exceptions import OptimizationError
 from skfolio.optimization import (EqualWeighted, HierarchicalRiskParity, MaximumDiversification,
                                   MeanRisk, ObjectiveFunction, RiskBudgeting)
 
-from portfolio_engine.strategy_lab.backtest import _load_inputs, run_backtest
+from portfolio_engine import data
+from portfolio_engine.strategy_lab.backtest import run_backtest
 
 
 METHODS = ("equal_weight", "min_variance", "markowitz", "max_sharpe", "risk_parity", "hrp", "max_diversification", "min_cvar")
@@ -103,6 +105,9 @@ def optimize_returns(
         common.update(left_inequality=np.array(constraints), right_inequality=np.array(right))
     if max_turnover is not None:
         common["add_constraints"] = lambda w: cp.norm1(w - previous) <= 2 * max_turnover
+    per_session_rf = (1 + risk_free) ** (1 / annualization) - 1
+    if method == "max_sharpe" and (returns.mean() <= per_session_rf).all():
+        raise ValueError("Maximum Sharpe requires a portfolio with positive expected excess return")
     if method == "equal_weight":
         model = EqualWeighted()
     elif method == "risk_parity":
@@ -118,7 +123,7 @@ def optimize_returns(
         elif method == "max_sharpe":
             kwargs.update(objective_function=ObjectiveFunction.MAXIMIZE_RATIO,
                           risk_measure=RiskMeasure.STANDARD_DEVIATION,
-                          risk_free_rate=(1 + risk_free) ** (1 / annualization) - 1)
+                          risk_free_rate=per_session_rf)
         elif method == "min_cvar":
             kwargs.update(risk_measure=RiskMeasure.CVAR, cvar_beta=cvar_confidence, solver="SCIPY")
         if frontier_size is not None:
@@ -128,6 +133,15 @@ def optimize_returns(
         warnings.filterwarnings("error", message="Solution may be inaccurate.*", category=UserWarning)
         try:
             model.fit(returns)
+        except OptimizationError as exc:
+            if method == "max_sharpe":
+                excess = returns.mean().to_numpy() - per_session_rf
+                feasible = linprog(-excess, A_ub=constraints or None, b_ub=right or None,
+                                   A_eq=[np.ones(len(names))], b_eq=[1],
+                                   bounds=list(zip(lower, upper)), method="highs")
+                if feasible.success and -feasible.fun <= 0:
+                    raise ValueError("Maximum Sharpe requires a feasible portfolio with positive expected excess return") from exc
+            raise ValueError(f"{method} optimization failed: {exc}") from exc
         except UserWarning as exc:
             raise ValueError("Optimizer returned an inaccurate solution") from exc
     raw = np.asarray(model.weights_, dtype=float)
@@ -136,7 +150,10 @@ def optimize_returns(
         raise ValueError("Solver returned invalid weights")
     # Correct floating-point residue only, then verify all constraints again.
     clean = np.clip(rows, 0, 1)
-    clean = clean / clean.sum(axis=1, keepdims=True)
+    totals = clean.sum(axis=1, keepdims=True)
+    if not np.allclose(totals, 1, rtol=0, atol=1e-5):
+        raise ValueError("Solver did not return a fully invested solution")
+    clean = clean / totals
     tol = 1e-5
     if (clean < lower - tol).any() or (clean > upper + tol).any():
         raise ValueError("Solution violates weight bounds")
@@ -171,17 +188,16 @@ def optimize_returns(
 
 
 def optimize(assets: list[str], start: str, end: str, *, currency: str, method: str,
-             allow_index_proxy: bool = False, **options) -> OptimizationResult:
+             allow_index_proxy: bool = False, expected_sessions=None, **options) -> OptimizationResult:
     """Optimize one Data Engine sample; this is in-sample descriptive research."""
     if len(set(assets)) != len(assets):
         raise ValueError("Assets must be unique")
-    levels, metadata = _load_inputs(dict.fromkeys(assets, 0.0), start, end, currency, None, allow_index_proxy)
-    if levels.isna().any().any() or not np.isfinite(levels.to_numpy(dtype=float)).all() or (levels <= 0).any().any():
-        raise ValueError("Prices must be finite, positive and share all sessions")
-    result = optimize_returns(levels.pct_change(fill_method=None).iloc[1:], method, **options)
-    result.metadata.update({"series": metadata, "currency": currency, "index_proxy": allow_index_proxy,
-                            "input_hash_sha256": hashlib.sha256(pd.util.hash_pandas_object(levels, index=True).values.tobytes()).hexdigest(),
-                            "warning": "In-sample descriptive optimization; revisions and historical availability are not verified."})
+    inputs = data.load_market_inputs(assets, start, end, currency,
+                                     allow_index_proxy=allow_index_proxy, expected_sessions=expected_sessions)
+    result = optimize_returns(inputs.levels.pct_change(fill_method=None).iloc[1:], method, **options)
+    result.metadata.update(inputs.provenance(start, end))
+    result.metadata.update({"currency": currency,
+                            "warning": "In-sample optimization; historical availability and revisions are unverified."})
     return result
 
 
@@ -189,10 +205,13 @@ def historical_backtest(assets: list[str], start: str, end: str, *, currency: st
                         lookback: int = 252, frequency: str = "monthly", availability: str | None = None,
                         allow_index_proxy: bool = False, benchmark: str | None = None,
                         fee_rate: float = 0.0, leverage: Mapping[str, float] | None = None,
-                        **options):
+                        initial_cash: float = 1_000_000.0, warmup_start=None, expected_sessions=None,
+                        _inputs: data.MarketInputs | None = None, **options):
     """Reoptimize using trailing, lagged returns and delegate execution to BT."""
     if availability != "assumed_next_session":
         raise ValueError("Historical optimization requires exploratory availability='assumed_next_session'")
+    if options.get("frontier_size") is not None:
+        raise ValueError("An efficient frontier is available only for single-sample allocation estimates")
     if options.get("max_turnover") is not None or options.get("previous_weights") is not None:
         raise ValueError("Historical turnover constraints require actual pre-trade weights and are not supported")
     if isinstance(lookback, bool) or not isinstance(lookback, int) or lookback < 3:
@@ -201,19 +220,26 @@ def historical_backtest(assets: list[str], start: str, end: str, *, currency: st
         raise ValueError("Unsupported reoptimization frequency")
     if len(assets) < 2 or len(set(assets)) != len(assets):
         raise ValueError("At least two distinct assets are required")
-    if leverage is not None:
-        if options.get("exposure_factors") is not None and options["exposure_factors"] != leverage:
-            raise ValueError("Optimization and backtest exposure factors must match")
-        options.setdefault("exposure_factors", leverage)
+    factors = options.pop("exposure_factors", None)
+    if leverage is not None and factors is not None and factors != leverage:
+        raise ValueError("Optimization and backtest exposure factors must match")
+    factors = leverage if factors is None else factors
+    if factors is not None and (not isinstance(factors, Mapping) or set(factors) != set(assets)):
+        raise ValueError("Supply an exposure factor for every asset")
+    options["exposure_factors"] = factors
     universe = dict.fromkeys(assets, 0.0)
-    levels, metadata = _load_inputs(universe, start, end, currency, benchmark, allow_index_proxy)
-    if levels.isna().any().any() or not np.isfinite(levels.to_numpy(dtype=float)).all() or (levels <= 0).any().any():
-        raise ValueError("Prices must be finite, positive and share all sessions")
+    history_start = start if warmup_start is None else warmup_start
+    if pd.Timestamp(history_start) > pd.Timestamp(start):
+        raise ValueError("Warmup must start on or before the simulation start")
+    inputs = _inputs or data.load_market_inputs(assets, history_start, end, currency,
+                                               benchmark, allow_index_proxy, expected_sessions)
+    levels = inputs.window(history_start, end)
     returns = levels[assets].pct_change(fill_method=None)
     periods = levels.index.to_period({"monthly": "M", "quarterly": "Q", "yearly": "Y"}[frequency])
     decisions = {}
-    for i in range(len(levels) - 1):
-        if i and periods[i] == periods[i - 1]:
+    first = levels.index.searchsorted(pd.Timestamp(start))
+    for i in range(first, len(levels) - 1):
+        if i != first and periods[i] == periods[i - 1]:
             continue
         # Decision on session i only sees returns through session i-1.
         sample = returns.iloc[max(1, i - lookback):i]
@@ -224,13 +250,9 @@ def historical_backtest(assets: list[str], start: str, end: str, *, currency: st
     if not decisions:
         raise ValueError("Insufficient history for any reoptimization")
     backtest = run_backtest(universe, start, end, currency=currency, benchmark=benchmark, decisions=decisions,
-                            fee_rate=fee_rate, leverage=leverage, allow_index_proxy=allow_index_proxy,
-                            availability=availability)
-    # Refuse a result if the source changed between the optimization and BT reads.
-    fingerprint = hashlib.sha256(pd.util.hash_pandas_object(levels, index=True).values.tobytes()).hexdigest()
-    if backtest.metadata["input_hash_sha256"] != fingerprint:
-        raise RuntimeError("Data changed between optimization and backtest")
-    backtest.metadata.update({"optimization": {"method": method, "lookback": lookback, "frequency": frequency,
-                                               "options": options, "series": metadata},
-                              "warning": "Exploratory historical optimization; revisions and historical availability are not verified."})
+                            fee_rate=fee_rate, initial_cash=initial_cash, leverage=factors, _inputs=inputs,
+                            warmup_start=history_start, availability=availability)
+    backtest.metadata.update({"optimization": {"method": method, "lookback": lookback,
+                                               "frequency": frequency, "options": options},
+                              "warning": "Exploratory optimization; historical availability and revisions are unverified."})
     return backtest

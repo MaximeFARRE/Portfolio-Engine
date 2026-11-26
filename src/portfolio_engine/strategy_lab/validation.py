@@ -8,9 +8,9 @@ import numpy as np
 import pandas as pd
 
 from portfolio_engine.strategy_lab.analytics import analyze
-from portfolio_engine.strategy_lab.backtest import _load_inputs
 from portfolio_engine.strategy_lab.strategy_optimization import (
-    _candidate, _periods, _run_candidate, search_strategies,
+    _candidate, _development_inputs, _final_inputs, _periods, _research_protocol,
+    _run_candidate, search_strategies,
 )
 
 
@@ -115,33 +115,33 @@ def bootstrap_paths(returns: pd.Series, *, block_size=10, simulations=500, seed=
 def validate_strategy(base_config, space, periods, *, search=None, walk_forward=None,
                       label_horizon=0, embargo=0, stress_periods=None, subperiods=None,
                       sensitivity=None, bootstrap=None, selection_diagnostics=None,
-                      evaluate_final=False):
+                      evaluate_final=False, protocol="default", _store=None):
     """Run diagnostics on development data and optionally evaluate one frozen final candidate."""
     requested = _periods(periods)
-    if base_config.get("decisions") is not None:
-        raise ValueError("Use a reproducible rule instead of externally supplied decisions")
+    if {'start', 'end', '_inputs', 'decisions'} & base_config.keys():
+        raise ValueError("Use study periods and a reproducible strategy rule")
+    if type(evaluate_final) is not bool:
+        raise ValueError("evaluate_final must be a boolean")
     if any(type(value) is not int or value < 0 for value in (label_horizon, embargo)):
         raise ValueError("Label horizon and embargo must be nonnegative session counts")
     gap = label_horizon + embargo
     options = dict(search or {})
-    if "evaluate_test" in options:
+    if {"evaluate_test", "protocol", "_store", "_inputs"} & options.keys():
         raise ValueError("Use evaluate_final to control final evaluation")
     analytics_options = {key: options[key] for key in ("risk_free", "annualization") if key in options}
     splits = {name: [d.isoformat() for d in bounds] for name, bounds in requested.items()}
-    if gap or walk_forward is not None:
-        levels, _ = _load_inputs(base_config["initial_weights"], splits["research"][0],
-                                splits["validation"][1], base_config["currency"],
-                                base_config.get("benchmark"), base_config.get("allow_index_proxy", False))
-        sessions = levels.index
-        if levels.empty or levels.isna().any().any():
-            raise ValueError("Walk-forward planning requires shared observed sessions")
-        if gap:
-            for phase in ("research", "validation"):
-                left, right = splits[phase]
-                available = sessions[(sessions >= left) & (sessions <= right)]
-                if len(available) < gap + 2:
-                    raise ValueError(f"Insufficient {phase} sessions after purging and embargo")
-                splits[phase][1] = available[-gap - 1].date().isoformat()
+    _store, protocol_info = _research_protocol(_store, protocol, requested["test"])
+    if evaluate_final and protocol_info["consumed_at"] is not None:
+        raise ValueError(f"Final test already consumed for research protocol {protocol!r}")
+    inputs = _development_inputs(base_config, requested)
+    sessions = inputs.levels.index
+    if gap:
+        for phase in ("research", "validation"):
+            left, right = splits[phase]
+            available = sessions[(sessions >= left) & (sessions <= right)]
+            if len(available) < gap + 2:
+                raise ValueError(f"Insufficient {phase} sessions after purging and embargo")
+            splits[phase][1] = available[-gap - 1].date().isoformat()
     for section in (stress_periods or {}, subperiods or {}):
         for start, end in section.values():
             left, right = date.fromisoformat(start), date.fromisoformat(end)
@@ -149,24 +149,23 @@ def validate_strategy(base_config, space, periods, *, search=None, walk_forward=
                        for low, high in (splits["research"], splits["validation"])):
                 raise ValueError("Stress and stability scenarios must stay inside a development period")
 
-    study = search_strategies(base_config, space, splits, evaluate_test=False, **options)
+    cohort = ({} if selection_diagnostics is not None and not label_horizon
+              and options.get("method", "grid") == "grid" else None)
+    study = search_strategies(base_config, space, splits, _inputs=inputs,
+                              _research_returns=cohort, **options)
     report = {"study": study, "walk_forward": [], "stress": {}, "subperiods": {},
               "sensitivity": [], "final_test": None, "assessment": "diagnostic_only",
+              "protocol": protocol_info,
               "label_horizon": label_horizon, "embargo": embargo,
-              "limitations": ["Independent fresh-cash windows without pre-window warmup",
-                              "Historical data may be revised and is not established point-in-time",
-                              "No persistent holdout quarantine across separate calls"]}
+              "limitations": ["Fresh-cash windows use earlier observations only for warmup",
+                              "Historical data may be revised and is not established point-in-time"]}
 
-    def evaluate(config, bounds, *, include_bootstrap=False):
+    def evaluate(config, bounds, *, include_bootstrap=False, snapshot=inputs):
         try:
-            result = _run_candidate(config, *bounds)
+            result = _run_candidate(config, *bounds, snapshot)
             analysis = analyze(result, **analytics_options)
         except (ValueError, TypeError, KeyError, RuntimeError, ArithmeticError) as exc:
             return {"period": bounds, "error": f"{type(exc).__name__}: {exc}"}
-        if (bounds == splits["validation"] and "validation" in study["provenance"]
-                and result.metadata.get("input_hash_sha256")
-                != study["provenance"]["validation"]["input_hash_sha256"]):
-            raise RuntimeError("Validation data changed before robustness diagnostics")
         output = {"metrics": analysis.metrics, "base_100": analysis.base_100,
                   "drawdown": analysis.drawdown, "period": bounds, "metadata": analysis.metadata}
         if include_bootstrap:
@@ -179,23 +178,17 @@ def validate_strategy(base_config, space, periods, *, search=None, walk_forward=
         elif study["method"] != "grid" or any(trial["research"] is None for trial in study["trials"]):
             report["selection_bias"] = {"reason": "Requires an exhaustive grid with every research trial evaluable"}
         else:
-            cohort = {}
-            for trial in study["trials"]:
-                config = _candidate(base_config, trial["parameters"])
-                result = _run_candidate(config, *splits["research"])
-                if result.metadata["input_hash_sha256"] != study["provenance"]["research"]["input_hash_sha256"]:
-                    raise RuntimeError("Research data changed before selection diagnostics")
-                cohort[str(trial["id"])] = analyze(result, **analytics_options).returns.iloc[1:]
             report["selection_bias"] = selection_bias(pd.DataFrame(cohort), **analytics_options, **selection_diagnostics)
 
     if walk_forward is not None:
         # Only development data can enter these folds. Earlier forward windows
         # can feed a later fit once they are in its past.
-        for fold in walk_forward_splits(sessions, label_horizon=label_horizon, embargo=embargo,
+        for fold in walk_forward_splits(sessions[sessions >= splits["research"][0]],
+                                        label_horizon=label_horizon, embargo=embargo,
                                         **walk_forward):
             if fold["test"][0] < splits["validation"][0] or fold["test"][1] > splits["validation"][1]:
                 continue
-            fitted = search_strategies(base_config, space, fold, evaluate_test=False, **options)
+            fitted = search_strategies(base_config, space, fold, _inputs=inputs, **options)
             selection = fitted["selected"]
             evaluation = None
             if selection is not None:
@@ -236,5 +229,6 @@ def validate_strategy(base_config, space, periods, *, search=None, walk_forward=
     if bootstrap is not None:
         report["validation_bootstrap"] = evaluate(selected, splits["validation"], include_bootstrap=True)
     if evaluate_final:
-        report["final_test"] = evaluate(selected, splits["test"])
+        final_inputs = _final_inputs(base_config, inputs, _store, protocol_info, requested, selected)
+        report["final_test"] = evaluate(selected, splits["test"], snapshot=final_inputs)
     return report

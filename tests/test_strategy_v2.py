@@ -94,11 +94,8 @@ def test_limits_fail_explicitly():
         targets('sma', availability_lag=0)
 
 
-def test_active_real_data_requires_assumption(monkeypatch):
-    from portfolio_engine import data
-    p = panel()
-    monkeypatch.setattr(data, 'metadata', lambda _: {'currency': 'USD', 'frequency': 'D', 'kind': 'market', 'value_kind': 'price', 'adjustment': 'total return'})
-    monkeypatch.setattr(data, 'get', lambda *a, **kw: p)
+def test_active_real_data_requires_assumption(market_prices):
+    market_prices(panel())
     args = ({'A': 1., 'B': 0.}, '2024-01-01', '2024-01-07')
     with pytest.raises(ValueError, match='not point-in-time'):
         run_backtest(*args, currency='USD', strategy={'name': 'sma', 'params': {'window': 2}, 'frequency': 'daily'})
@@ -108,21 +105,34 @@ def test_active_real_data_requires_assumption(monkeypatch):
     assert r.metadata['availability'] == 'assumed_next_session'
 
 
-def test_rotation_requires_verified_etf_metadata(monkeypatch):
+def test_rotation_requires_verified_etf_metadata(monkeypatch, market_prices):
     from portfolio_engine import data
-    p = panel()
-    monkeypatch.setattr(data, 'metadata', lambda _: {'currency': 'USD', 'frequency': 'D', 'kind': 'market', 'value_kind': 'price', 'adjustment': 'total return', 'metadata': {}})
-    monkeypatch.setattr(data, 'get', lambda *a, **kw: p)
+    market_prices(panel())
     with pytest.raises(ValueError, match='ETF identity'):
         run_backtest({'A': 1., 'B': 0.}, '2024-01-01', '2024-01-07', currency='USD',
                      strategy={'name': 'leveraged_rotation', 'params': {'window': 1}, 'frequency': 'daily'},
                      leverage={'A': 1, 'B': 2}, availability='assumed_next_session')
     def metadata(asset):
         return {'currency': 'USD', 'frequency': 'D', 'kind': 'market', 'value_kind': 'price',
-                'adjustment': 'total return', 'metadata': {'instrument_type': 'etf',
+                'adjustment': 'total return', 'metadata': {'instrument_type': 'etf', 'adjusted_close': 'split and dividend adjusted',
                 'leverage_factor': 1 if asset == 'A' else 2, 'leverage_reset': 'daily'}}
     monkeypatch.setattr(data, 'metadata', metadata)
     result = run_backtest({'A': 1., 'B': 0.}, '2024-01-01', '2024-01-07', currency='USD',
                           strategy={'name': 'leveraged_rotation', 'params': {'window': 1}, 'frequency': 'daily'},
                           leverage={'A': 1, 'B': 2}, availability='assumed_next_session')
     assert result.exposure.loc['2024-01-04'] == pytest.approx(2)
+
+def test_warmup_uses_only_prior_observations_and_does_not_trade_before_window(market_prices):
+    p = panel()
+    p.loc['2024-01-03', 'A'] = 115.0
+    market_prices(p)
+    options = dict(initial_weights={'A': 1, 'B': 0}, start='2024-01-04', end='2024-01-07',
+                   currency='USD', warmup_start='2024-01-01', availability='assumed_next_session',
+                   strategy={'name': 'sma', 'params': {'window': 2}, 'frequency': 'daily'})
+    result = run_backtest(**options)
+    assert result.metadata['decisions']['2024-01-04']['A'] == 1
+    assert str(result.transactions.index[0][0].date()) == '2024-01-05'
+    assert result.nav.iloc[0] == 1_000_000
+    p.loc['2024-01-04':, 'A'] *= .5
+    changed = run_backtest(**options)
+    assert changed.metadata['decisions']['2024-01-04'] == result.metadata['decisions']['2024-01-04']

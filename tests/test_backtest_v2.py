@@ -103,7 +103,7 @@ def test_public_boundary_and_cli_same_output(monkeypatch, tmp_path):
     from portfolio_engine import cli
     path = tmp_path / 'config.json'
     path.write_text(json.dumps(config))
-    monkeypatch.setattr(sys, 'argv', ['pe', 'backtest', str(path)])
+    monkeypatch.setattr(sys, 'argv', ['pe', 'backtest', str(path), '--details'])
     from io import StringIO
     stdout = StringIO()
     monkeypatch.setattr(sys, 'stdout', stdout)
@@ -112,3 +112,33 @@ def test_public_boundary_and_cli_same_output(monkeypatch, tmp_path):
     assert list(output['nav'].values()) == pytest.approx(expected.nav.tolist())
     assert len(output['transactions']) == 1
     assert output['exposure'] is None
+
+
+def test_verified_field_coverage_and_no_raw_close_fallback(market_prices, monkeypatch):
+    from portfolio_engine import data
+
+    dates = pd.date_range("2024-01-01", periods=4)
+    panel = pd.DataFrame({"A": [100., 105., 110., 120.]}, index=dates)
+    market_prices(panel)
+    spec = dict(initial_weights={"A": 1}, start="2024-01-01", end="2024-01-04",
+                currency="USD", allow_index_proxy=True, expected_sessions=list(dates))
+    result = run_backtest(**spec)
+    assert result.nav.iloc[-1] == pytest.approx(1_200_000)
+    assert result.metadata["price_fields"] == {"A": "adjusted_close"}
+    assert not result.metadata["index_proxy"]
+    assert result.metadata["coverage"]["calendar"] == "matches supplied sessions"
+
+    market_prices(panel.drop(dates[1]))
+    with pytest.raises(ValueError, match="expected sessions"):
+        run_backtest(**spec)
+
+    market_prices(panel.assign(A=[100., None, 110., 120.]))
+    with pytest.raises(ValueError, match="finite, positive"):
+        run_backtest(**spec)
+
+    monkeypatch.setattr(data, "metadata", lambda name: {
+        "kind": "market", "value_kind": "price", "currency": "USD", "frequency": "D",
+        "adjustment": "not total return; unadjusted close",
+    })
+    with pytest.raises(ValueError, match="Total-return price field"):
+        run_backtest(**spec)
