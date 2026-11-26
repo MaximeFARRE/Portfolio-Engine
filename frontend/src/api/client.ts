@@ -56,3 +56,6 @@ export const saveStrategy = (draft: Draft, parent?: string) =>
   );
 export const runBacktest = (name: string, config: Backtest) =>
   request<Experiment>("/api/v1/runs", { kind: "backtest", name, config });
+export type RecordedAnalytics = components["schemas"]["RecordedAnalytics"];
+export const recordedAnalytics = (ids: string[]) =>
+  request<RecordedAnalytics>("/api/v1/experiments/analytics", { ids });

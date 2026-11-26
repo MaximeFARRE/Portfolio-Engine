@@ -157,6 +157,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/experiments/analytics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Recorded Analytics */
+        post: operations["recorded_analytics_api_v1_experiments_analytics_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/experiments/{identifier}": {
         parameters: {
             query?: never;
@@ -232,6 +249,11 @@ export interface components {
              */
             kind: "analytics";
             config: components["schemas"]["AnalyticsConfig"];
+        };
+        /** AnalyticsSelection */
+        AnalyticsSelection: {
+            /** Ids */
+            ids: string[];
         };
         /** BacktestConfig */
         BacktestConfig: {
@@ -505,6 +527,23 @@ export interface components {
             validation: string[];
             /** Test */
             test: string[];
+        };
+        /** RecordedAnalytics */
+        RecordedAnalytics: {
+            /** Cash Weights */
+            cash_weights: {
+                [key: string]: {
+                    [key: string]: number;
+                };
+            };
+            /** Correlation */
+            correlation: {
+                [key: string]: {
+                    [key: string]: number | null;
+                };
+            } | null;
+            /** Comparison Warning */
+            comparison_warning: string | null;
         };
         /** Replay */
         Replay: {
@@ -1561,6 +1600,75 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Comparison"];
+                };
+            };
+            /** @description Unknown series or experiment */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Final test protocol conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid input or local workload limit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local calculation already running */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local storage unavailable or busy */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    recorded_analytics_api_v1_experiments_analytics_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnalyticsSelection"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordedAnalytics"];
                 };
             };
             /** @description Unknown series or experiment */

@@ -260,3 +260,15 @@ def test_complete_strategy_draft_versions_and_replay(client):
     assert replay["replay"]["recorded_result_matches"]
     bad = client.post(f"{API}/strategies", json={"config": {"name": "buy_hold"}, "backtest": config})
     assert bad.status_code == 422
+
+
+def test_recorded_analytics_endpoint(client, prices):
+    config = {**BACKTEST, "strategy": {"name": "buy_hold"}}
+    first = client.post(f"{API}/runs", json={"kind": "backtest", "config": config}).json()
+    second = client.post(f"{API}/runs", json={"kind": "backtest", "config": config}).json()
+    response = client.post(f"{API}/experiments/analytics", json={"ids": [first["id"], second["id"]]})
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["correlation"][first["id"]][second["id"]] == pytest.approx(1)
+    assert data["cash_weights"][first["id"]]
+    assert client.post(f"{API}/experiments/analytics", json={"ids": [first["id"], first["id"]]}).status_code == 422

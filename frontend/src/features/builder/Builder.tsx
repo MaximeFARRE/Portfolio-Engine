@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Plus, Play, Save, Search, X } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import {
@@ -30,14 +30,54 @@ const defaults = (): Backtest => ({
   fee_rate: 0,
   strategy: { name: "buy_hold", frequency: "monthly", availability_lag: 1 },
 });
+const percent = (value: number) => Number((value * 100).toPrecision(12));
+const isAsset = (item: SeriesInfo) =>
+  item.value_kind === "index level" ||
+  (item.kind === "market" &&
+    ["price", "fund NAV"].includes(item.value_kind ?? ""));
+function PercentInput({
+  value,
+  onChange,
+  max = 100,
+}: {
+  value: number;
+  onChange: (value: number) => void;
+  max?: number;
+}) {
+  const [text, setText] = useState(String(percent(value)));
+  const focused = useRef(false);
+  useEffect(() => {
+    if (!focused.current) setText(String(percent(value)));
+  }, [value]);
+  return (
+    <input
+      type="number"
+      min="0"
+      max={max}
+      step="any"
+      value={text}
+      onFocus={() => {
+        focused.current = true;
+      }}
+      onChange={(e) => {
+        setText(e.target.value);
+        if (e.target.value !== "") onChange(Number(e.target.value) / 100);
+      }}
+      onBlur={() => {
+        focused.current = false;
+        setText(String(percent(value)));
+      }}
+    />
+  );
+}
 const labels: Record<string, string> = {
   window: "Fenêtre (séances)",
   threshold: "Seuil (fraction)",
-  allocation: "Allocation (fraction)",
+  allocation: "Allocation (%)",
   absolute_window: "Fenêtre absolue (séances)",
   annualization: "Séances par an",
   target_volatility: "Volatilité cible (fraction)",
-  max_allocation: "Allocation maximale (fraction)",
+  max_allocation: "Allocation maximale (%)",
 };
 function restored(draft: Experiment | null): Backtest {
   const saved = object(object(draft?.result).backtest_config);
@@ -57,6 +97,9 @@ export default function Builder({ draft, duplicate, onClose, onSaved }: Props) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SeriesInfo[]>([]);
   const [offset, setOffset] = useState<number | null>(null);
+  const [benchmarkQuery, setBenchmarkQuery] = useState("");
+  const [benchmarkResults, setBenchmarkResults] = useState<SeriesInfo[]>([]);
+  const [benchmarkError, setBenchmarkError] = useState("");
   const [busy, setBusy] = useState<"save" | "run" | null>(null);
   const [error, setError] = useState("");
   const [searchError, setSearchError] = useState("");
@@ -89,6 +132,26 @@ export default function Builder({ draft, duplicate, onClose, onSaved }: Props) {
       clearTimeout(timer);
     };
   }, [query]);
+  useEffect(() => {
+    if (!benchmarkQuery.trim()) return;
+    let active = true;
+    const timer = setTimeout(() => {
+      searchSeries(benchmarkQuery)
+        .then((page) => {
+          if (active) {
+            setBenchmarkResults(page.items);
+            setBenchmarkError("");
+          }
+        })
+        .catch((e) => {
+          if (active) setBenchmarkError(e.message);
+        });
+    }, 250);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [benchmarkQuery]);
   const patch = (value: Partial<Backtest>) =>
     setConfig((c) => ({ ...c, ...value }));
   const spec = (value: Partial<Strategy>) =>
@@ -239,30 +302,39 @@ export default function Builder({ draft, duplicate, onClose, onSaved }: Props) {
               {Object.entries(family?.parameters ?? {}).map(([key, value]) => (
                 <label key={key}>
                   {labels[key] ?? key}
-                  <input
-                    type="number"
-                    step={
-                      key.includes("window") || key === "annualization"
-                        ? "1"
-                        : "any"
-                    }
-                    value={
-                      strategy.params?.[key] ??
-                      (value === null ? "" : (value as number))
-                    }
-                    placeholder={value === null ? "Par défaut" : undefined}
-                    onChange={(e) =>
-                      spec({
-                        params: {
-                          ...strategy.params,
-                          [key]:
-                            e.target.value === ""
-                              ? null
-                              : Number(e.target.value),
-                        },
-                      })
-                    }
-                  />
+                  {key === "allocation" || key === "max_allocation" ? (
+                    <PercentInput
+                      value={strategy.params?.[key] ?? (value as number)}
+                      onChange={(next) =>
+                        spec({ params: { ...strategy.params, [key]: next } })
+                      }
+                    />
+                  ) : (
+                    <input
+                      type="number"
+                      step={
+                        key.includes("window") || key === "annualization"
+                          ? "1"
+                          : "any"
+                      }
+                      value={
+                        strategy.params?.[key] ??
+                        (value === null ? "" : (value as number))
+                      }
+                      placeholder={value === null ? "Par défaut" : undefined}
+                      onChange={(e) =>
+                        spec({
+                          params: {
+                            ...strategy.params,
+                            [key]:
+                              e.target.value === ""
+                                ? null
+                                : Number(e.target.value),
+                          },
+                        })
+                      }
+                    />
+                  )}
                 </label>
               ))}
               <label>
@@ -280,20 +352,20 @@ export default function Builder({ draft, duplicate, onClose, onSaved }: Props) {
               </label>
             </div>
             <label className="check">
-                <input
-                  type="checkbox"
-                  checked={config.availability === "assumed_next_session"}
-                  onChange={(e) =>
-                    patch({
-                      availability: e.target.checked
-                        ? "assumed_next_session"
-                        : null,
-                    })
-                  }
-                />{" "}
-                J’accepte l’hypothèse exploratoire de disponibilité à la séance
-                suivante (requise pour les stratégies actives).
-              </label>
+              <input
+                type="checkbox"
+                checked={config.availability === "assumed_next_session"}
+                onChange={(e) =>
+                  patch({
+                    availability: e.target.checked
+                      ? "assumed_next_session"
+                      : null,
+                  })
+                }
+              />{" "}
+              J’accepte l’hypothèse exploratoire de disponibilité à la séance
+              suivante (requise pour les stratégies actives).
+            </label>
             <p className="helper">
               Les données actuelles ne prouvent pas leur disponibilité
               historique. Les signaux actifs utilisent les premières séries
@@ -335,12 +407,17 @@ export default function Builder({ draft, duplicate, onClose, onSaved }: Props) {
                   key={s.series_id}
                   type="button"
                   onClick={() => asset(s.series_id)}
-                  disabled={s.series_id in config.initial_weights}
+                  disabled={
+                    !isAsset(s) || s.series_id in config.initial_weights
+                  }
                 >
                   <span>
                     <strong>{s.series_id}</strong>
                     <small>
-                      {s.name} · {s.currency ?? "devise inconnue"} ·{" "}
+                      {isAsset(s)
+                        ? "Actif / indice"
+                        : "Indicateur · non sélectionnable"}{" "}
+                      · {s.name} · {s.currency ?? "devise inconnue"} ·{" "}
                       {s.frequency ?? "fréquence inconnue"}
                     </small>
                   </span>
@@ -365,7 +442,7 @@ export default function Builder({ draft, duplicate, onClose, onSaved }: Props) {
             <div className="asset-table">
               <div className="asset-head">
                 <span>ACTIF / ORDRE DU SIGNAL</span>
-                <span>POIDS INITIAL</span>
+                <span>POIDS INITIAL (%)</span>
                 <span></span>
               </div>
               {Object.entries(config.initial_weights).map(([id, w], i) => (
@@ -375,17 +452,13 @@ export default function Builder({ draft, duplicate, onClose, onSaved }: Props) {
                   </span>
                   <label>
                     <span className="sr-only">Poids de {id}</span>
-                    <input
-                      type="number"
-                      min="0"
-                      max="1"
-                      step="any"
+                    <PercentInput
                       value={w}
-                      onChange={(e) =>
+                      onChange={(value) =>
                         patch({
                           initial_weights: {
                             ...config.initial_weights,
-                            [id]: Number(e.target.value),
+                            [id]: value,
                           },
                         })
                       }
@@ -404,7 +477,7 @@ export default function Builder({ draft, duplicate, onClose, onSaved }: Props) {
               )}
             </div>
             <p className="helper">
-              Les poids sont exprimés de 0 à 1 ; le reliquat reste en
+              Les poids sont exprimés en pourcentage ; le reliquat reste en
               trésorerie. Les stratégies actives démarrent en trésorerie ;
               equal_weight ignore les poids initiaux. L’ordre des actifs compte
               pour certains signaux.
@@ -446,28 +519,54 @@ export default function Builder({ draft, duplicate, onClose, onSaved }: Props) {
                 />
               </label>
               <label>
-                Benchmark (identifiant)
+                Rechercher un benchmark
                 <input
-                  list="series-options"
-                  value={config.benchmark ?? ""}
-                  onChange={(e) => patch({ benchmark: e.target.value })}
-                  placeholder="Optionnel"
+                  value={benchmarkQuery}
+                  onChange={(e) => {
+                    setBenchmarkQuery(e.target.value);
+                    setBenchmarkResults([]);
+                  }}
+                  placeholder="Nom ou identifiant"
                 />
-                <datalist id="series-options">
-                  {results.map((s) => (
-                    <option key={s.series_id} value={s.series_id} />
-                  ))}
-                </datalist>
+                {config.benchmark && (
+                  <span>
+                    Choisi : {config.benchmark}{" "}
+                    <button
+                      type="button"
+                      className="back-link"
+                      onClick={() => patch({ benchmark: null })}
+                    >
+                      Retirer
+                    </button>
+                  </span>
+                )}
+                {benchmarkError && <span role="alert">{benchmarkError}</span>}
+                {benchmarkQuery && (
+                  <span className="benchmark-results">
+                    {benchmarkResults.map((s) => (
+                      <button
+                        type="button"
+                        key={s.series_id}
+                        disabled={!isAsset(s)}
+                        onClick={() => {
+                          patch({ benchmark: s.series_id });
+                          setBenchmarkQuery("");
+                          setBenchmarkResults([]);
+                        }}
+                      >
+                        {s.series_id} ·{" "}
+                        {isAsset(s) ? "Actif / indice" : "Indicateur"}
+                      </button>
+                    ))}
+                  </span>
+                )}
               </label>
               <label>
-                Frais par transaction (fraction)
-                <input
-                  type="number"
-                  min="0"
-                  max="0.999"
-                  step="any"
+                Frais par transaction (%)
+                <PercentInput
                   value={config.fee_rate}
-                  onChange={(e) => patch({ fee_rate: Number(e.target.value) })}
+                  max={99.999}
+                  onChange={(value) => patch({ fee_rate: value })}
                 />
               </label>
               <label>
@@ -543,17 +642,21 @@ export default function Builder({ draft, duplicate, onClose, onSaved }: Props) {
             {Object.keys(config.initial_weights).map((id) => (
               <div className="form-grid" key={id}>
                 <label>
-                  Poids maximal · {id}
+                  Poids maximal (%) · {id}
                   <input
                     type="number"
                     min="0"
-                    max="1"
+                    max="100"
                     step="any"
-                    value={strategy.max_weights?.[id] ?? ""}
+                    value={
+                      strategy.max_weights?.[id] == null
+                        ? ""
+                        : percent(strategy.max_weights[id])
+                    }
                     onChange={(e) => {
                       const values = { ...strategy.max_weights };
                       if (e.target.value === "") delete values[id];
-                      else values[id] = Number(e.target.value);
+                      else values[id] = Number(e.target.value) / 100;
                       spec({
                         max_weights: Object.keys(values).length ? values : null,
                       });

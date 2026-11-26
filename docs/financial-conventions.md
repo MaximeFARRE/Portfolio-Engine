@@ -10,6 +10,8 @@ CAGR sur ACT/365,25. Volatilité et Sharpe sur l’écart-type échantillonnal, 
 
 L’optimisation utilise des rendements simples et des estimations par séance. Minimum variance, Markowitz et CVaR acceptent une limite globale de turnover sur des poids précédents entièrement investis. La réoptimisation historique utilise les rendements antérieurs à la décision et expose le levier effectivement réalisé. La formulation Skfolio de maximum Sharpe exige un portefeuille admissible à rendement excédentaire attendu strictement positif.
 
+La part de trésorerie affichée correspond à la trésorerie enregistrée divisée par la NAV de chaque séance. La matrice de corrélation utilise Pearson sur les rendements par séance enregistrés ; elle exige des devises, dates et disponibilités identiques et au moins deux rendements observés, sans intersection ni remplissage. Une variance nulle produit une corrélation indéfinie.
+
 ## Sélection et test final
 
 La recherche évalue des périodes de recherche et de validation disjointes. La sélection se fait sur le front de Pareto de validation, avec les rangs sur les deux périodes. Optuna utilise la validation pour proposer des variantes. Le walk-forward sélectionne dans deux segments passés puis évalue dans un segment suivant du développement. `label_horizon` et `embargo` retirent des séances autour des segments. Le bootstrap circulaire rééchantillonne les rendements réalisés. Le DSR et le PBO décrivent la sélection par Sharpe sur une grille de recherche complète, sous leurs hypothèses.

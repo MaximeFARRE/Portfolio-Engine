@@ -148,3 +148,31 @@ def test_same_benchmark_must_not_change_between_runs():
     two.benchmark.iloc[-1] *= 1.01
     with pytest.raises(ValueError, match='differs between runs'):
         compare({'a': one, 'b': two})
+
+
+def test_recorded_cash_and_correlations_require_matching_sessions():
+    from portfolio_engine.strategy_lab.analytics import recorded_comparison
+    def record(cash, returns, currency="USD"):
+        return {"result": {"cash": cash, "nav": {"a": 100, "b": 200, "c": 100},
+                           "metadata": {"currency": currency}, "analytics": {"returns": returns}}}
+    one = record({"a": 25, "b": 40, "c": 0}, {"a": None, "b": .1, "c": -.1})
+    two = record({"a": 0, "b": 0, "c": 0}, {"a": None, "b": .2, "c": -.2})
+    result = recorded_comparison({"one": one, "two": two})
+    assert result["cash_weights"]["one"].tolist() == pytest.approx([.25, .2, 0])
+    assert result["correlation"].loc["one", "two"] == pytest.approx(1)
+    assert result["comparison_warning"] is None
+    two["result"]["analytics"]["returns"] = {"a": None, "b": .2, "d": -.2}
+    result = recorded_comparison({"one": one, "two": two})
+    assert result["correlation"] is None
+    assert "dates differ" in result["comparison_warning"]
+    two["result"]["cash"] = {"a": 1}
+    assert "two" not in recorded_comparison({"one": one, "two": two})["cash_weights"]
+
+
+def test_recorded_comparison_rejects_missing_returns_and_currencies():
+    from portfolio_engine.strategy_lab.analytics import recorded_comparison
+    def run(currency, values):
+        return {"result": {"metadata": {"currency": currency}, "analytics": {"returns": values}}}
+    returns = {"2020-01-01": None, "2020-01-02": .01, "2020-01-03": None, "2020-01-04": .02}
+    assert "missing observations" in recorded_comparison({"a": run("USD", returns), "b": run("USD", returns)})["comparison_warning"]
+    assert "Currencies" in recorded_comparison({"a": run("USD", returns), "b": run("EUR", returns)})["comparison_warning"]

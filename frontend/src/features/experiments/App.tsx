@@ -1,8 +1,7 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Activity,
   AlertTriangle,
-  ArrowDownRight,
   BarChart3,
   ChevronRight,
   CircleHelp,
@@ -15,7 +14,6 @@ import {
   Pencil,
   Copy,
 } from "lucide-react";
-import type { Data } from "plotly.js";
 import {
   getExperiment,
   listExperiments,
@@ -23,34 +21,9 @@ import {
 } from "../../api/client";
 import { Button } from "../../components/ui/button";
 import Builder from "../builder/Builder";
-const Chart = lazy(() => import("./Chart"));
-import { number, object, series } from "./data";
+import Analytics from "./Analytics";
+import { object } from "./data";
 
-const colors = [
-  "#63d7ad",
-  "#82a7ff",
-  "#e3ba75",
-  "#c496e7",
-  "#ec8791",
-  "#77c8d0",
-];
-const line = (
-  name: string,
-  value: unknown,
-  color: string,
-  fill = false,
-): Partial<Data> => {
-  const points = series(value);
-  return {
-    type: "scatter",
-    mode: "lines",
-    name,
-    x: points.map((p) => p[0]),
-    y: points.map((p) => p[1]),
-    line: { color, width: 2 },
-    ...(fill ? { fill: "tozeroy", fillcolor: "rgba(232,127,139,.10)" } : {}),
-  };
-};
 const date = (value: string) =>
   new Date(value).toLocaleDateString("fr-FR", {
     day: "numeric",
@@ -67,6 +40,10 @@ function App() {
   const [selected, setSelected] = useState("");
   const [detail, setDetail] = useState<Experiment | null>(null);
   const [query, setQuery] = useState("");
+  const [libraryKind, setLibraryKind] = useState<"backtest" | "strategy">(
+    "backtest",
+  );
+  const [compareIds, setCompareIds] = useState<string[]>([]);
   const [status, setStatus] = useState<"loading" | "ok" | "error">("loading");
   const [detailStatus, setDetailStatus] = useState<"loading" | "ok" | "error">(
     "loading",
@@ -111,56 +88,12 @@ function App() {
       active = false;
     };
   }, [selected, refresh]);
-  const filtered = items.filter((x) =>
-    `${x.name} ${x.id} ${x.kind}`.toLowerCase().includes(query.toLowerCase()),
+  const filtered = items.filter(
+    (x) =>
+      x.kind === libraryKind &&
+      `${x.name} ${x.id} ${x.kind}`.toLowerCase().includes(query.toLowerCase()),
   );
-  const result = object(detail?.result),
-    analytics = object(result.analytics),
-    metrics = object(analytics.metrics),
-    metadata = object(result.metadata);
-  const base = analytics.base_100,
-    benchmark = analytics.benchmark_base_100,
-    drawdownSeries = analytics.drawdown,
-    weights = result.weights;
-  const performance = useMemo(() => {
-    const out = [line("Portefeuille", base, colors[0])];
-    if (series(benchmark).length)
-      out.push(line("Benchmark", benchmark, colors[1]));
-    return out;
-  }, [base, benchmark]);
-  const drawdown = useMemo(
-    () => [line("Drawdown", drawdownSeries, "#eb8791", true)],
-    [drawdownSeries],
-  );
-  const allocations = useMemo(() => {
-    const rows = Object.entries(object(weights)).sort(([a], [b]) =>
-      a.localeCompare(b),
-    );
-    const assets = [
-      ...new Set(rows.flatMap(([, row]) => Object.keys(object(row)))),
-    ];
-    return assets.map((asset, i): Partial<Data> => ({
-      type: "scatter",
-      mode: "lines",
-      stackgroup: "allocations",
-      name: asset,
-      x: rows.map(([d]) => d),
-      y: rows.map(([, row]) =>
-        typeof object(row)[asset] === "number"
-          ? (object(row)[asset] as number)
-          : null,
-      ),
-      line: { color: colors[i % colors.length], width: 1 },
-      fillcolor: colors[i % colors.length],
-    }));
-  }, [weights]);
-  const cards = [
-    ["Rendement total", "total_return", true],
-    ["Rendement annualisé", "cagr", true],
-    ["Volatilité annualisée", "volatility", true],
-    ["Drawdown maximal", "max_drawdown", true],
-    ["Ratio de Sharpe", "sharpe", false],
-  ] as const;
+  const metadata = object(object(detail?.result).metadata);
   const isBacktest = detail?.kind === "backtest";
   return (
     <div className="shell">
@@ -223,6 +156,7 @@ function App() {
                 setRefresh((x) => x + 1);
                 if (openResult) {
                   setSelected(record.id);
+                  setLibraryKind("backtest");
                   setDetail(null);
                   setDetailStatus("loading");
                   setBuilder(null);
@@ -237,7 +171,7 @@ function App() {
                     <span /> STRATEGY LAB{" "}
                     <span className="eyebrow-muted"> / RECHERCHE</span>
                   </div>
-                  <h1>Expériences</h1>
+                  <h1>Backtesting & Analytics</h1>
                   <p>
                     Explorez vos recherches et analysez les résultats de vos
                     backtests.
@@ -291,33 +225,73 @@ function App() {
                         onChange={(e) => setQuery(e.target.value)}
                       />
                     </label>
+                    <div className="library-tabs">
+                      <button
+                        className={libraryKind === "backtest" ? "active" : ""}
+                        onClick={() => setLibraryKind("backtest")}
+                      >
+                        Backtests
+                      </button>
+                      <button
+                        className={libraryKind === "strategy" ? "active" : ""}
+                        onClick={() => setLibraryKind("strategy")}
+                      >
+                        Stratégies
+                      </button>
+                    </div>
                     <div className="list-caption">
                       <span>RÉSULTATS ENREGISTRÉS</span>
                       <span>{filtered.length}</span>
                     </div>
                     <div className="experiment-list">
                       {filtered.map((item) => (
-                        <button
-                          key={item.id}
-                          className={`experiment ${selected === item.id ? "selected" : ""}`}
-                          onClick={() => {
-                            if (selected === item.id) return;
-                            setDetail(null);
-                            setDetailStatus("loading");
-                            setSelected(item.id);
-                          }}
-                        >
-                          <span className="experiment-icon">
-                            <BarChart3 size={16} />
-                          </span>
-                          <span className="experiment-text">
-                            <strong>{item.name}</strong>
-                            <small>
-                              {item.kind} · {date(item.created_at)}
-                            </small>
-                          </span>
-                          <ChevronRight size={14} />
-                        </button>
+                        <div className="library-item" key={item.id}>
+                          {libraryKind === "backtest" && (
+                            <label className="compare-check">
+                              <input
+                                type="checkbox"
+                                aria-label={`Comparer ${item.name}`}
+                                checked={
+                                  selected === item.id ||
+                                  compareIds.includes(item.id)
+                                }
+                                disabled={
+                                  selected === item.id ||
+                                  (!compareIds.includes(item.id) &&
+                                    compareIds.filter((id) => id !== selected)
+                                      .length >= 11)
+                                }
+                                onChange={(e) =>
+                                  setCompareIds((ids) =>
+                                    e.target.checked
+                                      ? [...ids, item.id]
+                                      : ids.filter((id) => id !== item.id),
+                                  )
+                                }
+                              />
+                            </label>
+                          )}
+                          <button
+                            className={`experiment ${selected === item.id ? "selected" : ""}`}
+                            onClick={() => {
+                              if (selected === item.id) return;
+                              setDetail(null);
+                              setDetailStatus("loading");
+                              setSelected(item.id);
+                            }}
+                          >
+                            <span className="experiment-icon">
+                              <BarChart3 size={16} />
+                            </span>
+                            <span className="experiment-text">
+                              <strong>{item.name}</strong>
+                              <small>
+                                {item.kind} · {date(item.created_at)}
+                              </small>
+                            </span>
+                            <ChevronRight size={14} />
+                          </button>
+                        </div>
                       ))}
                       {status === "ok" && !filtered.length && (
                         <p className="list-empty">
@@ -328,7 +302,8 @@ function App() {
                       )}
                     </div>
                     <div className="list-footer">
-                      Les 100 expériences les plus récentes
+                      Les 100 expériences les plus récentes · Cochez les
+                      backtests à comparer (12 max.)
                     </div>
                   </section>
                 ) : (
@@ -432,130 +407,11 @@ function App() {
                           </p>
                         </div>
                       ) : (
-                        <>
-                          <div className="metrics">
-                            {cards.map(([label, key, percent]) => (
-                              <div className="metric" key={key}>
-                                <span>{label}</span>
-                                <strong>{number(metrics[key], percent)}</strong>
-                                <small>
-                                  {key === "max_drawdown"
-                                    ? "Sur la période"
-                                    : key === "sharpe"
-                                      ? "Risque / rendement"
-                                      : "Backtest"}
-                                </small>
-                              </div>
-                            ))}
-                          </div>
-                          <div className="panel performance">
-                            <div className="panel-heading">
-                              <div>
-                                <span className="section-kicker">
-                                  ÉVOLUTION DU PORTEFEUILLE
-                                </span>
-                                <h3>Performance cumulée</h3>
-                                <p>
-                                  Base 100 ·{" "}
-                                  {metadata.start
-                                    ? String(metadata.start)
-                                    : "—"}{" "}
-                                  → {metadata.end ? String(metadata.end) : "—"}
-                                </p>
-                              </div>
-                              <span className="chart-tag">BASE 100</span>
-                            </div>
-                            {series(analytics.base_100).length ? (
-                              <Suspense
-                                fallback={<p>Chargement du graphique…</p>}
-                              >
-                                <Chart data={performance} height={300} />
-                              </Suspense>
-                            ) : (
-                              <p className="no-data">
-                                Série de performance indisponible.
-                              </p>
-                            )}
-                            {!series(analytics.benchmark_base_100).length && (
-                              <p className="chart-note">
-                                Aucun benchmark enregistré pour ce backtest.
-                              </p>
-                            )}
-                          </div>
-                          <div className="chart-grid">
-                            <div className="panel">
-                              <div className="panel-heading">
-                                <div>
-                                  <span className="section-kicker">RISQUE</span>
-                                  <h3>Drawdown</h3>
-                                  <p>Repli depuis le plus haut</p>
-                                </div>
-                                <ArrowDownRight
-                                  size={18}
-                                  className="muted-icon"
-                                />
-                              </div>
-                              {series(analytics.drawdown).length ? (
-                                <Suspense
-                                  fallback={<p>Chargement du graphique…</p>}
-                                >
-                                  <Chart data={drawdown} percent height={215} />
-                                </Suspense>
-                              ) : (
-                                <p className="no-data">Série indisponible.</p>
-                              )}
-                            </div>
-                            <div className="panel">
-                              <div className="panel-heading">
-                                <div>
-                                  <span className="section-kicker">
-                                    COMPOSITION
-                                  </span>
-                                  <h3>Allocations</h3>
-                                  <p>Poids des actifs au fil du temps</p>
-                                </div>
-                                <Layers3 size={18} className="muted-icon" />
-                              </div>
-                              {allocations.length ? (
-                                <Suspense
-                                  fallback={<p>Chargement du graphique…</p>}
-                                >
-                                  <Chart
-                                    data={allocations}
-                                    percent
-                                    height={215}
-                                  />
-                                </Suspense>
-                              ) : (
-                                <p className="no-data">
-                                  Allocations indisponibles.
-                                </p>
-                              )}
-                              <p className="chart-note">
-                                Les liquidités ne figurent pas dans les poids
-                                des actifs.
-                              </p>
-                            </div>
-                          </div>
-                          <div className="warning">
-                            <AlertTriangle size={18} />
-                            <div>
-                              <strong>
-                                À lire avant d’interpréter ces résultats
-                              </strong>
-                              <p>
-                                Simulation historique, sans garantie de
-                                performance future. Les données peuvent être
-                                révisées ; leur disponibilité à la date de
-                                décision et la couverture du calendrier ne sont
-                                pas nécessairement vérifiées.
-                              </p>
-                              {detail.warnings.map((w, i) => (
-                                <p key={i}>• {w}</p>
-                              ))}
-                            </div>
-                          </div>
-                        </>
+                        <Analytics
+                          key={detail.id}
+                          primary={detail}
+                          compareIds={compareIds}
+                        />
                       )}
                     </>
                   )}

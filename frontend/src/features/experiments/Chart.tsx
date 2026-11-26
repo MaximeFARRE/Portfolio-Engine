@@ -5,10 +5,14 @@ export default function Chart({
   data,
   percent = false,
   height = 250,
+  log = false,
+  heatmap = false,
 }: {
   data: Partial<Data>[];
   percent?: boolean;
   height?: number;
+  log?: boolean;
+  heatmap?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -25,10 +29,11 @@ export default function Chart({
         gridcolor: "#202c30",
         zeroline: false,
         tickformat: percent ? ".0%" : undefined,
+        type: log ? "log" : undefined,
       },
       showlegend: data.length > 1,
       legend: { orientation: "h", y: 1.12, font: { color: "#bdc9c8" } },
-      hovermode: "x unified",
+      hovermode: heatmap ? "closest" : "x unified",
     };
     void Plotly.react(node, data as Data[], layout, {
       responsive: true,
@@ -38,6 +43,6 @@ export default function Chart({
     return () => {
       Plotly.purge(node);
     };
-  }, [data, height, percent]);
+  }, [data, height, percent, log, heatmap]);
   return <div ref={ref} className="chart" aria-label="Graphique interactif" />;
 }

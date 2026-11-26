@@ -222,3 +222,57 @@ def compare(results: Mapping[str, BacktestResult], *,
     return {"runs": analyses, "base_100": pd.concat({name: a.base_100 for name, a in analyses.items()}, axis=1),
             "benchmarks": {name: a.benchmark_base_100 for name, a in analyses.items() if a.benchmark_base_100 is not None},
             "reference_runs": references, "relative_metrics": relative}
+
+
+def recorded_comparison(records: Mapping[str, dict]) -> dict:
+    """Derive cash weights and, only on identical sessions and currency, return correlations.
+
+    This reads stored backtest histories; it never reloads or revises market data.
+    Missing or incompatible histories are reported rather than intersected or filled.
+    """
+    cash_weights, returns = {}, {}
+    currencies = set()
+    for identifier, record in records.items():
+        result = record.get("result") or {}
+        cash, nav = result.get("cash"), result.get("nav")
+        if isinstance(cash, dict) and isinstance(nav, dict) and cash.keys() == nav.keys() and nav:
+            try:
+                cash_series = pd.Series(cash, dtype=float).sort_index()
+                nav_series = pd.Series(nav, dtype=float).sort_index()
+                if (np.isfinite(cash_series).all() and np.isfinite(nav_series).all()
+                        and (nav_series > 0).all()):
+                    cash_weights[identifier] = cash_series / nav_series
+            except (TypeError, ValueError):
+                pass
+        analytics = result.get("analytics") or {}
+        raw_returns = analytics.get("returns")
+        currency = (result.get("metadata") or {}).get("currency")
+        currencies.add(currency)
+        if isinstance(raw_returns, dict) and raw_returns:
+            try:
+                values = pd.Series(raw_returns, dtype=float).sort_index()
+                if values.index.is_unique and np.isfinite(values.dropna()).all():
+                    returns[identifier] = values
+            except (TypeError, ValueError):
+                pass
+    reason = None
+    correlation = None
+    if len(records) < 2:
+        reason = "Select at least two backtests to compare correlations."
+    elif len(currencies) != 1 or None in currencies or "" in currencies:
+        reason = "Currencies are missing or differ."
+    elif len(returns) != len(records):
+        reason = "Recorded return histories are missing or invalid."
+    else:
+        first = next(iter(returns.values()))
+        if any(not first.index.equals(values.index) for values in returns.values()):
+            reason = "Session dates differ; no intersection or filling was applied."
+        elif any(not first.notna().equals(values.notna()) for values in returns.values()):
+            reason = "Return availability differs across sessions."
+        elif first.iloc[1:].isna().any():
+            reason = "Return histories contain missing observations after the first session."
+        elif len(first.dropna()) < 2:
+            reason = "At least two shared returns are required."
+        else:
+            correlation = pd.DataFrame(returns).dropna().corr()
+    return {"cash_weights": cash_weights, "correlation": correlation, "comparison_warning": reason}

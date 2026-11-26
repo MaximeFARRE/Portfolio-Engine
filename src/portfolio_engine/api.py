@@ -16,6 +16,7 @@ from portfolio_engine import data
 from portfolio_engine.api_models import (
     Identifier, Input, IsoDate, Name, Optimizer, RunRequest, StrategyDraft, StrategySpec, check_workload,
 )
+from portfolio_engine.strategy_lab.analytics import recorded_comparison
 from portfolio_engine.strategy_lab.optimization import METHODS
 from portfolio_engine.strategy_lab.runs import KINDS, ExperimentStore, ProtocolConflict, json_ready
 from portfolio_engine.strategy_lab.strategies import STRATEGIES, describe_strategy
@@ -73,6 +74,16 @@ class Experiment(BaseModel):
 
 class ComparisonRequest(Input):
     ids: Annotated[list[Identifier], Field(min_length=2, max_length=12)]
+
+
+class AnalyticsSelection(Input):
+    ids: Annotated[list[Identifier], Field(min_length=1, max_length=12)]
+
+
+class RecordedAnalytics(BaseModel):
+    cash_weights: dict[str, dict[str, float]]
+    correlation: dict[str, dict[str, float | None]] | None
+    comparison_warning: str | None
 
 
 class Comparison(BaseModel):
@@ -213,6 +224,15 @@ def create_app(store: ExperimentStore | None = None) -> FastAPI:
     @api.post("/experiments/compare", response_model_exclude_unset=True, tags=["Experiments"])
     def compare_experiments(request: ComparisonRequest) -> Comparison:
         return registry.compare(*request.ids)
+
+    @api.post("/experiments/analytics", tags=["Experiments"])
+    def recorded_analytics(request: AnalyticsSelection) -> RecordedAnalytics:
+        if len(set(request.ids)) != len(request.ids):
+            raise ValueError("Each backtest must be selected only once")
+        records = {identifier: registry.get(identifier) for identifier in request.ids}
+        if any(record["kind"] != "backtest" for record in records.values()):
+            raise ValueError("Only backtests can be analyzed")
+        return json_ready(recorded_comparison(records))
 
     @api.get("/experiments/{identifier}", response_model_exclude_unset=True, tags=["Experiments"])
     def get_experiment(identifier: Identifier, details: bool = False) -> Experiment:
