@@ -368,7 +368,8 @@ class ExperimentStore:
             raise ProtocolConflict("This experiment consumed a final test. Use its saved result.")
         if validate_config is not None:
             validate_config(kind, config)
-        new = self.run(kind, config, name=original["name"], parent_id=identifier)
+        new = (self.save(kind, config, self.get(identifier)["result"], name=original["name"], parent_id=identifier)
+               if kind == "strategy" else self.run(kind, config, name=original["name"], parent_id=identifier))
         old_data, new_data = original["data_fingerprints"], new["data_fingerprints"]
         return {"experiment": new, "replay": {
             "data_inputs": ("match" if old_data == new_data else "changed") if old_data and new_data else "unknown",

@@ -72,11 +72,6 @@ class StrategySpec(Input):
         return self
 
 
-class StrategyDraft(Input):
-    config: StrategySpec
-    name: Name | None = None
-
-
 class Universe(Input):
     currency: Annotated[str, StringConstraints(pattern=r"^[A-Z]{3}$")]
     allow_index_proxy: bool = False
@@ -102,6 +97,22 @@ class BacktestConfig(StrategyTrading):
     start: IsoDate
     end: IsoDate
     decisions: Annotated[dict[IsoDate, Weights], Field(max_length=MAX_DAYS)] | None = None
+
+
+class StrategyDraft(Input):
+    config: StrategySpec
+    name: Name | None = None
+    backtest: BacktestConfig | None = None
+
+    @model_validator(mode="after")
+    def consistent_strategy(self):
+        if self.backtest is not None:
+            if self.backtest.strategy != self.config:
+                raise ValueError("Backtest strategy must match the draft strategy")
+            if self.backtest.decisions is not None or self.backtest.rebalance is not None:
+                raise ValueError("A strategy cannot be combined with manual decisions or rebalance")
+            check_workload(self.backtest)
+        return self
 
 
 class AnalyticsConfig(Input):

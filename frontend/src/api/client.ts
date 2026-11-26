@@ -1,11 +1,58 @@
 import type { components } from "./schema";
 export type Experiment = components["schemas"]["Experiment"];
-async function get<T>(path: string): Promise<T> {
-  const response = await fetch(path);
-  if (!response.ok) throw new Error(`API : erreur ${response.status}`);
+export type Family = components["schemas"]["StrategyFamily"];
+export type SeriesInfo = components["schemas"]["SeriesInfo"];
+export type Backtest = components["schemas"]["BacktestConfig"];
+export type Strategy = components["schemas"]["StrategySpec"];
+export type Draft = components["schemas"]["StrategyDraft"];
+async function request<T>(path: string, body?: unknown): Promise<T> {
+  const response = await fetch(
+    path,
+    body === undefined
+      ? undefined
+      : {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        },
+  );
+  if (!response.ok) {
+    let message = `API : erreur ${response.status}`;
+    try {
+      const error = await response.json();
+      message =
+        typeof error.detail === "string"
+          ? error.detail
+          : error.detail
+              .map(
+                (x: { loc: (string | number)[]; msg: string }) =>
+                  `${x.loc.join(" › ")} : ${x.msg}`,
+              )
+              .join(" ; ");
+    } catch {
+      /* Preserve HTTP status. */
+    }
+    throw new Error(message);
+  }
   return response.json() as Promise<T>;
 }
 export const listExperiments = () =>
-  get<Experiment[]>("/api/v1/experiments?limit=100");
+  request<Experiment[]>("/api/v1/experiments?limit=100");
 export const getExperiment = (id: string) =>
-  get<Experiment>(`/api/v1/experiments/${encodeURIComponent(id)}?details=true`);
+  request<Experiment>(
+    `/api/v1/experiments/${encodeURIComponent(id)}?details=true`,
+  );
+export const getFamilies = () => request<Family[]>("/api/v1/strategy-families");
+export const searchSeries = (query: string, offset = 0) =>
+  request<components["schemas"]["SeriesPage"]>(
+    `/api/v1/series?q=${encodeURIComponent(query)}&limit=50&offset=${offset}`,
+  );
+export const saveStrategy = (draft: Draft, parent?: string) =>
+  request<Experiment>(
+    parent
+      ? `/api/v1/strategies/${encodeURIComponent(parent)}/versions`
+      : "/api/v1/strategies",
+    draft,
+  );
+export const runBacktest = (name: string, config: Backtest) =>
+  request<Experiment>("/api/v1/runs", { kind: "backtest", name, config });

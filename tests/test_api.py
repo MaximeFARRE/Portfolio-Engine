@@ -243,3 +243,20 @@ def test_concurrent_sqlite_writes_and_worker_backpressure(client, registry, pric
     with sqlite3.connect(registry.path) as con:
         assert con.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
     assert client.post(f"{API}/runs", json=calculation).status_code == 201
+
+
+def test_complete_strategy_draft_versions_and_replay(client):
+    spec = {"name": "sma", "params": {"window": 5}, "frequency": "weekly"}
+    config = {**BACKTEST, "strategy": spec}
+    response = client.post(f"{API}/strategies", json={"name": "Complete", "config": spec, "backtest": config})
+    assert response.status_code == 201, response.text
+    identifier = response.json()["id"]
+    record = client.get(f"{API}/experiments/{identifier}?details=true").json()
+    assert record["result"]["backtest_config"] == config
+    version = client.post(f"{API}/strategies/{identifier}/versions", json={"config": spec, "backtest": config}).json()
+    assert version["parent_id"] == identifier
+    replay = client.post(f"{API}/experiments/{identifier}/rerun?details=true").json()
+    assert replay["experiment"]["result"]["backtest_config"] == config
+    assert replay["replay"]["recorded_result_matches"]
+    bad = client.post(f"{API}/strategies", json={"config": {"name": "buy_hold"}, "backtest": config})
+    assert bad.status_code == 422

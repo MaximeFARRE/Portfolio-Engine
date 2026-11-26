@@ -819,6 +819,7 @@ export interface components {
             config: components["schemas"]["StrategySpec"];
             /** Name */
             name?: string | null;
+            backtest?: components["schemas"]["BacktestConfig"] | null;
         };
         /** StrategyFamily */
         StrategyFamily: {

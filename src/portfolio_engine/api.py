@@ -178,9 +178,16 @@ def create_app(store: ExperimentStore | None = None) -> FastAPI:
     def optimizers() -> list[Optimizer]:
         return list(METHODS)
 
+    def save_draft(draft, *, name=None, parent_id=None):
+        config = draft.config.payload()
+        result = {"strategy_config": config}
+        if draft.backtest is not None:
+            result["backtest_config"] = draft.backtest.payload()
+        return registry.save("strategy", config, result, name=name, parent_id=parent_id)
+
     @api.post("/strategies", status_code=201, response_model_exclude_unset=True, tags=["Strategies"])
     def create_strategy(draft: StrategyDraft) -> Experiment:
-        return _record_response(registry.save("strategy", draft.config.payload(), name=draft.name), False)
+        return _record_response(save_draft(draft, name=draft.name), False)
 
     @api.post("/strategies/{identifier}/versions", status_code=201,
               response_model_exclude_unset=True, tags=["Strategies"])
@@ -188,8 +195,7 @@ def create_app(store: ExperimentStore | None = None) -> FastAPI:
         parent = registry.get(identifier, details=False)
         if parent["kind"] != "strategy":
             raise HTTPException(404, "Strategy draft not found")
-        version = registry.save("strategy", draft.config.payload(), name=draft.name or parent["name"],
-                                parent_id=identifier)
+        version = save_draft(draft, name=draft.name or parent["name"], parent_id=identifier)
         return _record_response(version, False)
 
     @api.post("/runs", status_code=201, response_model_exclude_unset=True, tags=["Calculations"])
