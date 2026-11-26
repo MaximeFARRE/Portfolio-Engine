@@ -130,9 +130,7 @@ def validate_strategy(base_config, space, periods, *, search=None, walk_forward=
         raise ValueError("Use evaluate_final to control final evaluation")
     analytics_options = {key: options[key] for key in ("risk_free", "annualization") if key in options}
     splits = {name: [d.isoformat() for d in bounds] for name, bounds in requested.items()}
-    _store, protocol_info = _research_protocol(_store, protocol, requested["test"])
-    if evaluate_final and protocol_info["consumed_at"] is not None:
-        raise ValueError(f"Final test already consumed for research protocol {protocol!r}")
+    _store, protocol_info = _research_protocol(_store, protocol, requested["test"], opening=evaluate_final)
     inputs = _development_inputs(base_config, requested)
     sessions = inputs.levels.index
     if gap:
@@ -216,7 +214,7 @@ def validate_strategy(base_config, space, periods, *, search=None, walk_forward=
     for name, bounds in (subperiods or {}).items():
         report["subperiods"][name] = evaluate(selected, bounds)
     if sensitivity is not None:
-        path = ("allocation_optimizer.frequency" if "allocation_optimizer" in selected else
+        path = ("allocation_optimizer.frequency" if selected.get("allocation_optimizer") is not None else
                 "strategy.frequency" if selected.get("strategy") else "rebalance")
         default_frequency = (selected[path.split(".")[0]].get("frequency", "monthly")
                              if "." in path else selected.get("rebalance"))

@@ -1,0 +1,245 @@
+"""HTTP contracts, financial entry-point parity and local registry concurrency."""
+
+from concurrent.futures import ThreadPoolExecutor
+import json
+import sqlite3
+import sys
+from threading import Barrier, Event
+
+import financial_data as fd
+from fastapi.testclient import TestClient
+import numpy as np
+import pandas as pd
+import pytest
+
+from portfolio_engine import cli, data
+from portfolio_engine.api import create_app
+from portfolio_engine.strategy_lab.runs import ExperimentStore, _stable_result, execute, json_ready
+
+API = "/api/v1"
+BACKTEST = {"initial_weights": {"Z": 1, "A": 0}, "currency": "USD",
+            "start": "2024-01-01", "end": "2024-06-28", "fee_rate": .001,
+            "strategy": {"name": "sma", "params": {"window": 5}, "frequency": "weekly"},
+            "availability": "assumed_next_session"}
+STUDY = {"base_config": {"initial_weights": {"Z": 1, "A": 0}, "currency": "USD"},
+         "space": {"initial_weights.Z": [.5, 1]}, "protocol": "http-holdout",
+         "periods": {"research": ["2024-01-01", "2024-02-29"], "validation": ["2024-03-01", "2024-04-30"],
+                     "test": ["2024-05-01", "2024-06-28"]}}
+
+
+@pytest.fixture
+def registry(research_db):
+    return ExperimentStore(research_db)
+
+
+@pytest.fixture
+def client(registry):
+    with TestClient(create_app(registry), base_url="http://localhost") as http:
+        yield http
+
+
+@pytest.fixture
+def prices(market_prices):
+    dates = pd.bdate_range("2024-01-01", "2024-06-28")
+    x = np.arange(len(dates))
+    return market_prices(pd.DataFrame({"Z": 100 + .25 * x + 2 * np.sin(x / 4),
+                                       "A": 90 + .14 * x + 3 * np.cos(x / 7)}, index=dates))
+
+
+def test_data_discovery_and_openapi(client, tmp_path, monkeypatch):
+    monkeypatch.setenv("FINANCIAL_DATA_HOME", str(tmp_path / "data"))
+    assert client.get(f"{API}/series").status_code == 503
+    fd.init()
+    for name in ("Z_TEST", "A_TEST"):
+        fd.register_price_series(name, "Test security", name, "USD")
+    page = client.get(f"{API}/series", params={"q": "test", "limit": 1}).json()
+    assert [entry["series_id"] for entry in page["items"]] == ["A_TEST"]
+    assert page["next_offset"] == 1
+    assert client.get(f"{API}/series", params={"offset": 1, "limit": 1}).json()["next_offset"] is None
+    assert client.get(f"{API}/series/Z_TEST").json()["adjustment"] == "raw"
+    assert client.get(f"{API}/series/ABSENT").status_code == 404
+    assert client.get(f"{API}/series?limit=101").status_code == 422
+
+    families = {family["name"]: family for family in client.get(f"{API}/strategy-families").json()}
+    assert families["sma"]["parameters"]["window"] == 20
+    assert "min_cvar" in client.get(f"{API}/optimizers").json()
+    assert client.get("/docs").status_code == 200
+    schema = client.get("/openapi.json").json()
+    request = schema["paths"][f"{API}/runs"]["post"]["requestBody"]["content"]["application/json"]["schema"]
+    assert set(request["discriminator"]["mapping"]) == {"backtest", "analytics", "optimize", "strategy-search", "validate"}
+    assert client.get("/docs", headers={"Host": "example.org"}).status_code == 400
+
+
+def test_immutable_strategy_versions_and_registry_lifecycle(client):
+    response = client.post(f"{API}/strategies", json={"name": "Trend", "config": {"name": "sma"}})
+    assert response.status_code == 201
+    draft = response.json()
+    assert draft["summary"] == {"status": "draft"}
+    assert "result" not in draft
+    response = client.post(f"{API}/strategies/{draft['id']}/versions",
+                           json={"config": {"name": "sma", "params": {"window": 13}}})
+    assert response.status_code == 201
+    version = response.json()
+    assert version["parent_id"] == draft["id"]
+    assert version["name"] == "Trend"
+    original = client.get(f"{API}/experiments/{draft['id']}?details=true").json()
+    assert original["result"]["strategy_config"] == {"name": "sma"}
+    assert len(client.get(f"{API}/experiments?kind=strategy&q=Trend").json()) == 2
+    assert client.delete(f"{API}/experiments/{draft['id']}").status_code == 204
+    assert client.get(f"{API}/experiments/{draft['id']}").status_code == 404
+    assert client.get(f"{API}/experiments/{version['id']}").json()["parent_id"] == draft["id"]
+
+
+def test_backtest_python_cli_and_http_match(client, registry, prices, tmp_path, monkeypatch, capsys):
+    response = client.post(f"{API}/runs", json={"kind": "backtest", "config": BACKTEST})
+    assert response.status_code == 201
+    saved = response.json()
+    assert list(saved["config"]["initial_weights"]) == ["Z", "A"]
+    assert "result" not in saved
+    details = client.get(f"{API}/experiments/{saved['id']}?details=true").json()
+    python_result = json_ready(execute("backtest", BACKTEST))
+    assert python_result == {key: details["result"][key] for key in python_result}
+    assert details["summary"]["metrics"] == details["result"]["analytics"]["metrics"]
+    assert details["result"]["metadata"]["warning"] in details["warnings"]
+    assert details["data_fingerprints"]
+    assert "result" not in client.get(f"{API}/experiments/{saved['id']}").json()
+
+    config = tmp_path / "run.json"
+    config.write_text(json.dumps(BACKTEST))
+    monkeypatch.setattr(sys, "argv", ["pe", "backtest", str(config), "--save"])
+    cli.main()
+    cli_record = json.loads(capsys.readouterr().out)
+    assert saved["summary"] == cli_record["summary"]
+    assert saved["result_sha256"] == cli_record["result_sha256"]
+    assert details == registry.get(saved["id"])
+    compared = client.post(f"{API}/experiments/compare", json={"ids": [saved["id"], cli_record["id"]]}).json()
+    assert [item["summary"] for item in compared["experiments"]] == [saved["summary"]] * 2
+
+    response = client.post(f"{API}/experiments/{saved['id']}/rerun")
+    assert response.status_code == 201
+    assert response.json()["replay"] == {"data_inputs": "match", "versions_match": True,
+                                         "recorded_result_matches": True}
+    assert response.json()["experiment"]["parent_id"] == saved["id"]
+
+
+@pytest.mark.parametrize(("kind", "config", "detail_key"), [
+    ("analytics", {"runs": {"trend": BACKTEST}}, "runs"),
+    ("optimize", {"assets": ["Z", "A"], "currency": "USD", "start": BACKTEST["start"],
+                  "end": BACKTEST["end"], "method": "min_variance"}, "weights"),
+    ("optimize", {"mode": "historical", "assets": ["Z", "A"], "currency": "USD",
+                  "start": BACKTEST["start"], "end": BACKTEST["end"], "method": "equal_weight",
+                  "lookback": 10, "availability": "assumed_next_session"}, "analytics"),
+    ("strategy-search", {**STUDY, "objectives": ["cagr"]}, "trials"),
+    ("validate", {**STUDY, "search": {"objectives": ["cagr"]}}, "study"),
+])
+def test_other_calculations_use_the_same_engine(client, prices, kind, config, detail_key,
+                                                tmp_path, monkeypatch, capsys):
+    response = client.post(f"{API}/runs?details=true", json={"kind": kind, "config": config})
+    assert response.status_code == 201, response.text
+    result = response.json()["result"]
+    expected = _stable_result(json_ready(execute(kind, config)))
+    assert _stable_result(result) == expected
+    assert detail_key in expected
+    path = tmp_path / "parity.json"
+    path.write_text(json.dumps(config))
+    monkeypatch.setattr(sys, "argv", ["pe", kind, str(path), "--details"])
+    cli.main()
+    assert _stable_result(json.loads(capsys.readouterr().out)) == expected
+    if kind in {"validate", "strategy-search"}:
+        assert result["final_test"] is None
+        assert all(end < STUDY["periods"]["test"][0] for _, _, end in prices)
+
+
+def test_final_period_stays_protected_across_interfaces(client, registry, prices, tmp_path, monkeypatch, capsys):
+    config = {**STUDY, "evaluate_final": True, "search": {"objectives": ["cagr"]}}
+    response = client.post(f"{API}/runs", json={"kind": "validate", "config": config})
+    assert response.status_code == 201
+    record = response.json()
+    assert record["summary"]["protocol"]["consumed_at"]
+    again = client.post(f"{API}/runs", json={"kind": "strategy-search",
+                                            "config": {**STUDY, "evaluate_test": True}})
+    assert again.status_code == 409
+    assert client.post(f"{API}/experiments/{record['id']}/rerun").status_code == 409
+    assert registry.get(record["id"])["result"]["final_test"]["metrics"]
+    assert client.delete(f"{API}/experiments/{record['id']}").status_code == 204
+    assert client.post(f"{API}/runs", json={"kind": "validate", "config": config}).status_code == 409
+    request = tmp_path / "protected.json"
+    request.write_text(json.dumps({**STUDY, "evaluate_test": True}))
+    monkeypatch.setattr(sys, "argv", ["pe", "strategy-search", str(request)])
+    with pytest.raises(SystemExit) as failed:
+        cli.main()
+    assert failed.value.code == 1
+    assert "already consumed" in capsys.readouterr().err
+    assert len(prices) == 4  # two assets, one development read and one final read each
+
+
+def test_invalid_types_and_workloads_are_rejected_before_reading(client, monkeypatch, registry):
+    monkeypatch.setattr(data, "metadata", lambda _: pytest.fail("Invalid request reached the data source"))
+    invalid = [
+        {**BACKTEST, "_inputs": {}},
+        {**BACKTEST, "allow_index_proxy": "false"},
+        {**BACKTEST, "initial_weights": {"Z": True}},
+        {**BACKTEST, "start": "2024-02-30"},
+        {**BACKTEST, "start": "1980-01-01"},
+        {**BACKTEST, "strategy": {"name": "sma", "params": {"window": "5"}}},
+    ]
+    for config in invalid:
+        assert client.post(f"{API}/runs", json={"kind": "backtest", "config": config}).status_code == 422
+    nonfinite = json.dumps({"kind": "backtest", "config": {**BACKTEST, "fee_rate": float("nan")}})
+    assert client.post(f"{API}/runs", content=nonfinite,
+                       headers={"Content-Type": "application/json"}).status_code == 422
+    oversized = {**STUDY, "space": {"initial_weights.Z": list(range(9)), "initial_weights.A": list(range(9))}}
+    response = client.post(f"{API}/runs", json={"kind": "strategy-search", "config": oversized})
+    assert response.status_code == 422
+    assert "64 trials" in response.json()["detail"]
+
+    choices = {**STUDY, "space": {"initial_weights.Z": ["1"]}}
+    response = client.post(f"{API}/runs", json={"kind": "strategy-search", "config": choices})
+    assert response.status_code == 422
+    assert "Invalid choices" in response.json()["detail"]
+    folds = {**STUDY, "space": {"initial_weights.Z": [.25, .5, .75, 1]},
+             "walk_forward": {"train_size": 10, "validation_size": 5, "test_size": 2}}
+    response = client.post(f"{API}/runs", json={"kind": "validate", "config": folds})
+    assert response.status_code == 422
+    assert "simulation budget" in response.json()["detail"]
+
+    old = registry.save("backtest", invalid[4], {"metrics": {}})
+    assert client.post(f"{API}/experiments/{old['id']}/rerun").status_code == 422
+    assert len(registry.list()) == 1
+
+
+def test_concurrent_sqlite_writes_and_worker_backpressure(client, registry, prices, monkeypatch):
+    entered, release = Event(), Event()
+    original = registry.run
+
+    def slow_run(*args, **kwargs):
+        entered.set()
+        assert release.wait(10)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(registry, "run", slow_run)
+    calculation = {"kind": "backtest", "config": BACKTEST}
+    count = 6
+    barrier = Barrier(count)
+
+    def write_draft(index):
+        barrier.wait(timeout=10)
+        return client.post(f"{API}/strategies", json={"name": f"Draft {index}", "config": {"name": "buy_hold"}})
+
+    with ThreadPoolExecutor(max_workers=count + 1) as pool:
+        running = pool.submit(client.post, f"{API}/runs", json=calculation)
+        try:
+            assert entered.wait(10)
+            paused = client.post(f"{API}/runs", json=calculation)
+            assert paused.status_code == 429
+            assert paused.headers["Retry-After"] == "1"
+            responses = list(pool.map(write_draft, range(count)))
+        finally:
+            release.set()
+        assert running.result().status_code == 201
+    assert all(response.status_code == 201 for response in responses)
+    assert len({response.json()["id"] for response in responses}) == count
+    assert len(registry.list()) == count + 1
+    with sqlite3.connect(registry.path) as con:
+        assert con.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    assert client.post(f"{API}/runs", json=calculation).status_code == 201

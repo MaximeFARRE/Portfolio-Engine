@@ -14,6 +14,30 @@ uv run --locked pe --help
 
 Sur GitHub, le workflow utilise `FINANCIAL_DATA_ENGINE_READ_TOKEN` pour accéder au dépôt voisin si celui-ci est privé. La variable `FINANCIAL_DATA_ENGINE_REPOSITORY` permet de désigner un autre dépôt contenant la révision requise.
 
+## API locale
+
+```bash
+uv run --locked python -m portfolio_engine.api
+```
+
+Swagger et OpenAPI sont disponibles sur `http://127.0.0.1:8000/docs` et `/openapi.json`.
+Les endpoints métier sont sous `/api/v1`.
+
+| Endpoint | Usage |
+|---|---|
+| `GET /series`, `GET /series/{series_id}` | Recherche des séries enregistrées et métadonnées. `q`, `limit`, `offset` pour la recherche. |
+| `GET /strategy-families`, `GET /optimizers` | Familles, paramètres par défaut, cadences et méthodes d’allocation. |
+| `POST /strategies`, `POST /strategies/{id}/versions` | Brouillons immuables. Corps `{"name":"Mon signal","config":{"name":"sma","params":{"window":35}}}`. Réutiliser la configuration dans le champ `strategy` d’un backtest. |
+| `POST /runs` | `kind` vaut `backtest`, `analytics`, `optimize`, `strategy-search` ou `validate`. `config` utilise le JSON de la CLI. |
+| `GET /experiments`, `GET /experiments/{id}`, `DELETE /experiments/{id}` | Liste filtrable, consultation et suppression. Les stratégies sont listées avec `kind=strategy`. |
+| `POST /experiments/compare`, `POST /experiments/{id}/rerun` | Comparaison avec `{"ids":[...]}`, relance liée à l’original et contrôlée avec les limites HTTP courantes. |
+
+Les calculs HTTP enregistrent leurs résultats dans le même SQLite que Python et la CLI.
+Ajouter `?details=true` au lancement, à la consultation ou à la relance pour obtenir les séries, les essais et la provenance détaillée. Pour un backtest, le frontend peut tracer `result.nav`, `result.weights` et `result.analytics.drawdown`. Les métriques sont dans `summary.metrics` et les avertissements dans `warnings`.
+Les statuts `422`, `404` et `409` indiquent respectivement une entrée ou charge invalide, une ressource inconnue et un conflit de test final.
+
+Un seul calcul s’exécute à la fois. Une requête concurrente de calcul reçoit `429` avec `Retry-After`. Les lectures et brouillons restent accessibles. L’API borne notamment les univers à 20 actifs, la période avec préchauffage à 9 150 jours et les recherches à 64 essais, avec un budget cumulé pour simulations, réoptimisations et bootstrap.
+
 ## Exécuter un backtest
 
 L’exemple suppose que `MSCI_WORLD_NET_USD` est déjà disponible localement.
@@ -46,6 +70,14 @@ from portfolio_engine.strategy_lab.backtest import run_backtest
 config = json.loads(Path("/tmp/pe-backtest.json").read_text())
 result = run_backtest(**config)
 print(analyze(result).metrics)
+```
+
+Lancer le même backtest via HTTP après création du fichier ci-dessus :
+
+```bash
+jq '{kind:"backtest",config:.}' /tmp/pe-backtest.json |
+  curl --fail-with-body -sS http://127.0.0.1:8000/api/v1/runs \
+    -H 'Content-Type: application/json' --data-binary @-
 ```
 
 ## Points d’entrée

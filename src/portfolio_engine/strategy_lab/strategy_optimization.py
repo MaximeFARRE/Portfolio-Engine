@@ -50,9 +50,9 @@ def _parameters(base, space):
                    or path.startswith('strategy.params.') or path.startswith('initial_weights.'))
         if not allowed or path.count('.') > 2:
             raise ValueError(f'Unsupported parameter path: {path}')
-        if 'allocation_optimizer' in base and not path.startswith('allocation_optimizer.'):
+        if base.get('allocation_optimizer') is not None and not path.startswith('allocation_optimizer.'):
             raise ValueError('Search rolling allocations through allocation_optimizer parameters')
-        if path.startswith('allocation_optimizer.') and 'allocation_optimizer' not in base:
+        if path.startswith('allocation_optimizer.') and base.get('allocation_optimizer') is None:
             raise ValueError('Rolling allocation search requires allocation_optimizer in base_config')
         if path.startswith('initial_weights.') and path.split('.')[1] not in base.get('initial_weights', {}):
             raise ValueError('Search cannot change the asset universe')
@@ -116,12 +116,15 @@ def _development_inputs(config, ranges):
                                    config.get("allow_index_proxy", False), config.get("expected_sessions"))
 
 
-def _research_protocol(store, name, bounds):
-    from portfolio_engine.strategy_lab.runs import ExperimentStore
+def _research_protocol(store, name, bounds, *, opening):
+    from portfolio_engine.strategy_lab.runs import ExperimentStore, ProtocolConflict
 
     store = ExperimentStore() if store is None else store
     dates = [bound.isoformat() for bound in bounds]
-    return store, store.register_protocol(name, dates)
+    protocol = store.register_protocol(name, dates)
+    if opening and protocol["consumed_at"] is not None:
+        raise ProtocolConflict(f"Final test already consumed for research protocol {name!r}")
+    return store, protocol
 
 
 def _final_inputs(config, development, store, protocol, ranges, candidate):
@@ -174,9 +177,7 @@ def search_strategies(base_config: dict, space: dict, periods: dict, *, objectiv
         raise ValueError('Grid evaluates the complete space; omit n_trials')
     protocol_info = None
     if _inputs is None:
-        _store, protocol_info = _research_protocol(_store, protocol, ranges['test'])
-        if evaluate_test and protocol_info['consumed_at'] is not None:
-            raise ValueError(f"Final test already consumed for research protocol {protocol!r}")
+        _store, protocol_info = _research_protocol(_store, protocol, ranges['test'], opening=evaluate_test)
         _inputs = _development_inputs(base_config, ranges)
     elif evaluate_test:
         raise ValueError("A nested development search cannot open a final period")

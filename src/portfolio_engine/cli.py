@@ -40,14 +40,11 @@ def main() -> None:
     args = parser.parse_args()
     try:
         if args.command == "strategies":
-            from portfolio_engine.strategy_lab.strategies import FREQUENCIES, PARAMETERS, STRATEGIES
+            from portfolio_engine.strategy_lab.strategies import STRATEGIES, describe_strategy
             if args.action == "list":
                 print(json.dumps(STRATEGIES))
             else:
-                print(json.dumps({"name": args.name, "description": STRATEGIES[args.name],
-                                  "parameters": PARAMETERS[args.name],
-                                  "frequency": list(FREQUENCIES),
-                                  "availability_lag": 1, "constraints": ["max_weights", "min_exposure", "max_exposure"],
+                print(json.dumps({**describe_strategy(args.name),
                                   "config": "See README for inputs and availability requirements"}))
             return
         if args.command == "experiments":

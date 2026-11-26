@@ -31,6 +31,45 @@ PASSIVE = {name for name, spec in _FAMILIES.items() if spec[2]}
 FREQUENCIES = {"daily": None, "weekly": "W", "monthly": "M", "quarterly": "Q"}
 
 
+def describe_strategy(name):
+    return {"name": name, "description": STRATEGIES[name], "parameters": PARAMETERS[name],
+            "frequency": list(FREQUENCIES), "availability_lag": 1,
+            "constraints": ["max_weights", "min_exposure", "max_exposure"]}
+
+
+def strategy_parameters(name, params):
+    """Validate a family configuration without loading financial series."""
+    if name not in PARAMETERS:
+        raise ValueError(f"Unknown strategy: {name}")
+    given = dict(params or {})
+    defaults = PARAMETERS[name]
+    if set(given) - set(defaults):
+        raise ValueError("Unknown strategy parameter")
+    params = {**defaults, **given}
+    window = params.get("window", 20)
+    if isinstance(window, bool) or not isinstance(window, int) or window < 1:
+        raise ValueError("window must be a positive integer")
+    if name == "volatility_targeting" and window < 2:
+        raise ValueError("Volatility window must be at least two returns")
+    absolute_window = params.get("absolute_window")
+    if absolute_window is None:
+        absolute_window = window
+    if isinstance(absolute_window, bool) or not isinstance(absolute_window, int) or absolute_window < 1:
+        raise ValueError("absolute_window must be a positive integer")
+    threshold = float(params.get("threshold", 0.0))
+    allocation = float(params.get("allocation", 1.0))
+    if not math.isfinite(threshold) or not math.isfinite(allocation) or not 0 <= allocation <= 1:
+        raise ValueError("Invalid threshold or allocation")
+    if name == "volatility_targeting":
+        target = float(params["target_volatility"])
+        maximum = float(params["max_allocation"])
+        if not math.isfinite(target) or target <= 0:
+            raise ValueError("Invalid volatility target")
+        if not math.isfinite(maximum) or not 0 <= maximum <= 1:
+            raise ValueError("Invalid maximum allocation")
+    return params
+
+
 def generate_targets(
     levels: pd.DataFrame,
     name: str,
@@ -60,27 +99,13 @@ def generate_targets(
     if set(levels.columns) != set(initial_weights):
         raise ValueError("Initial weights must define exactly the level columns")
     assets = list(levels.columns)
-    given = dict(params or {})
-    defaults = PARAMETERS[name]
-    if set(given) - set(defaults):
-        raise ValueError("Unknown strategy parameter")
-    params = {**defaults, **given}
+    params = strategy_parameters(name, params)
     window = params.get("window", 20)
-    if isinstance(window, bool) or not isinstance(window, int) or window < 1:
-        raise ValueError("window must be a positive integer")
-    if name == "volatility_targeting" and window < 2:
-        raise ValueError("Volatility window must be at least two returns")
-    absolute_window = params.get("absolute_window")
-    if absolute_window is None:
-        absolute_window = window
-    if isinstance(absolute_window, bool) or not isinstance(absolute_window, int) or absolute_window < 1:
-        raise ValueError("absolute_window must be a positive integer")
-    if name == "leveraged_rotation" and len(assets) != 2:
-        raise ValueError("leveraged_rotation requires exactly two assets: x1 then x2")
+    absolute_window = params.get("absolute_window") or window
     threshold = float(params.get("threshold", 0.0))
     allocation = float(params.get("allocation", 1.0))
-    if not math.isfinite(threshold) or not math.isfinite(allocation) or not 0 <= allocation <= 1:
-        raise ValueError("Invalid threshold or allocation")
+    if name == "leveraged_rotation" and len(assets) != 2:
+        raise ValueError("leveraged_rotation requires exactly two assets: x1 then x2")
     if max_weights is not None and (set(max_weights) - set(assets) or any(not math.isfinite(float(v)) or not 0 <= float(v) <= 1 for v in max_weights.values())):
         raise ValueError("Invalid maximum weight")
     if min_exposure is not None or max_exposure is not None:
@@ -113,8 +138,6 @@ def generate_targets(
         indicator = fd.volatility(levels[assets[0]], window, annualization=annualization)
         vol_target = float(params.get("target_volatility", 0.10))
         max_allocation = float(params.get("max_allocation", 1.0))
-        if not math.isfinite(vol_target) or vol_target <= 0 or not math.isfinite(max_allocation) or not 0 <= max_allocation <= 1:
-            raise ValueError("Invalid volatility target or maximum allocation")
     else:
         indicator = None
 

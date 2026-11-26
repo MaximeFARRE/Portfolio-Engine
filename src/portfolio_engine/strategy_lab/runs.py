@@ -21,6 +21,11 @@ import pandas as pd
 from portfolio_engine.strategy_lab.backtest import BacktestResult, run_backtest
 
 KINDS = ("strategy", "backtest", "analytics", "optimize", "strategy-search", "validate")
+_EXPERIMENT_COLUMNS = "id, kind, name, created_at, parent_id, config, details"
+
+
+class ProtocolConflict(ValueError):
+    """A protocol period was changed, previously accessed or already consumed."""
 
 
 def json_ready(value):
@@ -230,13 +235,13 @@ class ExperimentStore:
             conn.execute("BEGIN IMMEDIATE")
             row = conn.execute("SELECT * FROM research_protocols WHERE name = ?", (name,)).fetchone()
             if row is not None and (row["test_start"], row["test_end"]) != (start, end):
-                raise ValueError(f"Research protocol {name!r} has a different sealed test period")
+                raise ProtocolConflict(f"Research protocol {name!r} has a different sealed test period")
             if row is None:
                 conn.execute("INSERT INTO research_protocols VALUES (?, ?, ?, NULL, NULL)", (name, start, end))
             consumed_at = row["consumed_at"] if row else None
             if candidate is not None:
                 if consumed_at is not None:
-                    raise ValueError(f"Final test already consumed for research protocol {name!r}")
+                    raise ProtocolConflict(f"Final test already consumed for research protocol {name!r}")
                 legacy = conn.execute("""SELECT 1 FROM experiments
                     WHERE kind IN ('strategy-search', 'validate')
                     AND json_extract(details, '$.summary.protocol') IS NULL
@@ -245,7 +250,7 @@ class ExperimentStore:
                     AND json_extract(details, '$.summary.periods.test[1]') >= ? LIMIT 1""",
                     (end, start)).fetchone()
                 if legacy is not None:
-                    raise ValueError("Final test overlaps a previously recorded legacy test")
+                    raise ProtocolConflict("Final test overlaps a previously recorded legacy test")
                 consumed_at = datetime.now(timezone.utc).isoformat()
                 conn.execute("UPDATE research_protocols SET consumed_at = ?, candidate = ? WHERE name = ?",
                              (consumed_at, _dump(candidate), name))
@@ -302,10 +307,11 @@ class ExperimentStore:
         messages = [f"{item.category.__name__}: {item.message}" for item in captured]
         return self.save(kind, config, result, name=name, parent_id=parent_id, runtime_warnings=messages)
 
-    def get(self, identifier):
-        """Read the saved result, including nested trials and time series."""
+    def get(self, identifier, *, details=True):
+        """Read the saved record and optionally its compressed result."""
+        columns = f"{_EXPERIMENT_COLUMNS}, result" if details else _EXPERIMENT_COLUMNS
         with self._connect() as conn:
-            row = conn.execute("SELECT * FROM experiments WHERE id = ?", (identifier,)).fetchone()
+            row = conn.execute(f"SELECT {columns} FROM experiments WHERE id = ?", (identifier,)).fetchone()
         if row is None:
             raise KeyError(identifier)
         return self._decode(row)
@@ -319,7 +325,7 @@ class ExperimentStore:
         if since is not None:
             since = datetime.strptime(since, "%Y-%m-%d").date().isoformat()
         with self._connect() as conn:
-            rows = conn.execute("""SELECT id, kind, name, created_at, parent_id, config, details
+            rows = conn.execute(f"""SELECT {_EXPERIMENT_COLUMNS}
                 FROM experiments WHERE (? IS NULL OR kind = ?)
                 AND (? IS NULL OR instr(lower(name || ' ' || config), lower(?)) > 0)
                 AND (? IS NULL OR created_at >= ?)
@@ -333,7 +339,7 @@ class ExperimentStore:
             raise ValueError("At least two experiments are required")
         with self._connect() as conn:
             conn.execute("BEGIN")
-            rows = [conn.execute("""SELECT id, kind, name, created_at, parent_id, config, details
+            rows = [conn.execute(f"""SELECT {_EXPERIMENT_COLUMNS}
                 FROM experiments WHERE id = ?""", (identifier,)).fetchone() for identifier in identifiers]
         if any(row is None for row in rows):
             raise KeyError(identifiers[rows.index(None)])
@@ -354,12 +360,14 @@ class ExperimentStore:
             if not conn.execute("DELETE FROM experiments WHERE id = ?", (identifier,)).rowcount:
                 raise KeyError(identifier)
 
-    def rerun(self, identifier):
+    def rerun(self, identifier, *, validate_config=None):
         """Replay against current inputs and compare recorded evidence with the original."""
-        original = self.get(identifier)
+        original = self.get(identifier, details=False)
         kind, config = original["kind"], original["config"]
         if kind in {"strategy-search", "validate"} and original["summary"].get("final_test") is not None:
-            raise ValueError("This experiment consumed a final test. Use its saved result.")
+            raise ProtocolConflict("This experiment consumed a final test. Use its saved result.")
+        if validate_config is not None:
+            validate_config(kind, config)
         new = self.run(kind, config, name=original["name"], parent_id=identifier)
         old_data, new_data = original["data_fingerprints"], new["data_fingerprints"]
         return {"experiment": new, "replay": {
