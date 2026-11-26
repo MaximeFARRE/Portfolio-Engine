@@ -59,3 +59,19 @@ export const runBacktest = (name: string, config: Backtest) =>
 export type RecordedAnalytics = components["schemas"]["RecordedAnalytics"];
 export const recordedAnalytics = (ids: string[]) =>
   request<RecordedAnalytics>("/api/v1/experiments/analytics", { ids });
+export type Optimizer = components["schemas"]["SingleOptimization"]["method"];
+export type SingleOptimization = components["schemas"]["SingleOptimization"];
+export type HistoricalOptimization =
+  components["schemas"]["HistoricalOptimization"];
+export const getOptimizers = () => request<Optimizer[]>("/api/v1/optimizers");
+export const runOptimization = (
+  name: string,
+  config: SingleOptimization | HistoricalOptimization,
+) =>
+  request<Experiment>("/api/v1/runs?details=true", {
+    kind: "optimize",
+    name,
+    config,
+  });
+export const listOptimizations = () =>
+  request<Experiment[]>("/api/v1/experiments?kind=optimize&limit=100");

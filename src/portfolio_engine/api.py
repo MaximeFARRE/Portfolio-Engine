@@ -230,8 +230,11 @@ def create_app(store: ExperimentStore | None = None) -> FastAPI:
         if len(set(request.ids)) != len(request.ids):
             raise ValueError("Each backtest must be selected only once")
         records = {identifier: registry.get(identifier) for identifier in request.ids}
-        if any(record["kind"] != "backtest" for record in records.values()):
-            raise ValueError("Only backtests can be analyzed")
+        if any(record["kind"] != "backtest" and not (record["kind"] == "optimize"
+               and record.get("config", {}).get("mode") == "historical"
+               and isinstance(record.get("result", {}).get("analytics"), dict))
+               for record in records.values()):
+            raise ValueError("Only backtests and historical optimizations can be analyzed")
         return json_ready(recorded_comparison(records))
 
     @api.get("/experiments/{identifier}", response_model_exclude_unset=True, tags=["Experiments"])

@@ -60,6 +60,7 @@ const plot = (
     percent?: boolean;
     log?: boolean;
     heatmap?: boolean;
+    xCategory?: boolean;
     height?: number;
   } = {},
 ) =>
@@ -71,6 +72,7 @@ const plot = (
         percent={opts.percent}
         log={opts.log}
         heatmap={opts.heatmap}
+        xCategory={opts.xCategory}
       />
     </Suspense>
   ) : (
@@ -409,7 +411,7 @@ export default function Analytics({
                 title="Rendements annuels"
                 subtitle="Calculés par le moteur, frais initiaux inclus"
               >
-                {plot(annual, { percent: true })}
+                {plot(annual, { percent: true, xCategory: true })}
               </Panel>
             </>
           )}

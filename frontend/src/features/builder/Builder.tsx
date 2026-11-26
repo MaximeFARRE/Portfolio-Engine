@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Plus, Play, Save, Search, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ArrowLeft, Play, Save, X } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import {
   getFamilies,
@@ -13,6 +13,8 @@ import {
   type Strategy,
 } from "../../api/client";
 import { object } from "../experiments/data";
+import { percent, isAsset, PercentInput } from "../../components/PercentInput";
+import SeriesSearch from "../../components/SeriesSearch";
 
 type Props = {
   draft: Experiment | null;
@@ -30,46 +32,6 @@ const defaults = (): Backtest => ({
   fee_rate: 0,
   strategy: { name: "buy_hold", frequency: "monthly", availability_lag: 1 },
 });
-const percent = (value: number) => Number((value * 100).toPrecision(12));
-const isAsset = (item: SeriesInfo) =>
-  item.value_kind === "index level" ||
-  (item.kind === "market" &&
-    ["price", "fund NAV"].includes(item.value_kind ?? ""));
-function PercentInput({
-  value,
-  onChange,
-  max = 100,
-}: {
-  value: number;
-  onChange: (value: number) => void;
-  max?: number;
-}) {
-  const [text, setText] = useState(String(percent(value)));
-  const focused = useRef(false);
-  useEffect(() => {
-    if (!focused.current) setText(String(percent(value)));
-  }, [value]);
-  return (
-    <input
-      type="number"
-      min="0"
-      max={max}
-      step="any"
-      value={text}
-      onFocus={() => {
-        focused.current = true;
-      }}
-      onChange={(e) => {
-        setText(e.target.value);
-        if (e.target.value !== "") onChange(Number(e.target.value) / 100);
-      }}
-      onBlur={() => {
-        focused.current = false;
-        setText(String(percent(value)));
-      }}
-    />
-  );
-}
 const labels: Record<string, string> = {
   window: "Fenêtre (séances)",
   threshold: "Seuil (fraction)",
@@ -94,15 +56,11 @@ export default function Builder({ draft, duplicate, onClose, onSaved }: Props) {
   );
   const [config, setConfig] = useState<Backtest>(() => restored(draft));
   const [families, setFamilies] = useState<Family[]>([]);
-  const [query, setQuery] = useState("");
-  const [results, setResults] = useState<SeriesInfo[]>([]);
-  const [offset, setOffset] = useState<number | null>(null);
   const [benchmarkQuery, setBenchmarkQuery] = useState("");
   const [benchmarkResults, setBenchmarkResults] = useState<SeriesInfo[]>([]);
   const [benchmarkError, setBenchmarkError] = useState("");
   const [busy, setBusy] = useState<"save" | "run" | null>(null);
   const [error, setError] = useState("");
-  const [searchError, setSearchError] = useState("");
   const [message, setMessage] = useState("");
   const [parent, setParent] = useState(!duplicate ? draft?.id : undefined);
   const strategy = config.strategy!;
@@ -112,26 +70,6 @@ export default function Builder({ draft, duplicate, onClose, onSaved }: Props) {
       .then(setFamilies)
       .catch((e) => setError(e.message));
   }, []);
-  useEffect(() => {
-    let active = true;
-    const timer = setTimeout(() => {
-      searchSeries(query)
-        .then((page) => {
-          if (active) {
-            setResults(page.items);
-            setOffset(page.next_offset);
-            setSearchError("");
-          }
-        })
-        .catch((e) => {
-          if (active) setSearchError(e.message);
-        });
-    }, 250);
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [query]);
   useEffect(() => {
     if (!benchmarkQuery.trim()) return;
     let active = true;
@@ -383,62 +321,10 @@ export default function Builder({ draft, duplicate, onClose, onSaved }: Props) {
                 </p>
               </div>
             </div>
-            <label className="search asset-search">
-              <Search size={15} />
-              <input
-                aria-label="Rechercher un actif"
-                value={query}
-                placeholder="Rechercher un nom ou identifiant"
-                onChange={(e) => {
-                  setResults([]);
-                  setOffset(null);
-                  setQuery(e.target.value);
-                }}
-              />
-            </label>
-            {searchError && (
-              <p role="alert" className="error-text">
-                {searchError}
-              </p>
-            )}
-            <div className="asset-results">
-              {results.map((s) => (
-                <button
-                  key={s.series_id}
-                  type="button"
-                  onClick={() => asset(s.series_id)}
-                  disabled={
-                    !isAsset(s) || s.series_id in config.initial_weights
-                  }
-                >
-                  <span>
-                    <strong>{s.series_id}</strong>
-                    <small>
-                      {isAsset(s)
-                        ? "Actif / indice"
-                        : "Indicateur · non sélectionnable"}{" "}
-                      · {s.name} · {s.currency ?? "devise inconnue"} ·{" "}
-                      {s.frequency ?? "fréquence inconnue"}
-                    </small>
-                  </span>
-                  <Plus size={16} />
-                </button>
-              ))}
-              {offset !== null && (
-                <button
-                  onClick={() =>
-                    void searchSeries(query, offset)
-                      .then((p) => {
-                        setResults([...results, ...p.items]);
-                        setOffset(p.next_offset);
-                      })
-                      .catch((e) => setSearchError(e.message))
-                  }
-                >
-                  Afficher plus
-                </button>
-              )}
-            </div>
+            <SeriesSearch
+              selected={Object.keys(config.initial_weights)}
+              onSelect={asset}
+            />
             <div className="asset-table">
               <div className="asset-head">
                 <span>ACTIF / ORDRE DU SIGNAL</span>

@@ -7,12 +7,16 @@ export default function Chart({
   height = 250,
   log = false,
   heatmap = false,
+  xPercent = false,
+  xCategory = false,
 }: {
   data: Partial<Data>[];
   percent?: boolean;
   height?: number;
   log?: boolean;
   heatmap?: boolean;
+  xPercent?: boolean;
+  xCategory?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -24,12 +28,17 @@ export default function Chart({
       paper_bgcolor: "transparent",
       plot_bgcolor: "transparent",
       font: { color: "#829098", family: "Inter, sans-serif", size: 11 },
-      xaxis: { gridcolor: "#202c30", zeroline: false },
+      xaxis: {
+        gridcolor: "#202c30",
+        zeroline: false,
+        tickformat: xPercent ? ".1%" : undefined,
+        type: heatmap || xCategory ? "category" : undefined,
+      },
       yaxis: {
         gridcolor: "#202c30",
         zeroline: false,
         tickformat: percent ? ".0%" : undefined,
-        type: log ? "log" : undefined,
+        type: heatmap ? "category" : log ? "log" : undefined,
       },
       showlegend: data.length > 1,
       legend: { orientation: "h", y: 1.12, font: { color: "#bdc9c8" } },
@@ -43,6 +52,6 @@ export default function Chart({
     return () => {
       Plotly.purge(node);
     };
-  }, [data, height, percent, log, heatmap]);
+  }, [data, height, percent, log, heatmap, xPercent, xCategory]);
   return <div ref={ref} className="chart" aria-label="Graphique interactif" />;
 }

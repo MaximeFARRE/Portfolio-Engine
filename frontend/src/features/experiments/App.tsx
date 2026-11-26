@@ -13,6 +13,7 @@ import {
   Plus,
   Pencil,
   Copy,
+  PieChart,
 } from "lucide-react";
 import {
   getExperiment,
@@ -22,6 +23,7 @@ import {
 import { Button } from "../../components/ui/button";
 import Builder from "../builder/Builder";
 import Analytics from "./Analytics";
+import Optimizer from "../optimizer/Optimizer";
 import { object } from "./data";
 
 const date = (value: string) =>
@@ -31,6 +33,15 @@ const date = (value: string) =>
     year: "numeric",
   });
 function App() {
+  const [view, setView] = useState<"lab" | "optimizer">(() =>
+    window.location.hash === "#optimizer" ? "optimizer" : "lab",
+  );
+  useEffect(() => {
+    const update = () =>
+      setView(window.location.hash === "#optimizer" ? "optimizer" : "lab");
+    window.addEventListener("hashchange", update);
+    return () => window.removeEventListener("hashchange", update);
+  }, []);
   const [builder, setBuilder] = useState<{
     draft: Experiment | null;
     duplicate: boolean;
@@ -111,9 +122,23 @@ function App() {
         </div>
         <div className="side-label">ESPACE DE TRAVAIL</div>
         <nav aria-label="Navigation principale">
-          <a className="nav-active" href="#experiences">
+          <a
+            className={view === "lab" ? "nav-active" : ""}
+            href="#experiences"
+            onClick={() => {
+              setView("lab");
+              setBuilder(null);
+            }}
+          >
             <FlaskConical size={17} /> Strategy Lab{" "}
             <ChevronRight size={14} className="nav-arrow" />
+          </a>
+          <a
+            className={view === "optimizer" ? "nav-active" : ""}
+            href="#optimizer"
+            onClick={() => setView("optimizer")}
+          >
+            <PieChart size={17} /> Portfolio Optimizer
           </a>
         </nav>
         <div className="side-bottom">
@@ -146,7 +171,20 @@ function App() {
           </div>
         </header>
         <div className="content">
-          {builder ? (
+          {view === "optimizer" ? (
+            <Optimizer
+              onBacktest={(record) => {
+                setSelected(record.id);
+                setBuilder(null);
+                window.location.hash = "experiences";
+                setDetail(null);
+                setDetailStatus("loading");
+                setLibraryKind("backtest");
+                setRefresh((x) => x + 1);
+                setView("lab");
+              }}
+            />
+          ) : builder ? (
             <Builder
               key={`${builder.draft?.id ?? "new"}-${builder.duplicate}`}
               draft={builder.draft}
