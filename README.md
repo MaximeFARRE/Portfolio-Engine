@@ -112,3 +112,20 @@ print(study["selected"])
 ```
 
 Utiliser le même nom de `protocol` pendant tous les essais d’une même recherche. Son test final reste fermé par défaut. `evaluate_test=True` pour la recherche ou `evaluate_final=True` pour la validation le consomme avant la première lecture. L’état est partagé entre Python et la CLI, y compris sans `--save`. Le registre utilise `PORTFOLIO_ENGINE_EXPERIMENTS_DB` ou `~/.portfolio_engine/experiments.db`. Voir les [conventions financières](docs/financial-conventions.md) et le [contrat de données](docs/data-contract.md).
+
+## Interface locale
+
+Dans deux terminaux, lancer l’API puis le frontend :
+
+```bash
+uv run --locked python -m portfolio_engine.api
+cd frontend
+npm ci
+npm run dev
+```
+
+Ouvrir `http://127.0.0.1:5173`. Vite transmet `/api` à l’API locale sur le port 8000 ; ce proxy est destiné au développement local. La bibliothèque affiche les 100 expériences les plus récentes et détaille les backtests enregistrés. Un benchmark absent, une mesure indéfinie ou une série indisponible sont signalés. La consultation ne lance pas de calcul.
+
+Après une modification du contrat API, démarrer l’API et exécuter `npm run api:types` depuis `frontend` pour régénérer les types OpenAPI, puis `npm test`, `npm run lint` et `npm run build`. Les détails de résultats sont des objets JSON génériques dans le contrat actuel : le frontend contrôle leur forme avant affichage, sans recalculer les mesures financières.
+
+Le design utilise des fonds vert-noir, des surfaces bordées, une échelle d’espacement de 4 px et une typographie sans empattement complétée par une monospace pour les repères. Le vert distingue le portefeuille, le bleu le benchmark et le rouge le drawdown ; les courbes utilisent les séries base 100 et les poids fournis par l’API. Les composants métier sont regroupés dans `frontend/src/features/experiments`, les composants d’interface partagés dans `frontend/src/components/ui`.

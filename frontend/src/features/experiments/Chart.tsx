@@ -1,0 +1,43 @@
+import { useEffect, useRef } from "react";
+import Plotly from "plotly.js-dist-min";
+import type { Data, Layout } from "plotly.js";
+export default function Chart({
+  data,
+  percent = false,
+  height = 250,
+}: {
+  data: Partial<Data>[];
+  percent?: boolean;
+  height?: number;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    const layout: Partial<Layout> = {
+      height,
+      margin: { l: 55, r: 20, t: 15, b: 35 },
+      paper_bgcolor: "transparent",
+      plot_bgcolor: "transparent",
+      font: { color: "#829098", family: "Inter, sans-serif", size: 11 },
+      xaxis: { gridcolor: "#202c30", zeroline: false },
+      yaxis: {
+        gridcolor: "#202c30",
+        zeroline: false,
+        tickformat: percent ? ".0%" : undefined,
+      },
+      showlegend: data.length > 1,
+      legend: { orientation: "h", y: 1.12, font: { color: "#bdc9c8" } },
+      hovermode: "x unified",
+    };
+    void Plotly.react(node, data as Data[], layout, {
+      responsive: true,
+      displaylogo: false,
+      displayModeBar: false,
+    });
+    return () => {
+      Plotly.purge(node);
+    };
+  }, [data, height, percent]);
+  return <div ref={ref} className="chart" aria-label="Graphique interactif" />;
+}
