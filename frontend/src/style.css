@@ -1195,3 +1195,71 @@ footer b {
     flex: none;
   }
 }
+.search-space-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 22px;
+  gap: 8px;
+  align-items: center;
+  margin: 10px 0;
+}
+.search-space-row input,
+.search-space-row select,
+.search-filters select,
+.optimizer-results > section > select {
+  width: 100%;
+  min-width: 0;
+  background: #0c1617;
+  color: #dce9e2;
+  border: 1px solid #344440;
+  border-radius: 5px;
+  padding: 9px;
+  font-size: 11px;
+}
+.search-space-row button {
+  border: 0;
+  background: none;
+  color: #91a89a;
+}
+.constraint-input {
+  display: flex;
+  gap: 5px;
+}
+.constraint-input select {
+  width: 60px;
+}
+.advanced-search {
+  margin-top: 18px;
+  font-size: 12px;
+}
+.search-filters {
+  display: flex;
+  gap: 15px;
+  flex-wrap: wrap;
+  margin: 15px 0;
+}
+.search-filters label {
+  color: #9db3a8;
+  font-size: 11px;
+}
+.search-filters select {
+  display: block;
+  margin-top: 6px;
+  min-width: 140px;
+}
+.candidate-table {
+  max-height: 360px;
+}
+.candidate-table td:first-child button {
+  background: none;
+  border: 0;
+  color: #9de4bc;
+  cursor: pointer;
+}
+.candidate-table tr.trial-selected {
+  background: #20392e;
+}
+.candidate-table td:last-child {
+  white-space: normal;
+  min-width: 180px;
+  color: #c6b29f;
+}

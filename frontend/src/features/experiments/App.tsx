@@ -14,6 +14,7 @@ import {
   Pencil,
   Copy,
   PieChart,
+  SlidersHorizontal,
 } from "lucide-react";
 import {
   getExperiment,
@@ -24,6 +25,7 @@ import { Button } from "../../components/ui/button";
 import Builder from "../builder/Builder";
 import Analytics from "./Analytics";
 import Optimizer from "../optimizer/Optimizer";
+import StrategySearch from "../strategy_search/StrategySearch";
 import { object } from "./data";
 
 const date = (value: string) =>
@@ -33,12 +35,22 @@ const date = (value: string) =>
     year: "numeric",
   });
 function App() {
-  const [view, setView] = useState<"lab" | "optimizer">(() =>
-    window.location.hash === "#optimizer" ? "optimizer" : "lab",
+  const [view, setView] = useState<"lab" | "optimizer" | "search">(() =>
+    window.location.hash === "#optimizer"
+      ? "optimizer"
+      : window.location.hash === "#strategy-search"
+        ? "search"
+        : "lab",
   );
   useEffect(() => {
     const update = () =>
-      setView(window.location.hash === "#optimizer" ? "optimizer" : "lab");
+      setView(
+        window.location.hash === "#optimizer"
+          ? "optimizer"
+          : window.location.hash === "#strategy-search"
+            ? "search"
+            : "lab",
+      );
     window.addEventListener("hashchange", update);
     return () => window.removeEventListener("hashchange", update);
   }, []);
@@ -140,6 +152,13 @@ function App() {
           >
             <PieChart size={17} /> Portfolio Optimizer
           </a>
+          <a
+            className={view === "search" ? "nav-active" : ""}
+            href="#strategy-search"
+            onClick={() => setView("search")}
+          >
+            <SlidersHorizontal size={17} /> Strategy Optimizer
+          </a>
         </nav>
         <div className="side-bottom">
           <div className="side-label">ENVIRONNEMENT</div>
@@ -171,7 +190,15 @@ function App() {
           </div>
         </header>
         <div className="content">
-          {view === "optimizer" ? (
+          {view === "search" ? (
+            <StrategySearch
+              onCreateStrategy={() => {
+                window.location.hash = "experiences";
+                setView("lab");
+                setBuilder({ draft: null, duplicate: false });
+              }}
+            />
+          ) : view === "optimizer" ? (
             <Optimizer
               onBacktest={(record) => {
                 setSelected(record.id);

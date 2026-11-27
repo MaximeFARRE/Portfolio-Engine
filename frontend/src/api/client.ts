@@ -75,3 +75,16 @@ export const runOptimization = (
   });
 export const listOptimizations = () =>
   request<Experiment[]>("/api/v1/experiments?kind=optimize&limit=100");
+export type SearchConfig = components["schemas"]["SearchConfig"];
+export type StudyBase = components["schemas"]["StudyBase"];
+export type MetricConstraint = components["schemas"]["MetricConstraint"];
+export const listSearches = () =>
+  request<Experiment[]>("/api/v1/experiments?kind=strategy-search&limit=100");
+export const listStrategies = () =>
+  request<Experiment[]>("/api/v1/experiments?kind=strategy&limit=100");
+export const runSearch = (name: string, config: SearchConfig) =>
+  request<Experiment>("/api/v1/runs?details=true", {
+    kind: "strategy-search",
+    name,
+    config,
+  });

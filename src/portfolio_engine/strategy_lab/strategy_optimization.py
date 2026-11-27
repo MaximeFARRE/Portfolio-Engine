@@ -142,7 +142,7 @@ def _study_metrics(result, *, risk_free, annualization):
     metrics = analysis.metrics
     for key, reduction in (("max_exposure", "max"), ("min_exposure", "min")):
         metrics[key] = None if result.exposure is None else float(getattr(result.exposure, reduction)())
-    return metrics, analysis.returns
+    return metrics, analysis
 
 
 def search_strategies(base_config: dict, space: dict, periods: dict, *, objectives=None,
@@ -176,6 +176,7 @@ def search_strategies(base_config: dict, space: dict, periods: dict, *, objectiv
     if method == 'grid' and n_trials is not None:
         raise ValueError('Grid evaluates the complete space; omit n_trials')
     protocol_info = None
+    capture_charts = _inputs is None
     if _inputs is None:
         _store, protocol_info = _research_protocol(_store, protocol, ranges['test'], opening=evaluate_test)
         _inputs = _development_inputs(base_config, ranges)
@@ -199,9 +200,15 @@ def search_strategies(base_config: dict, space: dict, periods: dict, *, objectiv
                     'price_fields', 'coverage', 'input_hash_sha256', 'warning', 'availability')})
                 if info.get('warning') and info['warning'] not in entry['warnings']:
                     entry['warnings'].append(info['warning'])
-                metrics, returns = _study_metrics(result, risk_free=risk_free, annualization=annualization)
+                metrics, analysis = _study_metrics(result, risk_free=risk_free, annualization=annualization)
+                if capture_charts:
+                    from portfolio_engine.strategy_lab.runs import json_ready
+
+                    entry.setdefault("charts", {})[phase] = json_ready({
+                        "base_100": analysis.base_100, "allocations": analysis.allocations,
+                    })
                 if phase == 'research' and _research_returns is not None:
-                    _research_returns[str(entry['id'])] = returns.iloc[1:]
+                    _research_returns[str(entry['id'])] = analysis.returns.iloc[1:]
                 retained = set(objectives) | {rule['metric'] for rule in constraints} | {
                     'cagr', 'sharpe', 'max_drawdown', 'turnover_annualized', 'rebalance_dates_annualized'}
                 entry[phase] = {key: metrics.get(key) for key in sorted(retained)}

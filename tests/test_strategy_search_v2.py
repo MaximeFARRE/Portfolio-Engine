@@ -136,3 +136,24 @@ def test_cli_reports_rejected_trials(setup_prices, monkeypatch, tmp_path, capsys
     cli.main()
     details = json.loads(capsys.readouterr().out)
     assert any(t['status'] == 'failed' for t in details['trials'])
+
+
+def test_development_charts_are_recorded_without_reading_final_period(setup_prices):
+    prices, reads = setup_prices
+    result = search_strategies(BASE, SPACE, PERIODS, objectives=['cagr'], protocol='charts')
+    completed = next(t for t in result['trials'] if t['status'] == 'complete')
+    assert set(completed['charts']) == {'research', 'validation'}
+    for phase in ('research', 'validation'):
+        history = completed['charts'][phase]
+        assert history['base_100']
+        assert history['allocations']
+        assert list(history['base_100']) == list(history['allocations'])
+        assert max(history['base_100'])[:10] <= PERIODS[phase][1]
+    invested = next(t for t in result['trials'] if t['parameters'] == {
+        'initial_weights.A': 1.0, 'initial_weights.B': 0.0})
+    history = invested['charts']['research']['base_100']
+    first, last = list(history)[0][:10], list(history)[-1][:10]
+    assert history[list(history)[-1]] == pytest.approx(
+        100 * prices.loc[last, 'A'] / prices.loc[first, 'A'])
+    assert result['final_test'] is None
+    assert all(end <= PERIODS['validation'][1] for _, _, end in reads)
