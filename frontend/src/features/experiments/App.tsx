@@ -15,6 +15,7 @@ import {
   Copy,
   PieChart,
   SlidersHorizontal,
+  ShieldCheck,
 } from "lucide-react";
 import {
   getExperiment,
@@ -26,6 +27,7 @@ import Builder from "../builder/Builder";
 import Analytics from "./Analytics";
 import Optimizer from "../optimizer/Optimizer";
 import StrategySearch from "../strategy_search/StrategySearch";
+import Robustness from "../robustness/Robustness";
 import { object } from "./data";
 
 const date = (value: string) =>
@@ -35,21 +37,27 @@ const date = (value: string) =>
     year: "numeric",
   });
 function App() {
-  const [view, setView] = useState<"lab" | "optimizer" | "search">(() =>
-    window.location.hash === "#optimizer"
-      ? "optimizer"
-      : window.location.hash === "#strategy-search"
-        ? "search"
-        : "lab",
+  const [view, setView] = useState<
+    "lab" | "optimizer" | "search" | "robustness"
+  >(() =>
+    window.location.hash === "#robustness"
+      ? "robustness"
+      : window.location.hash === "#optimizer"
+        ? "optimizer"
+        : window.location.hash === "#strategy-search"
+          ? "search"
+          : "lab",
   );
   useEffect(() => {
     const update = () =>
       setView(
-        window.location.hash === "#optimizer"
-          ? "optimizer"
-          : window.location.hash === "#strategy-search"
-            ? "search"
-            : "lab",
+        window.location.hash === "#robustness"
+          ? "robustness"
+          : window.location.hash === "#optimizer"
+            ? "optimizer"
+            : window.location.hash === "#strategy-search"
+              ? "search"
+              : "lab",
       );
     window.addEventListener("hashchange", update);
     return () => window.removeEventListener("hashchange", update);
@@ -159,6 +167,12 @@ function App() {
           >
             <SlidersHorizontal size={17} /> Strategy Optimizer
           </a>
+          <a
+            className={view === "robustness" ? "nav-active" : ""}
+            href="#robustness"
+          >
+            <ShieldCheck size={17} /> Robustness Lab
+          </a>
         </nav>
         <div className="side-bottom">
           <div className="side-label">ENVIRONNEMENT</div>
@@ -190,7 +204,9 @@ function App() {
           </div>
         </header>
         <div className="content">
-          {view === "search" ? (
+          {view === "robustness" ? (
+            <Robustness />
+          ) : view === "search" ? (
             <StrategySearch
               onCreateStrategy={() => {
                 window.location.hash = "experiences";

@@ -88,3 +88,13 @@ export const runSearch = (name: string, config: SearchConfig) =>
     name,
     config,
   });
+
+export type ValidateConfig = components["schemas"]["ValidateConfig"];
+export const listValidations = () =>
+  request<Experiment[]>("/api/v1/experiments?kind=validate&limit=100");
+export const runValidation = (name: string, config: ValidateConfig) =>
+  request<Experiment>("/api/v1/runs?details=true", {
+    kind: "validate",
+    name,
+    config,
+  });
