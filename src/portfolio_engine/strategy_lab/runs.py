@@ -72,7 +72,8 @@ def execute(kind, config, *, store=None, details=True):
             return optimize(**options)
         if mode == "historical":
             result = historical_backtest(**options)
-            analysis = {"analytics": analyze(result)}
+            analysis = {"analytics": analyze(result, risk_free=options.get("risk_free", 0.0),
+                                             annualization=options.get("annualization", 252))}
             return {**json_ready(result), **analysis} if details else analysis
         raise ValueError("mode must be single or historical")
     if kind == "strategy-search":

@@ -19,6 +19,23 @@ def store(tmp_path, monkeypatch):
     return runs.ExperimentStore()
 
 
+def test_historical_optimization_uses_requested_analytics_conventions(monkeypatch):
+    import numpy as np
+    from portfolio_engine.strategy_lab import optimization
+
+    prices = pd.DataFrame({"A": [100, 110, 99, 108]},
+                          index=pd.date_range("2024-01-01", periods=4))
+    result = _simulate(prices, {"A": 1})
+    monkeypatch.setattr(optimization, "historical_backtest", lambda **kwargs: result)
+    report = runs.execute("optimize", {"mode": "historical", "risk_free": .03,
+                                      "annualization": 365}, details=False)["analytics"]
+    returns = np.array([.1, -.1, 108 / 99 - 1])
+    expected = (returns.mean() - (1.03 ** (1 / 365) - 1)) / returns.std(ddof=1) * np.sqrt(365)
+    assert report.metrics["sharpe"] == pytest.approx(expected)
+    assert report.metadata["annualization"] == 365
+    assert report.metadata["risk_free"] == .03
+
+
 def test_backtest_round_trip_replay_and_input_drift(store, monkeypatch, tmp_path):
     prices = pd.DataFrame({"Z": [100, 110, 99], "A": [100, 102, 106]},
                           index=pd.date_range("2024-01-01", periods=3))
