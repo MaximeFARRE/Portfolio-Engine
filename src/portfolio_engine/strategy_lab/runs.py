@@ -243,6 +243,11 @@ class ExperimentStore:
             if candidate is not None:
                 if consumed_at is not None:
                     raise ProtocolConflict(f"Final test already consumed for research protocol {name!r}")
+                overlap = conn.execute("""SELECT name FROM research_protocols
+                    WHERE consumed_at IS NOT NULL AND test_start <= ? AND test_end >= ? LIMIT 1""",
+                    (end, start)).fetchone()
+                if overlap is not None:
+                    raise ProtocolConflict("Final test overlaps a consumed test period")
                 legacy = conn.execute("""SELECT 1 FROM experiments
                     WHERE kind IN ('strategy-search', 'validate')
                     AND json_extract(details, '$.summary.protocol') IS NULL
@@ -307,6 +312,42 @@ class ExperimentStore:
                       else execute(kind, config))
         messages = [f"{item.category.__name__}: {item.message}" for item in captured]
         return self.save(kind, config, result, name=name, parent_id=parent_id, runtime_warnings=messages)
+
+    def open_final(self, identifier):
+        """Evaluate the candidate saved in a validation after checking development data."""
+        from portfolio_engine.strategy_lab.analytics import analyze
+        from portfolio_engine.strategy_lab.strategy_optimization import (
+            _development_inputs, _final_inputs, _periods, _research_protocol, _run_candidate,
+        )
+
+        record = self.get(identifier)
+        result, config = record["result"], record["config"]
+        if record["kind"] != "validate" or result.get("final_test") is not None:
+            raise ProtocolConflict("A closed saved validation is required")
+        selected = result.get("selected_config")
+        fingerprint = result.get("development_fingerprint")
+        if not selected or not fingerprint:
+            raise ProtocolConflict("Saved validation lacks a frozen candidate or development fingerprint")
+        ranges = _periods(config["periods"])
+        inputs = _development_inputs(config["base_config"], ranges)
+        current = inputs.provenance(inputs.levels.index[0].date().isoformat(),
+                                    inputs.levels.index[-1].date().isoformat())["input_hash_sha256"]
+        if current != fingerprint:
+            raise ProtocolConflict("Development data changed; final test was not consumed")
+        store, protocol = _research_protocol(self, config.get("protocol", "default"), ranges["test"], opening=True)
+        final_inputs = _final_inputs(config["base_config"], inputs, store, protocol, ranges, selected)
+        start, end = (day.isoformat() for day in ranges["test"])
+        options = config.get("search") or {}
+        try:
+            backtest = _run_candidate(selected, start, end, final_inputs)
+            analysis = analyze(backtest, **{key: options[key] for key in ("risk_free", "annualization") if key in options})
+            final = {"metrics": analysis.metrics, "base_100": analysis.base_100,
+                     "drawdown": analysis.drawdown, "period": [start, end], "metadata": analysis.metadata}
+        except (ValueError, TypeError, KeyError, RuntimeError, ArithmeticError) as exc:
+            final = {"period": [start, end], "error": f"{type(exc).__name__}: {exc}"}
+        result["final_test"], result["protocol"] = final, protocol
+        return self.save("validate", {**config, "evaluate_final": True}, result,
+                         name=f"{record['name']} · test final", parent_id=identifier)
 
     def get(self, identifier, *, details=True):
         """Read the saved record and optionally its compressed result."""

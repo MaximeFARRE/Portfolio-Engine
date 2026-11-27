@@ -186,6 +186,12 @@ def test_concurrent_consumption_has_exactly_one_winner(research_db):
     assert sum(claim is not None for claim in claims) == 1
 
 
+def test_renaming_does_not_reopen_overlapping_final_period(store):
+    store.register_protocol("first", ["2024-01-01", "2024-06-30"], candidate={"A": 1})
+    with pytest.raises(runs.ProtocolConflict, match="overlaps"):
+        store.register_protocol("renamed", ["2024-06-01", "2024-12-31"], candidate={"A": 1})
+
+
 def test_legacy_final_results_cannot_be_reopened(store):
     periods = {"research": ["2023-01-01", "2023-06-30"],
                "validation": ["2023-07-01", "2023-12-31"], "test": ["2024-01-01", "2024-06-30"]}

@@ -249,6 +249,12 @@ def create_app(store: ExperimentStore | None = None) -> FastAPI:
         _record_response(response["experiment"], details)
         return response
 
+    @api.post("/experiments/{identifier}/final", status_code=201,
+              response_model_exclude_unset=True, tags=["Experiments"])
+    def open_final(identifier: Identifier) -> Experiment:
+        with calculation_slot():
+            return registry.open_final(identifier)
+
     @api.delete("/experiments/{identifier}", status_code=204, tags=["Experiments"])
     def delete_experiment(identifier: Identifier) -> Response:
         registry.delete(identifier)

@@ -6,6 +6,7 @@ import {
   listStrategies,
   listValidations,
   runValidation,
+  openFinal as openSavedFinal,
   type Experiment,
   type ValidateConfig,
 } from "../../api/client";
@@ -218,9 +219,9 @@ export default function Robustness() {
     setError("");
     setNotice("");
     try {
-      const spec = finalConfig(record, confirmation);
+      finalConfig(record, confirmation);
       setBusy(true);
-      const result = await runValidation(`${record.name} · test final`, spec);
+      const result = await openSavedFinal(record.id);
       await refresh();
       setId(result.id);
       setRecord(result);
@@ -922,11 +923,9 @@ export default function Robustness() {
                   <div>
                     <strong>Action définitive pour ce protocole</strong>
                     <p>
-                      L’ouverture relance la sélection sur les données
-                      actuelles, puis consomme le test avant sa lecture, même en
-                      cas d’échec ultérieur. La sélection peut différer si les
-                      données ont changé. Le moteur refuse un protocole déjà
-                      consommé ou une période incompatible.
+                      L’ouverture vérifie les données de développement et évalue
+                      le candidat enregistré. Le test est consommé avant sa lecture,
+                      même en cas d’échec ultérieur.
                     </p>
                   </div>
                 </div>

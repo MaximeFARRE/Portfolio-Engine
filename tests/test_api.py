@@ -70,6 +70,28 @@ def test_data_discovery_and_openapi(client, tmp_path, monkeypatch):
     assert client.get("/docs", headers={"Host": "example.org"}).status_code == 400
 
 
+def test_final_uses_frozen_candidate_and_rejects_development_drift(client, registry, market_prices):
+    dates = pd.bdate_range("2024-01-01", "2024-06-28")
+    panel = pd.DataFrame({"Z": np.linspace(100, 140, len(dates)),
+                          "A": np.linspace(100, 110, len(dates))}, index=dates)
+    market_prices(panel)
+    spec = {**STUDY, "search": {"objectives": ["cagr"]}}
+    response = client.post(f"{API}/runs?details=true", json={"kind": "validate", "config": spec})
+    assert response.status_code == 201, response.text
+    record = response.json()
+    frozen = record["result"]["selected_config"]
+    panel.loc["2024-03-01":"2024-04-30", "Z"] *= .7
+    assert client.post(f"{API}/experiments/{record['id']}/final", json={}).status_code == 409
+    panel.loc["2024-03-01":"2024-04-30", "Z"] /= .7
+    # Restore exactly to avoid floating-point changes in the fingerprint.
+    panel["Z"] = np.linspace(100, 140, len(dates))
+    opened = client.post(f"{API}/experiments/{record['id']}/final", json={})
+    assert opened.status_code == 201, opened.text
+    assert opened.json()["result"]["selected_config"] == frozen
+    assert opened.json()["parent_id"] == record["id"]
+    assert client.post(f"{API}/experiments/{record['id']}/final", json={}).status_code == 409
+
+
 def test_immutable_strategy_versions_and_registry_lifecycle(client):
     response = client.post(f"{API}/strategies", json={"name": "Trend", "config": {"name": "sma"}})
     assert response.status_code == 201

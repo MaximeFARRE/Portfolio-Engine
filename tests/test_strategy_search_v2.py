@@ -39,12 +39,14 @@ def test_grid_is_complete_and_test_only_selected_once(setup_prices):
     assert [args[1:] for args in calls] == [("2020-01-01", "2020-04-30")] * 2 + [tuple(PERIODS["test"])] * 2
 
 
-def test_final_period_cannot_change_selection(setup_prices):
+def test_final_period_cannot_change_selection(setup_prices, tmp_path):
+    from portfolio_engine.strategy_lab.runs import ExperimentStore
     prices, _ = setup_prices
     before = search_strategies(BASE, SPACE, PERIODS, objectives=['cagr'], evaluate_test=True, protocol='before')
     mask = prices.index >= '2020-05-01'
     prices.loc[mask, 'A'] *= np.linspace(1, .2, mask.sum())
-    after = search_strategies(BASE, SPACE, PERIODS, objectives=['cagr'], evaluate_test=True, protocol='after')
+    after = search_strategies(BASE, SPACE, PERIODS, objectives=['cagr'], evaluate_test=True, protocol='after',
+                              _store=ExperimentStore(tmp_path / 'independent.db'))
     assert before['selected'] == after['selected']
     assert before['ranking'] == after['ranking']
     assert before['trials'] == after['trials']

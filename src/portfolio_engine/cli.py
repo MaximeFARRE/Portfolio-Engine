@@ -26,7 +26,7 @@ def main() -> None:
     listing.add_argument("--query")
     listing.add_argument("--since", help="Earliest UTC creation date (YYYY-MM-DD)")
     listing.add_argument("--limit", type=int, default=50)
-    for verb in ("show", "export", "delete", "rerun"):
+    for verb in ("show", "export", "delete", "rerun", "open-final"):
         item = actions.add_parser(verb)
         item.add_argument("id")
         if verb == "export":
@@ -43,6 +43,9 @@ def main() -> None:
             from portfolio_engine.strategy_lab.strategies import STRATEGIES, describe_strategy
             if args.action == "list":
                 print(json.dumps(STRATEGIES))
+            elif args.action == "open-final":
+                output = store.open_final(args.id)
+                output.pop("result")
             else:
                 print(json.dumps({**describe_strategy(args.name),
                                   "config": "See README for inputs and availability requirements"}))

@@ -98,3 +98,5 @@ export const runValidation = (name: string, config: ValidateConfig) =>
     name,
     config,
   });
+export const openFinal = (id: string) =>
+  request<Experiment>(`/api/v1/experiments/${encodeURIComponent(id)}/final`, {});

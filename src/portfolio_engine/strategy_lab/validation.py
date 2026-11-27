@@ -132,6 +132,9 @@ def validate_strategy(base_config, space, periods, *, search=None, walk_forward=
     splits = {name: [d.isoformat() for d in bounds] for name, bounds in requested.items()}
     _store, protocol_info = _research_protocol(_store, protocol, requested["test"], opening=evaluate_final)
     inputs = _development_inputs(base_config, requested)
+    development_fingerprint = inputs.provenance(
+        inputs.levels.index[0].date().isoformat(),
+        inputs.levels.index[-1].date().isoformat())["input_hash_sha256"]
     sessions = inputs.levels.index
     if gap:
         for phase in ("research", "validation"):
@@ -154,6 +157,7 @@ def validate_strategy(base_config, space, periods, *, search=None, walk_forward=
     report = {"study": study, "walk_forward": [], "stress": {}, "subperiods": {},
               "sensitivity": [], "final_test": None, "assessment": "diagnostic_only",
               "protocol": protocol_info,
+              "development_fingerprint": development_fingerprint,
               "label_horizon": label_horizon, "embargo": embargo,
               "limitations": ["Fresh-cash windows use earlier observations only for warmup",
                               "Historical data may be revised and is not established point-in-time"]}
@@ -200,7 +204,7 @@ def validate_strategy(base_config, space, periods, *, search=None, walk_forward=
 
     if study["selected"] is None:
         return report
-    selected = _candidate(base_config, study["trials"][study["selected"]]["parameters"])
+    selected = study["trials"][study["selected"]]["effective_config"]
     report["selected_config"] = selected
     winner = study["trials"][study["selected"]]
     report["parameter_neighbors"] = [
