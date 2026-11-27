@@ -66,6 +66,21 @@ def test_optuna_single_objective(setup_prices):
     assert result['selected'] is not None
 
 
+def test_effective_candidate_reproduces_validation_with_warmup(setup_prices):
+    from portfolio_engine.strategy_lab.backtest import run_backtest
+    from portfolio_engine.strategy_lab.analytics import analyze
+
+    base = {**BASE, 'strategy': {'name': 'sma', 'frequency': 'monthly'},
+            'availability': 'assumed_next_session'}
+    result = search_strategies(base, {'strategy.params.window': [10]}, PERIODS,
+                               objectives=['cagr'])
+    trial = result['trials'][0]
+    assert trial['effective_config']['warmup_start'] == PERIODS['research'][0]
+    backtest = run_backtest(**trial['effective_config'], start=PERIODS['validation'][0],
+                            end=PERIODS['validation'][1])
+    assert analyze(backtest).metrics['cagr'] == pytest.approx(trial['validation']['cagr'])
+
+
 def test_constraints_and_failures_are_preserved(setup_prices):
     result = search_strategies(BASE, SPACE, PERIODS, objectives=['cagr'],
                                constraints=[{'metric': 'cagr', 'op': '>=', 'value': 1000}])

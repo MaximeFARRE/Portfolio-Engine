@@ -191,6 +191,9 @@ def search_strategies(base_config: dict, space: dict, periods: dict, *, objectiv
         records.append(entry)
         try:
             candidate = _candidate(base_config, values)
+            if (candidate.get('strategy') or candidate.get('allocation_optimizer')) and not candidate.get('warmup_start'):
+                candidate['warmup_start'] = _inputs.levels.index[0].date().isoformat()
+            entry['effective_config'] = candidate
             for phase in ('research', 'validation'):
                 start, end = ranges[phase]
                 result = _run_candidate(candidate, start.isoformat(), end.isoformat(), _inputs)

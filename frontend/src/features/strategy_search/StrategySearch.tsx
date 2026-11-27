@@ -52,6 +52,7 @@ type Trial = {
   error?: string | null;
   worst_rank?: number;
   charts?: Record<string, unknown>;
+  effective_config?: StudyBase;
 };
 function asTrials(value: unknown): Trial[] {
   return Array.isArray(value)
@@ -74,50 +75,6 @@ function parseValues(path: string, text: string): (string | number | null)[] {
         throw new Error(`Valeur numérique invalide : ${v}`);
       return n;
     });
-}
-function candidate(
-  base: StudyBase,
-  params: Record<string, unknown>,
-): StudyBase {
-  const next = structuredClone(base);
-  for (const [path, value] of Object.entries(params)) {
-    const parts = path.split(".");
-    if (
-      parts[0] === "initial_weights" &&
-      parts.length === 2 &&
-      typeof value === "number"
-    )
-      next.initial_weights[parts[1]] = value;
-    else if (
-      parts[0] === "strategy" &&
-      next.strategy &&
-      parts.length === 2 &&
-      parts[1] === "name"
-    )
-      next.strategy.name = value as Strategy["name"];
-    else if (
-      parts[0] === "strategy" &&
-      next.strategy &&
-      parts.length === 2 &&
-      parts[1] === "frequency"
-    )
-      next.strategy.frequency = value as Strategy["frequency"];
-    else if (
-      parts[0] === "strategy" &&
-      next.strategy &&
-      parts[1] === "params" &&
-      parts.length === 3
-    )
-      next.strategy.params = {
-        ...next.strategy.params,
-        [parts[2]]: value as number | null,
-      };
-    else
-      throw new Error(
-        `Paramètre non pris en charge pour la sauvegarde : ${path}`,
-      );
-  }
-  return next;
 }
 const plot = (data: Partial<Data>[], heatmap = false, percent = false) =>
   data.length ? (
@@ -472,13 +429,12 @@ export default function StrategySearch({
     setNotice("");
     try {
       if (!detail || !selected) throw new Error("Sélectionnez un candidat.");
-      const raw = object(detail.config);
-      const original = object(raw.base_config) as StudyBase;
-      if (original.allocation_optimizer)
+      const config = selected.effective_config;
+      if (!config) throw new Error("Configuration effective indisponible pour cette ancienne recherche. Relancez-la avant de sauvegarder un candidat.");
+      if (config.allocation_optimizer)
         throw new Error(
           "La sauvegarde des règles d’optimisation d’allocation n’est pas disponible dans le Strategy Builder.",
         );
-      const config = candidate(original, selected.parameters);
       if (!config.strategy)
         throw new Error(
           "Ce candidat ne contient pas de stratégie sauvegardable.",
