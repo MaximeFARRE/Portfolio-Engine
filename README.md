@@ -2,15 +2,17 @@
 
 Moteur local de recherche quantitative. Le Strategy Lab simule des allocations long-only, calcule les performances, optimise les poids et les paramètres, et conserve les expériences dans SQLite. Financial Data Engine fournit les séries et les indicateurs de signal.
 
-## Lancer les tests
+## Installation et tests
 
-Placer le dépôt indépendant `financial-data-engine-starter` à côté de celui-ci. La CI utilise sa révision `4c450be2749113c0c6579c8b809cc64ee33c0e03`.
+Installer Python 3.12, [uv](https://docs.astral.sh/uv/) et Node.js 22 avec npm. Placer le dépôt indépendant `financial-data-engine-starter` à côté de celui-ci, avec les droits d’accès nécessaires ; la CI utilise sa révision `4c450be2749113c0c6579c8b809cc64ee33c0e03`. Les données financières doivent déjà être disponibles dans sa base locale ; consulter sa documentation pour la configuration et la collecte. Les simulations ne téléchargent pas de données.
 
 ```bash
 uv sync --locked --python 3.12
 uv run --locked pytest -q
 uv run --locked pe --help
 ```
+
+Les commandes frontend sont à exécuter depuis le dossier `frontend`, notamment `npm ci`. Le registre d’expériences utilise par défaut `~/.portfolio_engine/experiments.db` ; définir `PORTFOLIO_ENGINE_EXPERIMENTS_DB` avant de lancer la CLI et l’API pour partager un autre registre.
 
 Sur GitHub, le workflow utilise `FINANCIAL_DATA_ENGINE_READ_TOKEN` pour accéder au dépôt voisin si celui-ci est privé. La variable `FINANCIAL_DATA_ENGINE_REPOSITORY` permet de désigner un autre dépôt contenant la révision requise.
 
