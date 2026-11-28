@@ -76,6 +76,10 @@ class ComparisonRequest(Input):
     ids: Annotated[list[Identifier], Field(min_length=2, max_length=12)]
 
 
+class ProfileSelection(Input):
+    selections: Annotated[dict[Name, Annotated[int, Field(ge=0)]], Field(min_length=1, max_length=8)]
+
+
 class AnalyticsSelection(Input):
     ids: Annotated[list[Identifier], Field(min_length=1, max_length=12)]
 
@@ -255,6 +259,12 @@ def create_app(store: ExperimentStore | None = None) -> FastAPI:
     def open_final(identifier: Identifier) -> Experiment:
         with calculation_slot():
             return registry.open_final(identifier)
+
+    @api.post("/experiments/{identifier}/profiles", status_code=201,
+              response_model_exclude_unset=True, tags=["Experiments"])
+    def freeze_profiles(identifier: Identifier, request: ProfileSelection) -> Experiment:
+        with calculation_slot():
+            return registry.freeze_profiles(identifier, request.selections)
 
     @api.delete("/experiments/{identifier}", status_code=204, tags=["Experiments"])
     def delete_experiment(identifier: Identifier) -> Response:

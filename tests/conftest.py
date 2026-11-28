@@ -26,6 +26,10 @@ def market_prices(monkeypatch):
             "adjustment": "raw", "metadata": {"adjusted_close": "split and dividend adjusted"},
         })
         monkeypatch.setattr(data, "get_prices", read)
+        monkeypatch.setattr(data, "health", lambda: pd.DataFrame([
+            {"series_id": name, "issues": "", "stale": False, "last_sync_status": "success"}
+            for name in prices.columns
+        ]))
         return calls
 
     return install

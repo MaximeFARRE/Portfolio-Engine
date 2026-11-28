@@ -1,4 +1,41 @@
 import { test, expect } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+
+test("résultat final commun visible pour plusieurs profils", async ({ page, request }) => {
+  const config = {
+    base_config: { initial_weights: { AUDITX: .5, AUDITY: .5 }, currency: "USD", rebalance: "quarterly" },
+    allocation: { step: .5 },
+    periods: { research: ["2019-01-01", "2019-12-31"], validation: ["2020-01-01", "2020-12-31"], test: ["2021-01-01", "2021-12-31"] },
+    protocol: "multi-browser", search: { objectives: ["cagr"] },
+  };
+  const created = await request.post("/api/v1/runs?details=true", { data: { kind: "validate", name: "Profils navigateur", config } });
+  expect(created.status()).toBe(201);
+  const record = await created.json();
+  const frozenResponse = await request.post(`/api/v1/experiments/${record.id}/profiles`, { data: { selections: { Prudent: 0, Dynamique: 2 } } });
+  expect(frozenResponse.status()).toBe(201);
+  const frozen = await frozenResponse.json();
+  await page.goto(`/#robustness/${frozen.id}`);
+  await page.getByRole("tab", { name: "Test final" }).click();
+  await expect(page.getByText(/Prudent :/)).toBeVisible();
+  await page.getByLabel("Pour confirmer, saisir OUVRIR").fill("OUVRIR");
+  await page.getByRole("button", { name: "Ouvrir et consommer le test final" }).click();
+  await expect(page.getByText("Cette validation a consommé le test final. Résultat enregistré :")).toBeVisible();
+  await expect(page.getByText("Prudent", { exact: true })).toBeVisible();
+  await expect(page.getByText("Dynamique", { exact: true })).toBeVisible();
+});
+
+test("téléchargement du résultat enregistré sans recalcul", async ({ page, request }) => {
+  const response = await request.get("/api/v1/experiments?kind=backtest&q=Backtest%20test");
+  const [summary] = await response.json();
+  const expected = await (await request.get(`/api/v1/experiments/${summary.id}?details=true`)).json();
+  await page.goto(`/#experiences/${summary.id}`);
+  await expect(page.getByRole("heading", { name: "Backtest test" })).toBeVisible();
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Télécharger les données JSON" }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe(`portfolio-engine-${summary.id}.json`);
+  expect(JSON.parse(await readFile((await download.path())!, "utf8"))).toEqual(expected);
+});
 
 test("consultation, navigation et graphiques", async ({ page }) => {
   await page.goto("/");

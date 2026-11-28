@@ -12,6 +12,7 @@ import {
 } from "../../api/client";
 import { Button } from "../../components/ui/button";
 import { number, object, series } from "../experiments/data";
+import DownloadExperiment from "../../components/DownloadExperiment";
 import {
   developmentConfig,
   diagnostic,
@@ -639,6 +640,7 @@ export default function Robustness({ initialId = "" }: { initialId?: string }) {
               <div>
                 <h2>{record.name}</h2>
                 <a href={`#robustness/${record.id}`}>Lien vers cette validation</a>
+                <DownloadExperiment id={record.id} />
                 <p>
                   Protocole :{" "}
                   {String(
@@ -947,15 +949,21 @@ export default function Robustness({ initialId = "" }: { initialId?: string }) {
                   Cette validation a consommé le test final. Résultat enregistré
                   :
                 </p>
-                <p>
-                  CAGR : {number(object(final.metrics).cagr, true)} · Sharpe :{" "}
-                  {number(object(final.metrics).sharpe)} · Drawdown :{" "}
-                  {number(object(final.metrics).max_drawdown, true)}
-                </p>
-                {final.error && (
-                  <p className="warning">{String(final.error)}</p>
+                {Object.keys(object(final.profiles)).length ? (
+                  <>
+                    {entries(final.profiles).map(([name, value]) => {
+                      const profile = object(value), metrics = object(profile.metrics);
+                      return <p key={name}><strong>{name}</strong> · CAGR : {number(metrics.cagr, true)} · Sharpe : {number(metrics.sharpe)} · Drawdown : {number(metrics.max_drawdown, true)} {Boolean(profile.error) && <span className="warning">{String(profile.error)}</span>}</p>;
+                    })}
+                    {plot(curves(entries(final.profiles).map(([name, value], i) => curve(object(value).base_100, name, i))))}
+                  </>
+                ) : (
+                  <>
+                    <p>CAGR : {number(object(final.metrics).cagr, true)} · Sharpe : {number(object(final.metrics).sharpe)} · Drawdown : {number(object(final.metrics).max_drawdown, true)}</p>
+                    {final.error && <p className="warning">{String(final.error)}</p>}
+                    {plot(curves([curve(final.base_100, "Test final")]))}
+                  </>
                 )}
-                {plot(curves([curve(final.base_100, "Test final")]))}
               </>
             ) : (
               <>
@@ -964,9 +972,12 @@ export default function Robustness({ initialId = "" }: { initialId?: string }) {
                     <strong>Action définitive pour ce protocole</strong>
                     <p>
                       L’ouverture vérifie les données de développement et évalue
-                      le candidat enregistré. Le test est consommé avant sa lecture,
+                      les candidats enregistrés. Le test est consommé avant sa lecture,
                       même en cas d’échec ultérieur.
                     </p>
+                    {entries(result.selected_configs).map(([name, config]) => (
+                      <p key={name}>{name} : {entries(object(config).initial_weights).map(([asset, weight]) => `${asset} ${number(weight, true)}`).join(" · ")}</p>
+                    ))}
                   </div>
                 </div>
                 <label>

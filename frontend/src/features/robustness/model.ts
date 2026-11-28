@@ -13,6 +13,8 @@ export function studyFromExperiment(record: Experiment): ValidateConfig {
       base_config,
       periods,
       space,
+      allocation,
+      profiles,
       protocol,
       objectives,
       constraints,
@@ -26,6 +28,8 @@ export function studyFromExperiment(record: Experiment): ValidateConfig {
       base_config,
       periods,
       space,
+      allocation,
+      profiles,
       protocol,
       search: {
         objectives,
@@ -96,11 +100,10 @@ export function confirmFinal(
   if (config.evaluate_final || object(record.result).final_test)
     throw new Error("Ce résultat a déjà ouvert le test final.");
   if (
-    !config.protocol ||
     !config.periods?.test?.[0] ||
     !config.periods?.test?.[1]
   )
-    throw new Error("Protocole et période finale requis.");
+    throw new Error("Période finale requise.");
 }
 
 export function diagnostic(value: unknown): string {

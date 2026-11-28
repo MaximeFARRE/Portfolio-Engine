@@ -18,6 +18,7 @@ import DateRange from "../../components/DateRange";
 import { PercentInput } from "../../components/PercentInput";
 import { Button } from "../../components/ui/button";
 import { number, object } from "../experiments/data";
+import DownloadExperiment from "../../components/DownloadExperiment";
 import Analytics from "../experiments/Analytics";
 const Chart = lazy(() => import("../experiments/Chart"));
 const labels: Record<Method, string> = {
@@ -803,6 +804,7 @@ export default function Optimizer({ onBacktest, initialId = "" }: Props) {
                     <div className="breadcrumb">RÉSULTAT / {selected.id}</div>
                     <h2>{selected.name}</h2>
                     <a href={`#optimizer/${selected.id}`}>Lien vers cette optimisation</a>
+                    <DownloadExperiment id={selected.id} />
                     <div className="detail-meta">
                       <span className="badge">
                         {isHistorical

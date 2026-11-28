@@ -20,6 +20,7 @@ import { Button } from "../../components/ui/button";
 import { PercentInput } from "../../components/PercentInput";
 import SeriesSearch from "../../components/SeriesSearch";
 import { number, object, series } from "../experiments/data";
+import DownloadExperiment from "../../components/DownloadExperiment";
 const Chart = lazy(() => import("../experiments/Chart"));
 type Objective = NonNullable<SearchConfig["objectives"]>[number];
 const objectiveLabels: Record<Objective, string> = {
@@ -28,6 +29,7 @@ const objectiveLabels: Record<Objective, string> = {
   sortino: "Sortino",
   calmar: "Calmar",
   max_drawdown: "Drawdown maximal",
+  volatility: "Volatilité",
   turnover: "Turnover",
   turnover_annualized: "Turnover annualisé",
   rebalance_dates: "Dates d’arbitrage",
@@ -1049,6 +1051,7 @@ export default function StrategySearch({
                   <div className="breadcrumb">RECHERCHE / {detail.id}</div>
                   <h2>{detail.name}</h2>
                   <a href={`#strategy-search/${detail.id}`}>Lien vers cette recherche</a>
+                  <DownloadExperiment id={detail.id} />
                   <div className="detail-meta">
                     <span className="badge">{String(data.method ?? "—")}</span>
                     <span>

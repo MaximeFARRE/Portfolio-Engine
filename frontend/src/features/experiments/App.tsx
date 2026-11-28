@@ -23,6 +23,7 @@ import {
   type Experiment,
 } from "../../api/client";
 import { Button } from "../../components/ui/button";
+import DownloadExperiment from "../../components/DownloadExperiment";
 import Builder from "../builder/Builder";
 import Analytics from "./Analytics";
 import Optimizer from "../optimizer/Optimizer";
@@ -461,6 +462,7 @@ function App() {
                           </div>
                           <h2>{detail.name}</h2>
                           <a href={`#experiences/${detail.id}`}>Lien vers cette expérience</a>
+                          <DownloadExperiment id={detail.id} />
                           <div className="detail-meta">
                             <span className="badge">{detail.kind}</span>
                             <span>

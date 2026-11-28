@@ -38,6 +38,19 @@ def test_grid_is_complete_and_test_only_selected_once(setup_prices):
     assert [args[1:] for args in calls] == [("2020-01-01", "2020-04-30")] * 2
 
 
+def test_backtested_return_volatility_frontier(setup_prices):
+    result = search_strategies(BASE, SPACE, PERIODS, objectives=['cagr', 'volatility'])
+    eligible = [trial for trial in result['trials'] if trial['status'] == 'complete']
+    expected = [trial['id'] for trial in eligible if not any(
+        other['validation']['cagr'] >= trial['validation']['cagr']
+        and other['validation']['volatility'] <= trial['validation']['volatility']
+        and (other['validation']['cagr'] > trial['validation']['cagr']
+             or other['validation']['volatility'] < trial['validation']['volatility'])
+        for other in eligible)]
+    assert result['pareto'] == expected
+    assert result['objectives']['volatility'] == 'minimize'
+
+
 def test_final_period_cannot_change_selection(setup_prices, tmp_path):
     from portfolio_engine.strategy_lab.runs import ExperimentStore
     prices, _ = setup_prices

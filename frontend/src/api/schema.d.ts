@@ -226,10 +226,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/experiments/{identifier}/profiles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Freeze Profiles */
+        post: operations["freeze_profiles_api_v1_experiments__identifier__profiles_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AllocationGrid */
+        AllocationGrid: {
+            /** Step */
+            step: number;
+            /** Assets */
+            assets?: {
+                [key: string]: components["schemas"]["WeightBounds"];
+            };
+            /** Classes */
+            classes?: {
+                [key: string]: components["schemas"]["ClassBounds"];
+            };
+        };
         /** AnalyticsConfig */
         AnalyticsConfig: {
             /** Runs */
@@ -349,6 +379,21 @@ export interface components {
              * @default 0
              */
             seed: number;
+        };
+        /** ClassBounds */
+        ClassBounds: {
+            /**
+             * Min
+             * @default 0
+             */
+            min: number;
+            /**
+             * Max
+             * @default 1
+             */
+            max: number;
+            /** Assets */
+            assets: string[];
         };
         /** Comparison */
         Comparison: {
@@ -545,6 +590,13 @@ export interface components {
             /** Test */
             test: string[];
         };
+        /** ProfileSelection */
+        ProfileSelection: {
+            /** Selections */
+            selections: {
+                [key: string]: number;
+            };
+        };
         /** RecordedAnalytics */
         RecordedAnalytics: {
             /** Cash Weights */
@@ -580,6 +632,16 @@ export interface components {
             versions_match: boolean;
             /** Recorded Result Matches */
             recorded_result_matches: boolean;
+        };
+        /** RiskProfile */
+        RiskProfile: {
+            /**
+             * Objective
+             * @enum {string}
+             */
+            objective: "cagr" | "sharpe" | "sortino" | "calmar" | "max_drawdown" | "volatility" | "turnover" | "turnover_annualized" | "rebalance_dates" | "rebalance_dates_annualized";
+            /** Constraints */
+            constraints?: components["schemas"]["MetricConstraint"][];
         };
         /** RollingAllocation */
         RollingAllocation: {
@@ -645,7 +707,7 @@ export interface components {
         /** SearchConfig */
         SearchConfig: {
             /** Objectives */
-            objectives?: ("cagr" | "sharpe" | "sortino" | "calmar" | "max_drawdown" | "turnover" | "turnover_annualized" | "rebalance_dates" | "rebalance_dates_annualized")[] | null;
+            objectives?: ("cagr" | "sharpe" | "sortino" | "calmar" | "max_drawdown" | "volatility" | "turnover" | "turnover_annualized" | "rebalance_dates" | "rebalance_dates_annualized")[] | null;
             /** Constraints */
             constraints?: components["schemas"]["MetricConstraint"][] | null;
             /**
@@ -674,7 +736,7 @@ export interface components {
             base_config: components["schemas"]["StudyBase"];
             periods: components["schemas"]["Periods"];
             /** Space */
-            space: {
+            space?: {
                 [key: string]: (number | string | boolean | null)[];
             };
             /**
@@ -682,6 +744,11 @@ export interface components {
              * @default default
              */
             protocol: string;
+            allocation?: components["schemas"]["AllocationGrid"] | null;
+            /** Profiles */
+            profiles?: {
+                [key: string]: components["schemas"]["RiskProfile"];
+            } | null;
             /**
              * Evaluate Test
              * @default false
@@ -691,7 +758,7 @@ export interface components {
         /** SearchOptions */
         SearchOptions: {
             /** Objectives */
-            objectives?: ("cagr" | "sharpe" | "sortino" | "calmar" | "max_drawdown" | "turnover" | "turnover_annualized" | "rebalance_dates" | "rebalance_dates_annualized")[] | null;
+            objectives?: ("cagr" | "sharpe" | "sortino" | "calmar" | "max_drawdown" | "volatility" | "turnover" | "turnover_annualized" | "rebalance_dates" | "rebalance_dates_annualized")[] | null;
             /** Constraints */
             constraints?: components["schemas"]["MetricConstraint"][] | null;
             /**
@@ -972,7 +1039,7 @@ export interface components {
             base_config: components["schemas"]["StudyBase"];
             periods: components["schemas"]["Periods"];
             /** Space */
-            space: {
+            space?: {
                 [key: string]: (number | string | boolean | null)[];
             };
             /**
@@ -980,6 +1047,11 @@ export interface components {
              * @default default
              */
             protocol: string;
+            allocation?: components["schemas"]["AllocationGrid"] | null;
+            /** Profiles */
+            profiles?: {
+                [key: string]: components["schemas"]["RiskProfile"];
+            } | null;
             search?: components["schemas"]["SearchOptions"] | null;
             walk_forward?: components["schemas"]["WalkForward"] | null;
             /**
@@ -1042,6 +1114,19 @@ export interface components {
              * @default false
              */
             expanding: boolean;
+        };
+        /** WeightBounds */
+        WeightBounds: {
+            /**
+             * Min
+             * @default 0
+             */
+            min: number;
+            /**
+             * Max
+             * @default 1
+             */
+            max: number;
         };
     };
     responses: never;
@@ -1950,6 +2035,77 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Experiment"];
+                };
+            };
+            /** @description Unknown series or experiment */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Final test protocol conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid input or local workload limit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local calculation already running */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local storage unavailable or busy */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    freeze_profiles_api_v1_experiments__identifier__profiles_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                identifier: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProfileSelection"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             201: {

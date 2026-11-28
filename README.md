@@ -4,7 +4,7 @@ Moteur local de recherche quantitative. Le Strategy Lab simule des allocations l
 
 ## Installation et tests
 
-Installer Python 3.12, [uv](https://docs.astral.sh/uv/) et Node.js 22 avec npm. Placer le dépôt indépendant `financial-data-engine-starter` à côté de celui-ci, avec les droits d’accès nécessaires ; la CI utilise sa révision `4c450be2749113c0c6579c8b809cc64ee33c0e03`. Les données financières doivent déjà être disponibles dans sa base locale ; consulter sa documentation pour la configuration et la collecte. Les simulations ne téléchargent pas de données.
+Installer Python 3.12, [uv](https://docs.astral.sh/uv/) et Node.js 22 avec npm. `uv sync` installe la version stable `v0.1.0` de Financial Data Engine depuis son dépôt Git privé : les droits et l'authentification Git sont nécessaires. Les données restent dans sa base DuckDB existante, par défaut `~/.financial_data/financial_data.duckdb` ; définir `FINANCIAL_DATA_HOME` si elle se trouve ailleurs. Consulter sa documentation pour la configuration et la collecte. Les simulations ne téléchargent pas de données.
 
 ```bash
 uv sync --locked --python 3.12
@@ -14,7 +14,7 @@ uv run --locked pe --help
 
 Les commandes frontend sont à exécuter depuis le dossier `frontend`, notamment `npm ci`. Le registre d’expériences utilise par défaut `~/.portfolio_engine/experiments.db` ; définir `PORTFOLIO_ENGINE_EXPERIMENTS_DB` avant de lancer la CLI et l’API pour partager un autre registre.
 
-Sur GitHub, le workflow utilise `FINANCIAL_DATA_ENGINE_READ_TOKEN` pour accéder au dépôt voisin si celui-ci est privé. La variable `FINANCIAL_DATA_ENGINE_REPOSITORY` permet de désigner un autre dépôt contenant la révision requise.
+Sur GitHub, le workflow utilise la clé de déploiement SSH en lecture seule stockée dans le secret `FINANCIAL_DATA_ENGINE_READ_SSH_KEY` pour installer la version verrouillée. La clé publique doit être enregistrée sur le dépôt Financial Data Engine.
 
 ## API locale
 

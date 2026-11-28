@@ -115,7 +115,7 @@ def bootstrap_paths(returns: pd.Series, *, block_size=10, simulations=500, seed=
 def validate_strategy(base_config, space, periods, *, search=None, walk_forward=None,
                       label_horizon=0, embargo=0, stress_periods=None, subperiods=None,
                       sensitivity=None, bootstrap=None, selection_diagnostics=None,
-                      evaluate_final=False, protocol="default", _store=None):
+                      evaluate_final=False, protocol="default", allocation=None, profiles=None, _store=None):
     """Run diagnostics using development data only."""
     requested = _periods(periods)
     if {'start', 'end', '_inputs', 'decisions'} & base_config.keys():
@@ -158,7 +158,7 @@ def validate_strategy(base_config, space, periods, *, search=None, walk_forward=
     cohort = ({} if selection_diagnostics is not None and not label_horizon
               and options.get("method", "grid") == "grid" else None)
     study = search_strategies(base_config, space, splits, _inputs=inputs,
-                              _research_returns=cohort, **options)
+                              _research_returns=cohort, allocation=allocation, profiles=profiles, **options)
     report = {"study": study, "walk_forward": [], "stress": {}, "subperiods": {},
               "sensitivity": [], "final_test": None, "assessment": "diagnostic_only",
               "protocol": protocol_info,
@@ -167,7 +167,7 @@ def validate_strategy(base_config, space, periods, *, search=None, walk_forward=
               "limitations": ["Fresh-cash windows use earlier observations only for warmup",
                               "Historical data may be revised and is not established point-in-time"]}
 
-    def evaluate(config, bounds, *, include_bootstrap=False):
+    def evaluate(config, bounds, *, include_bootstrap=False, include_detail=False):
         try:
             result = _run_candidate(config, *bounds, inputs)
             analysis = analyze(result, **analytics_options)
@@ -175,6 +175,9 @@ def validate_strategy(base_config, space, periods, *, search=None, walk_forward=
             return {"period": bounds, "error": f"{type(exc).__name__}: {exc}"}
         output = {"metrics": analysis.metrics, "base_100": analysis.base_100,
                   "drawdown": analysis.drawdown, "period": bounds, "metadata": analysis.metadata}
+        if include_detail:
+            from portfolio_engine.strategy_lab.runs import json_ready
+            output.update(backtest=json_ready(result), analytics=json_ready(analysis))
         if include_bootstrap:
             output["bootstrap"] = bootstrap_paths(analysis.returns.iloc[1:], **bootstrap)
         return output
@@ -195,7 +198,8 @@ def validate_strategy(base_config, space, periods, *, search=None, walk_forward=
                                         **walk_forward):
             if fold["test"][0] < splits["validation"][0] or fold["test"][1] > splits["validation"][1]:
                 continue
-            fitted = search_strategies(base_config, space, fold, _inputs=inputs, **options)
+            fitted = search_strategies(base_config, space, fold, _inputs=inputs,
+                                       allocation=allocation, profiles=profiles, **options)
             selection = fitted["selected"]
             evaluation = None
             if selection is not None:
@@ -209,6 +213,19 @@ def validate_strategy(base_config, space, periods, *, search=None, walk_forward=
 
     if study["selected"] is None:
         return report
+    if profiles:
+        chosen = study["selected_profiles"]
+        if any(identifier is None for identifier in chosen.values()):
+            report["profile_error"] = "At least one profile has no eligible candidate"
+            return report
+        if len(set(chosen.values())) != len(chosen):
+            report["profile_error"] = "Profiles selected the same allocation; revise the development criteria"
+            return report
+        report["selected_configs"] = {name: study["trials"][identifier]["effective_config"]
+                                      for name, identifier in chosen.items()}
+        report["profile_details"] = {name: {phase: evaluate(config, splits[phase], include_detail=True)
+                                            for phase in ("research", "validation")}
+                                     for name, config in report["selected_configs"].items()}
     selected = study["trials"][study["selected"]]["effective_config"]
     report["selected_config"] = selected
     winner = study["trials"][study["selected"]]

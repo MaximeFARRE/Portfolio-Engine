@@ -8,7 +8,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstra
 
 from portfolio_engine.strategy_lab.optimization import METHODS
 from portfolio_engine.strategy_lab.strategies import FREQUENCIES, PARAMETERS, STRATEGIES, strategy_parameters
-from portfolio_engine.strategy_lab.strategy_optimization import CONSTRAINT_METRICS, DIRECTIONS, _parameters, _periods
+from portfolio_engine.strategy_lab.strategy_optimization import CONSTRAINT_METRICS, DIRECTIONS, _parameters, _periods, allocation_grid
 
 MAX_ASSETS = 20
 MAX_DAYS = 25 * 366
@@ -180,11 +180,31 @@ class MetricConstraint(Input):
     value: Number
 
 
+class WeightBounds(Input):
+    min: Fraction = 0
+    max: Fraction = 1
+
+
+class ClassBounds(WeightBounds):
+    assets: Annotated[list[Name], Field(min_length=1, max_length=MAX_ASSETS)]
+
+
+class AllocationGrid(Input):
+    step: Annotated[Number, Field(gt=0, le=1)]
+    assets: dict[Name, WeightBounds] = Field(default_factory=dict)
+    classes: dict[Name, ClassBounds] = Field(default_factory=dict)
+
+
+class RiskProfile(Input):
+    objective: Literal[*DIRECTIONS]
+    constraints: Annotated[list[MetricConstraint], Field(max_length=16)] = Field(default_factory=list)
+
+
 class SearchOptions(Input):
     objectives: Annotated[list[Literal[*DIRECTIONS]], Field(min_length=1, max_length=len(DIRECTIONS))] | None = None
     constraints: Annotated[list[MetricConstraint], Field(max_length=16)] | None = None
     method: Literal["grid", "optuna"] = "grid"
-    n_trials: Annotated[int, Field(ge=1, le=MAX_TRIALS)] | None = None
+    n_trials: Annotated[int, Field(ge=1, le=10000)] | None = None
     seed: Annotated[int, Field(ge=0, lt=2**32)] = 0
     risk_free: RiskFree = 0.0
     annualization: Annualization = 252
@@ -194,8 +214,10 @@ class Study(Input):
     base_config: StudyBase
     periods: Periods
     space: Annotated[dict[Name, Annotated[list[Scalar], Field(min_length=1, max_length=MAX_TRIALS)]],
-                     Field(min_length=1, max_length=12)]
+                     Field(max_length=12)] = Field(default_factory=dict)
     protocol: Name = "default"
+    allocation: AllocationGrid | None = None
+    profiles: Annotated[dict[Name, RiskProfile], Field(max_length=8)] | None = None
 
 
 class SearchConfig(Study, SearchOptions):
@@ -321,12 +343,24 @@ def _check_study(config: SearchConfig | ValidateConfig):
     options = (config.search or SearchOptions()) if validating else config
     if (options.method == "optuna") != (options.n_trials is not None):
         raise ValueError("Provide n_trials exactly when using Optuna")
-    trials = options.n_trials or prod(len(choices) for choices in config.space.values())
-    if trials > MAX_TRIALS:
-        raise ValueError(f"Study exceeds {MAX_TRIALS} trials")
+    if config.allocation:
+        base = config.base_config
+        if config.space or base.strategy or base.allocation_optimizer or base.rebalance != "quarterly":
+            raise ValueError("Allocation search requires fixed weights, quarterly rebalancing and an empty space")
+        count = len(allocation_grid(list(base.initial_weights), config.allocation.model_dump()))
+        trials = options.n_trials or count
+        max_trials = 10000
+    else:
+        if config.profiles:
+            raise ValueError("Profiles require an allocation search")
+        trials = options.n_trials or prod(len(choices) for choices in config.space.values())
+        max_trials = MAX_TRIALS
+    if trials > max_trials:
+        raise ValueError(f"Study exceeds {max_trials} trials")
     periods = config.periods
     _periods(periods.payload())
-    _parameters(config.base_config.payload(), config.space)
+    if not config.allocation:
+        _parameters(config.base_config.payload(), config.space)
     _check_choice_types(config.space)
     days = _days(periods.research[0], periods.test[1], config.base_config.warmup_start)
     evaluations = 2 * trials + 1
@@ -342,7 +376,8 @@ def _check_study(config: SearchConfig | ValidateConfig):
             evaluations += 1
             if config.bootstrap.simulations * validation_days > 2_000_000:
                 raise ValueError("Bootstrap exceeds 2,000,000 simulated observations")
-    if evaluations > MAX_SIMULATIONS or evaluations * days > 250_000:
+    if (evaluations > (20001 if config.allocation else MAX_SIMULATIONS)
+            or evaluations * days > (30_000_000 if config.allocation else 250_000)):
         raise ValueError("Study exceeds the local simulation budget")
     if config.base_config.allocation_optimizer and evaluations * (days // 28 + 2) > 480:
         raise ValueError("Study exceeds the local rolling optimization budget")

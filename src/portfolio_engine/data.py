@@ -15,6 +15,7 @@ from financial_data import (
     ensure,
     get,
     get_prices,
+    health,
     metadata,
     register_catalog,
     search,
@@ -28,6 +29,7 @@ __all__ = [
     "ensure",
     "get",
     "get_prices",
+    "health",
     "metadata",
     "register_catalog",
     "search",
@@ -135,10 +137,22 @@ def load_market_inputs(assets, start, end, currency, benchmark=None, allow_index
         elif info.get("kind") == "market":
             if details.get("adjusted_close") in total_return | {"split and dividend adjusted"}:
                 fields[name] = "adjusted_close"
-            elif details.get("close") in total_return:
+            elif info.get("provider") != "yahoo" and details.get("close") in total_return:
                 fields[name] = "close"
             else:
                 raise ValueError(f"Total-return price field not verified for {name}")
         else:
             raise ValueError(f"{name} is not a market price or a documented index level")
+    report = health()
+    for name, info in series.items():
+        rows = report.loc[report["series_id"] == name]
+        if len(rows) != 1:
+            raise ValueError(f"Data quality status unavailable for {name}")
+        row = rows.iloc[0]
+        info["data_quality"] = {"issues": row["issues"], "stale": bool(row["stale"]),
+                                "last_sync_status": row["last_sync_status"]}
+        notes = [note for note in (row["issues"], (info.get("metadata") or {}).get("quality"))
+                 if isinstance(note, str) and note.strip()]
+        if notes:
+            info["data_quality"]["warning"] = f"{name}: {'; '.join(notes)}"
     return MarketInputs(pd.DataFrame(), series, fields).read(start, end, expected_sessions)

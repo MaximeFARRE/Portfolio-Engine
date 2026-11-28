@@ -82,3 +82,44 @@ def test_ensure_delegates_to_data_engine(store, monkeypatch):
     result = data.ensure("TEST")
     assert result["series_id"] == "TEST" and result["observations"] == 1
     assert data.get("TEST").tolist() == [100.0]
+
+
+def test_multi_asset_backtest_reads_adjusted_prices_and_quality(store, research_db):
+    from financial_data.database import write_prices, write_series
+    from portfolio_engine.strategy_lab.backtest import run_backtest
+
+    for name in ("STOCK", "BOND"):
+        write_series({"series_id": name, "name": name, "kind": "market", "provider": "yahoo",
+                      "provider_code": name, "currency": "USD", "frequency": "D",
+                      "value_kind": "price", "adjustment": "split-adjusted",
+                      "metadata": {"adjusted_close": "split and dividend adjusted"}})
+    rows = []
+    for day, stock, bond in [("2024-01-02", 100, 100), ("2024-01-03", 110, 98),
+                             ("2024-01-04", 120, 105)]:
+        for name, adjusted in (("STOCK", stock), ("BOND", bond)):
+            rows.append({"series_id": name, "session_date": day, "close": 100,
+                         "adjusted_close": adjusted, "fetched_at": "2024-01-05T00:00:00Z"})
+    write_prices(rows)
+    result = run_backtest({"STOCK": .6, "BOND": .4}, "2024-01-02", "2024-01-04",
+                          currency="USD", expected_sessions=["2024-01-02", "2024-01-03", "2024-01-04"])
+    assert result.nav.iloc[-1] == pytest.approx(1_000_000 * (.6 * 120 / 100 + .4 * 105 / 100))
+    assert result.metadata["price_fields"] == {"STOCK": "adjusted_close", "BOND": "adjusted_close"}
+    assert "never_synced" in result.metadata["series"]["STOCK"]["data_quality"]["warning"]
+    from portfolio_engine.strategy_lab.runs import ExperimentStore
+    saved = ExperimentStore(research_db).run("backtest", {
+        "initial_weights": {"STOCK": .6, "BOND": .4}, "start": "2024-01-02",
+        "end": "2024-01-04", "currency": "USD",
+    })
+    assert any("STOCK: never_synced" in warning for warning in saved["warnings"])
+
+
+def test_yahoo_never_falls_back_to_close(market_prices, monkeypatch):
+    import pandas as pd
+
+    market_prices(pd.DataFrame({"Y": [100., 110.]}, index=pd.to_datetime(["2024-01-02", "2024-01-03"])))
+    monkeypatch.setattr(data, "metadata", lambda _: {
+        "kind": "market", "provider": "yahoo", "value_kind": "price", "currency": "USD",
+        "frequency": "D", "metadata": {"close": "total return"},
+    })
+    with pytest.raises(ValueError, match="Total-return price field"):
+        data.load_market_inputs(["Y"], "2024-01-02", "2024-01-03", "USD")

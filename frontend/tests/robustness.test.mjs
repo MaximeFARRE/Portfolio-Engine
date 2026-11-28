@@ -54,6 +54,7 @@ test("ouverture explicite uniquement sur une validation non ouverte", () => {
     /déjà ouvert/,
   );
   confirmFinal(saved, "OUVRIR");
+  confirmFinal({ ...saved, config: { ...config, protocol: undefined } }, "OUVRIR");
   assert.equal(config.evaluate_final, false);
 });
 test("les données insuffisantes ne deviennent pas un indicateur favorable", () => {
@@ -79,6 +80,13 @@ test("une recherche est reprise sans autoriser le test final", () => {
   assert.equal(study.search.method, "grid");
   assert.deepEqual(study.periods, config.periods);
   assert.equal("evaluate_test" in study, false);
+});
+test("une recherche d'allocations conserve sa grille et ses profils", () => {
+  const allocation = { step: .25 };
+  const profiles = { prudent: { objective: "cagr", constraints: [] } };
+  const study = studyFromExperiment({ kind: "strategy-search", config: { ...config, space: {}, allocation, profiles } });
+  assert.deepEqual(study.allocation, allocation);
+  assert.deepEqual(study.profiles, profiles);
 });
 test("une stratégie ancienne sans backtest ne fabrique pas de données", () => {
   assert.throws(

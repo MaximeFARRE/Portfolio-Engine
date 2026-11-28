@@ -12,7 +12,7 @@ dependencies = [
     "cvxpy-base>=1.9,<2",
     "fastapi>=0.115,<1",
     "ffn==1.4.1",
-    "financial-data-engine",
+    "financial-data-engine==0.1.0",
     "numpy>=2.0",
     "optuna==4.9.0",
     "pandas>=2.1",
@@ -32,7 +32,7 @@ dev = [
 ]
 
 [tool.uv.sources]
-financial-data-engine = { path = "../financial-data-engine-starter", editable = true }
+financial-data-engine = { git = "https://github.com/MaximeFARRE/Financial-Data-Engine.git", tag = "v0.1.0" }
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/portfolio_engine"]

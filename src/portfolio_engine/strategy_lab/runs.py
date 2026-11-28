@@ -79,11 +79,11 @@ def execute(kind, config, *, store=None, details=True):
     if kind == "strategy-search":
         from portfolio_engine.strategy_lab.strategy_optimization import search_strategies
 
-        return search_strategies(**config, _store=store)
+        return search_strategies(**({"space": {}, **config} if config.get("allocation") else config), _store=store)
     if kind == "validate":
         from portfolio_engine.strategy_lab.validation import validate_strategy
 
-        return validate_strategy(**config, _store=store)
+        return validate_strategy(**({"space": {}, **config} if config.get("allocation") else config), _store=store)
     raise ValueError(f"Unknown experiment kind: {kind}")
 
 
@@ -344,6 +344,58 @@ class ExperimentStore:
         messages = [f"{item.category.__name__}: {item.message}" for item in captured]
         return self.save(kind, config, result, name=name, parent_id=parent_id, runtime_warnings=messages)
 
+    def freeze_profiles(self, identifier, selections):
+        """Freeze explicitly selected completed trials before any final-period read."""
+        from portfolio_engine.strategy_lab.analytics import analyze
+        from portfolio_engine.strategy_lab.strategy_optimization import (
+            _development_inputs, _periods, _research_protocol, _run_candidate, _satisfies,
+        )
+
+        record = self.get(identifier)
+        result, config = record["result"], record["config"]
+        if (record["kind"] != "validate" or result.get("final_test") is not None
+                or not config.get("allocation") or not result.get("development_fingerprint")):
+            raise ProtocolConflict("A closed allocation validation with a fingerprint is required")
+        if (not isinstance(selections, dict) or not 1 <= len(selections) <= 8
+                or any(not isinstance(k, str) or not k.strip() or type(v) is not int for k, v in selections.items())
+                or len(set(selections.values())) != len(selections)):
+            raise ValueError("Choose one to eight distinct trial IDs with profile names")
+        if config.get("profiles") and set(selections) != set(config["profiles"]):
+            raise ValueError("Selections must use exactly the declared profile names")
+        if record["versions"] != _versions():
+            raise ProtocolConflict("Code or environment changed; selections were not frozen")
+        ranges = _periods(config["periods"])
+        _research_protocol(self, config.get("protocol", "default"), ranges["test"], opening=True)
+        trials = {trial["id"]: trial for trial in result["study"]["trials"]}
+        for name, identifier in selections.items():
+            trial = trials.get(identifier)
+            if not trial or trial["status"] != "complete":
+                raise ValueError("Only completed eligible trials can be frozen")
+            rules = (config.get("profiles") or {}).get(name, {}).get("constraints", [])
+            if any(not _satisfies(trial[phase], rule) for phase in ("research", "validation") for rule in rules):
+                raise ValueError(f"Trial does not satisfy the constraints for profile {name}")
+        inputs = _development_inputs(config["base_config"], ranges)
+        digest = inputs.provenance(inputs.levels.index[0].date().isoformat(),
+                                   inputs.levels.index[-1].date().isoformat())["input_hash_sha256"]
+        if digest != result["development_fingerprint"]:
+            raise ProtocolConflict("Development data changed; selections were not frozen")
+        selected = {name: trials[trial_id]["effective_config"] for name, trial_id in selections.items()}
+        options = config.get("search") or {}
+        details = {}
+        for name, candidate in selected.items():
+            details[name] = {}
+            for phase in ("research", "validation"):
+                bounds = result["study"]["periods"][phase]
+                backtest = _run_candidate(candidate, *bounds, inputs)
+                analysis = analyze(backtest, **{k: options[k] for k in ("risk_free", "annualization") if k in options})
+                details[name][phase] = {"period": bounds, "backtest": json_ready(backtest),
+                                        "analytics": json_ready(analysis)}
+        result["study"]["selected_profiles"] = selections
+        result["selected_configs"], result["profile_details"] = selected, details
+        result.pop("profile_error", None)
+        return self.save("validate", config, result, name=f"{record['name']} · profils figés",
+                         parent_id=record["id"], runtime_warnings=record["warnings"])
+
     def open_final(self, identifier):
         """Evaluate the candidate saved in a validation after checking development data."""
         from portfolio_engine.strategy_lab.analytics import analyze
@@ -355,7 +407,7 @@ class ExperimentStore:
         result, config = record["result"], record["config"]
         if record["kind"] != "validate" or result.get("final_test") is not None:
             raise ProtocolConflict("A closed saved validation is required")
-        selected = result.get("selected_config")
+        selected = result.get("selected_configs") or result.get("selected_config")
         fingerprint = result.get("development_fingerprint")
         if not selected or not fingerprint:
             raise ProtocolConflict("Saved validation lacks a frozen candidate or development fingerprint")
@@ -371,16 +423,22 @@ class ExperimentStore:
         final_inputs = _final_inputs(config["base_config"], inputs, store, protocol, ranges, selected)
         start, end = (day.isoformat() for day in ranges["test"])
         options = config.get("search") or {}
-        try:
-            backtest = _run_candidate(selected, start, end, final_inputs)
-            analysis = analyze(backtest, **{key: options[key] for key in ("risk_free", "annualization") if key in options})
-            final = {"metrics": analysis.metrics, "base_100": analysis.base_100,
-                     "drawdown": analysis.drawdown, "period": [start, end], "metadata": analysis.metadata}
-        except (ValueError, TypeError, KeyError, RuntimeError, ArithmeticError) as exc:
-            final = {"period": [start, end], "error": f"{type(exc).__name__}: {exc}"}
+        def evaluate(candidate):
+            try:
+                backtest = _run_candidate(candidate, start, end, final_inputs)
+                analysis = analyze(backtest, **{key: options[key] for key in ("risk_free", "annualization") if key in options})
+                return {"metrics": analysis.metrics, "base_100": analysis.base_100,
+                        "drawdown": analysis.drawdown, "period": [start, end], "metadata": analysis.metadata,
+                        "backtest": json_ready(backtest), "analytics": json_ready(analysis)}
+            except (ValueError, TypeError, KeyError, RuntimeError, ArithmeticError) as exc:
+                return {"period": [start, end], "error": f"{type(exc).__name__}: {exc}"}
+        final = ({"period": [start, end], "profiles": {name: evaluate(candidate)
+                  for name, candidate in selected.items()}}
+                 if result.get("selected_configs") else evaluate(selected))
         result["final_test"], result["protocol"] = final, protocol
         return self.save("validate", {**config, "evaluate_final": True}, result,
-                         name=f"{record['name']} · test final", parent_id=identifier)
+                         name=f"{record['name']} · test final", parent_id=identifier,
+                         runtime_warnings=record["warnings"])
 
     def get(self, identifier, *, details=True):
         """Read the saved record and optionally its compressed result."""
