@@ -14,7 +14,7 @@ uv run --locked pe --help
 
 Les commandes frontend sont à exécuter depuis le dossier `frontend`, notamment `npm ci`. Le registre d’expériences utilise par défaut `~/.portfolio_engine/experiments.db` ; définir `PORTFOLIO_ENGINE_EXPERIMENTS_DB` avant de lancer la CLI et l’API pour partager un autre registre.
 
-Sur GitHub, le workflow utilise `FINANCIAL_DATA_ENGINE_READ_TOKEN` pour accéder au dépôt voisin si celui-ci est privé. La variable `FINANCIAL_DATA_ENGINE_REPOSITORY` permet de désigner un autre dépôt contenant la révision requise.
+Sur GitHub, le workflow utilise la clé de déploiement SSH en lecture seule stockée dans le secret `FINANCIAL_DATA_ENGINE_READ_SSH_KEY` pour accéder à Financial Data Engine. La clé publique doit être enregistrée comme clé de déploiement en lecture seule sur ce dépôt. La variable `FINANCIAL_DATA_ENGINE_REPOSITORY` permet de désigner un autre dépôt contenant la révision requise et autorisant cette clé.
 
 ## API locale
 

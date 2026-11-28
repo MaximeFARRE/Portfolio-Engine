@@ -20,7 +20,7 @@ jobs:
         with:
           repository: ${{ vars.FINANCIAL_DATA_ENGINE_REPOSITORY || 'MaximeFARRE/Financial-Data-Engine' }}
           ref: 4c450be2749113c0c6579c8b809cc64ee33c0e03
-          token: ${{ secrets.FINANCIAL_DATA_ENGINE_READ_TOKEN || github.token }}
+          ssh-key: ${{ secrets.FINANCIAL_DATA_ENGINE_READ_SSH_KEY }}
           path: financial-data-engine-starter
           persist-credentials: false
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
