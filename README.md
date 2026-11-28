@@ -2,6 +2,8 @@
 
 Moteur local de recherche quantitative. Le Strategy Lab simule des allocations long-only, calcule les performances, optimise les poids et les paramètres, et conserve les expériences dans SQLite. Financial Data Engine fournit les séries et les indicateurs de signal.
 
+Pour un parcours compact destiné aux agents, voir [Utilisation par un agent](docs/agent.md) : découverte des données, vérification du registre, lancement et consultation filtrée sans relancer les calculs.
+
 ## Installation et tests
 
 Installer Python 3.12, [uv](https://docs.astral.sh/uv/) et Node.js 22 avec npm. `uv sync` installe la version stable `v0.1.0` de Financial Data Engine depuis son dépôt Git privé : les droits et l'authentification Git sont nécessaires. Les données restent dans sa base DuckDB existante, par défaut `~/.financial_data/financial_data.duckdb` ; définir `FINANCIAL_DATA_HOME` si elle se trouve ailleurs. Consulter sa documentation pour la configuration et la collecte. Les simulations ne téléchargent pas de données.

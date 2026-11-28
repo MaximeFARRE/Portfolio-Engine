@@ -243,3 +243,59 @@ def test_allocation_http_contract_and_optuna_deduplicates(market_prices, researc
     assert 1 <= len(trials) <= 3
     assert len({tuple(t["parameters"].values()) for t in trials}) == len(trials)
     assert all(abs(sum(t["effective_config"]["initial_weights"].values()) - 1) < 1e-12 for t in trials)
+
+
+def test_final_read_keeps_intersection_exclusions_and_protocol_seal(market_prices, research_db, monkeypatch):
+    from portfolio_engine import data
+
+    dates = pd.bdate_range("2020-01-01", "2022-12-30")
+    t = np.arange(len(dates))
+    calls = market_prices(pd.DataFrame({"A": 100 * np.exp(.0004 * t),
+                                      "B": 100 * np.exp(.0001 * t)}, index=dates))
+    original = data.get_prices
+    missing = pd.to_datetime(["2020-02-03", "2022-02-03"])
+    def read(name, **kwargs):
+        frame = original(name, **kwargs)
+        return frame.drop(missing.intersection(frame.index)) if name == "B" else frame
+    monkeypatch.setattr(data, "get_prices", read)
+    periods = {"research": ["2020-01-01", "2020-12-31"],
+               "validation": ["2021-01-01", "2021-12-31"],
+               "test": ["2022-01-01", "2022-12-30"]}
+    config = {"base_config": {"initial_weights": {"A": .5, "B": .5}, "currency": "USD",
+                              "calendar_policy": "intersection", "rebalance": "quarterly"},
+              "space": {}, "allocation": {"step": .5}, "periods": periods,
+              "search": {"objectives": ["cagr"]}, "protocol": "intersection"}
+    store = ExperimentStore(research_db)
+    validation = store.run("validate", config)
+    assert all(end == "2021-12-31" for _, _, end in calls)
+    frozen = store.freeze_profiles(validation["id"], {"profile": 1})
+    final = store.open_final(frozen["id"])
+    coverage = final["result"]["final_test"]["profiles"]["profile"]["metadata"]["coverage"]
+    assert coverage["calendar_exclusions"]["B"] == ["2020-02-03", "2022-02-03"]
+    with pytest.raises(ProtocolConflict):
+        store.open_final(frozen["id"])
+
+
+def test_cli_freezes_existing_trials_without_repeating_grid(market_prices, research_db, monkeypatch, tmp_path, capsys):
+    import json
+    import sys
+    from portfolio_engine import cli
+    from portfolio_engine.strategy_lab import strategy_optimization
+
+    dates = pd.bdate_range("2020-01-01", "2021-12-31")
+    t = np.arange(len(dates))
+    calls = market_prices(pd.DataFrame({"A": 100 * np.exp(.0003 * t),
+                                        "B": 100 * np.exp(.0001 * t)}, index=dates))
+    config = {"base_config": {"initial_weights": {"A": .5, "B": .5}, "currency": "USD", "rebalance": "quarterly"},
+              "allocation": {"step": .5}, "periods": {"research": ["2020-01-01", "2020-12-31"],
+              "validation": ["2021-01-01", "2021-12-31"], "test": ["2022-01-01", "2022-12-31"]}}
+    store = ExperimentStore(research_db)
+    saved = store.run("validate", config)
+    path = tmp_path / "choices.json"
+    path.write_text(json.dumps({"first": 0, "second": 1}))
+    monkeypatch.setattr(strategy_optimization, "search_strategies", lambda *a, **k: pytest.fail("Search repeated"))
+    monkeypatch.setattr(sys, "argv", ["pe", "experiments", "freeze-profiles", saved["id"], str(path)])
+    cli.main()
+    frozen = json.loads(capsys.readouterr().out)
+    assert frozen["parent_id"] == saved["id"] and "result" not in frozen
+    assert all(end == "2021-12-31" for _, _, end in calls)

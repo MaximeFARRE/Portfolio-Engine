@@ -165,6 +165,7 @@ def run_backtest(
     availability: str | None = None,
     warmup_start: str | None = None,
     expected_sessions: list[str] | None = None,
+    calendar_policy: str = "strict",
     _inputs: data.MarketInputs | None = None,
 ) -> BacktestResult:
     """Read Data Engine levels and simulate; dates are inclusive ISO dates.
@@ -176,7 +177,7 @@ def run_backtest(
     if pd.Timestamp(history_start) > pd.Timestamp(start):
         raise ValueError("Warmup must start on or before the simulation start")
     inputs = _inputs or data.load_market_inputs(initial_weights, history_start, end, currency,
-                                               benchmark, allow_index_proxy, expected_sessions)
+                                               benchmark, allow_index_proxy, expected_sessions, calendar_policy)
     levels = inputs.window(start, end)
     metadata = inputs.series
     asset_levels = levels.loc[:, list(initial_weights)]

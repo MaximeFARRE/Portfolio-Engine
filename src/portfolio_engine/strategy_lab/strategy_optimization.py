@@ -315,7 +315,8 @@ def _development_inputs(config, ranges):
         raise ValueError("Warmup must start on or before research")
     return data.load_market_inputs(config["initial_weights"], start, ranges["validation"][1].isoformat(),
                                    config["currency"], config.get("benchmark"),
-                                   config.get("allow_index_proxy", False), config.get("expected_sessions"))
+                                   config.get("allow_index_proxy", False), config.get("expected_sessions"),
+                                   config.get("calendar_policy", "strict"))
 
 
 def _research_protocol(store, name, bounds, *, opening, development=None):
@@ -340,8 +341,14 @@ def _final_inputs(config, development, store, protocol, ranges, candidate):
     # Read only after consumption. Include any intervening sessions for causal warmup.
     next_day = next_day_date.isoformat()
     final = development.read(next_day, end, config.get("expected_sessions"))
+    exclusions = None
+    if development.calendar_exclusions is not None or final.calendar_exclusions is not None:
+        exclusions = {name: (development.calendar_exclusions or {}).get(name, [])
+                      + (final.calendar_exclusions or {}).get(name, [])
+                      for name in development.fields}
     return data.MarketInputs(pd.concat([development.levels, final.levels]), development.series,
-                             development.fields, development.calendar_verified)
+                             development.fields, development.calendar_verified and final.calendar_verified,
+                             development.calendar_policy, exclusions)
 
 
 def _study_metrics(result, *, risk_free, annualization):

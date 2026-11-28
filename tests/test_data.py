@@ -123,3 +123,63 @@ def test_yahoo_never_falls_back_to_close(market_prices, monkeypatch):
     })
     with pytest.raises(ValueError, match="Total-return price field"):
         data.load_market_inputs(["Y"], "2024-01-02", "2024-01-03", "USD")
+
+
+def test_explicit_intersection_records_dropped_dates_without_hiding_missing_values(market_prices, monkeypatch):
+    import pandas as pd
+
+    dates = pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"])
+    market_prices(pd.DataFrame({"A": [100., 101., 102.], "B": [100., 101., 102.]}, index=dates))
+    original = data.get_prices
+    monkeypatch.setattr(data, "get_prices", lambda name, **kwargs: (
+        original(name, **kwargs).drop(dates[1]) if name == "B" else original(name, **kwargs)))
+    with pytest.raises(ValueError, match="finite, positive"):
+        data.load_market_inputs(["A", "B"], "2024-01-02", "2024-01-04", "USD")
+    result = data.load_market_inputs(["A", "B"], "2024-01-02", "2024-01-04", "USD",
+                                     calendar_policy="intersection")
+    assert result.levels.index.tolist() == [dates[0], dates[2]]
+    assert result.provenance("2024-01-02", "2024-01-04")["coverage"]["calendar_exclusions"] == {
+        "A": [], "B": ["2024-01-03"]}
+    monkeypatch.setattr(data, "get_prices", lambda name, **kwargs: original(name, **kwargs).assign(adjusted_close=float("nan")))
+    with pytest.raises(ValueError, match="Observed price values"):
+        data.load_market_inputs(["A", "B"], "2024-01-02", "2024-01-04", "USD",
+                                calendar_policy="intersection")
+
+
+def test_inspect_market_reuses_qualification_without_reading_prices(market_prices, monkeypatch, capsys):
+    import json
+    import pandas as pd
+    import sys
+    from portfolio_engine import cli
+
+    calls = market_prices(pd.DataFrame({"A": [100., 101.]}, index=pd.to_datetime(["2020-01-01", "2020-01-02"])))
+    original = data.metadata
+    def metadata(name):
+        if name == "MISSING":
+            raise KeyError(name)
+        if name == "INDEX":
+            return {"kind": "macro", "currency": "USD", "frequency": "D", "value_kind": "index level",
+                    "adjustment": "net total return", "metadata": {}}
+        return original(name)
+    monkeypatch.setattr(data, "metadata", metadata)
+    original_health = data.health
+    health_calls = []
+    def health():
+        health_calls.append(True)
+        report = original_health()
+        return pd.concat([report, pd.DataFrame([{"series_id": "INDEX", "issues": "", "stale": False,
+                                                "last_sync_status": "success"}])], ignore_index=True)
+    monkeypatch.setattr(data, "health", health)
+    report = data.inspect_market(["A", "INDEX", "MISSING"], "USD")
+    assert [item["metadata_compatible"] for item in report["items"]] == [True, False, False]
+    assert report["items"][0]["field"] == "adjusted_close"
+    assert "index" in report["items"][1]["reason"]
+    assert calls == []
+    assert len(health_calls) == 1
+    allowed = data.inspect_market(["INDEX"], "USD", allow_index_proxy=True)
+    assert allowed["items"][0]["metadata_compatible"] and allowed["items"][0]["field"] == "value"
+    assert calls == []
+    monkeypatch.setattr(sys, "argv", ["pe", "data", "inspect", "A", "--currency", "USD"])
+    cli.main()
+    assert json.loads(capsys.readouterr().out)["items"][0]["field"] == "adjusted_close"
+    assert calls == []
