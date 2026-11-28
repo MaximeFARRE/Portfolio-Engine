@@ -42,7 +42,7 @@ test("consultation, navigation et graphiques", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Backtesting & Analytics" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Backtest test" })).toBeVisible();
   await page.getByRole("tab", { name: "Performance", exact: true }).click();
-  await expect(page.locator(".js-plotly-plot").first()).toBeVisible();
+  await expect(page.locator("[data-chart]").first()).toBeVisible();
   for (const tab of ["Risque", "Allocation", "Transactions"]) {
     await page.getByRole("tab", { name: tab, exact: true }).click();
     await expect(page.getByRole("tab", { name: tab, exact: true })).toHaveAttribute("aria-selected", "true");
@@ -167,7 +167,7 @@ test("créer une stratégie, lancer un backtest et une optimisation", async ({ p
   await page.getByLabel(/Calculer la frontière efficiente/).check();
   await page.getByRole("button", { name: "Lancer les optimisations" }).click();
   await expect(page.getByText("Optimisation(s) enregistrée(s).")).toBeVisible();
-  await expect(page.locator(".js-plotly-plot").first()).toBeVisible();
+  await expect(page.locator("[data-chart]").first()).toBeVisible();
   const link = await page.getByRole("link", { name: "Lien vers cette optimisation" }).getAttribute("href");
   await page.goto(`/${link}`);
   await expect(page.getByRole("heading", { name: /Allocation · Minimum Variance/ })).toBeVisible();
@@ -189,7 +189,7 @@ test("recherche de paramètres et graphiques de robustesse", async ({ page }) =>
   ]) await page.getByLabel(label).fill(value);
   await page.getByRole("button", { name: "Lancer la recherche" }).click();
   await expect(page.getByText("Recherche enregistrée. Le test final est resté fermé.")).toBeVisible();
-  await expect(page.locator(".js-plotly-plot").first()).toBeVisible();
+  await expect(page.locator("[data-chart]").first()).toBeVisible();
   const searchLink = await page.getByRole("link", { name: "Lien vers cette recherche" }).getAttribute("href");
   await page.goto(`/${searchLink}`);
   await expect(page.getByRole("heading", { name: "Recherche stratégie" })).toBeVisible();
@@ -197,8 +197,7 @@ test("recherche de paramètres et graphiques de robustesse", async ({ page }) =>
   await page.getByLabel("Recherche enregistrée").selectOption("");
   await page.getByLabel("Recherche enregistrée").selectOption(searchId);
   await expect(page.getByRole("heading", { name: "Recherche stratégie" })).toBeVisible();
-  await expect.poll(() => page.locator(".js-plotly-plot").evaluateAll(nodes =>
-    nodes.some(node => (node as unknown as { data?: { type: string }[] }).data?.some(trace => trace.type === "heatmap")))).toBe(true);
+  await expect(page.locator('[data-chart="heatmap"]').first()).toBeVisible();
   await page.getByRole("link", { name: "Robustness Lab", exact: true }).click();
   const source = page.getByRole("combobox", { name: "Source", exact: true });
   const option = page.getByRole("option", { name: /Recherche · Recherche stratégie/ });
@@ -207,9 +206,7 @@ test("recherche de paramètres et graphiques de robustesse", async ({ page }) =>
   await page.getByRole("button", { name: "Lancer les diagnostics" }).click();
   await expect(page.getByText("Validation enregistrée. Le test final reste fermé.")).toBeVisible();
   await expect(page.getByRole("heading", { name: /Bootstrap/ })).toBeVisible();
-  await expect(page.locator(".js-plotly-plot").last()).toBeVisible();
-  await expect.poll(() => page.locator(".js-plotly-plot").evaluateAll(nodes =>
-    nodes.some(node => (node as unknown as { data?: { type: string }[] }).data?.some(trace => trace.type === "histogram")))).toBe(true);
+  await expect(page.locator('[data-chart="histogram"]').first()).toBeVisible();
 });
 
 test("recherche automatique d’allocations sans ouvrir le test final", async ({ page }) => {

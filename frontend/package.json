@@ -12,15 +12,14 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
+    "lightweight-charts": "^5.0.0",
     "lucide-react": "^0.577.0",
-    "plotly.js-cartesian-dist-min": "3.7.0",
     "react": "^19.2.4",
     "react-dom": "^19.2.4"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.0",
     "@playwright/test": "^1.65.1",
-    "@types/plotly.js": "^3.0.0",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^6.0.0",

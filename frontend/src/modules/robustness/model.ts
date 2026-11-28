@@ -1,10 +1,10 @@
 import type {
   Experiment,
-  ValidateConfig,
   SearchConfig,
   StudyBase,
+  ValidateConfig,
 } from "../../api/client";
-import { object } from "../experiments/data";
+import { object } from "../../ui/data";
 
 export function studyFromExperiment(record: Experiment): ValidateConfig {
   if (record.kind === "strategy-search") {
@@ -45,37 +45,28 @@ export function studyFromExperiment(record: Experiment): ValidateConfig {
       evaluate_final: false,
     };
   }
-  if (record.kind !== "strategy")
+  if (record.kind !== "strategy") {
     throw new Error("Sélectionnez une stratégie ou une recherche.");
+  }
   const saved = object(object(record.result).backtest_config);
-  if (!Object.keys(saved).length)
+  if (!Object.keys(saved).length) {
     throw new Error(
       "Cette ancienne stratégie ne contient pas sa configuration de backtest. Créez une nouvelle version dans le Strategy Builder.",
     );
+  }
   const { start, end, decisions, ...base } = saved;
   void start;
   void end;
   void decisions;
-  const base_config = {
-    ...base,
-    strategy: record.config,
-  } as unknown as StudyBase;
+  const base_config = { ...base, strategy: record.config } as unknown as StudyBase;
   const asset = Object.keys(base_config.initial_weights ?? {})[0];
   if (!asset) throw new Error("La stratégie ne contient aucun actif.");
   return {
     base_config,
-    space: {
-      [`initial_weights.${asset}`]: [base_config.initial_weights[asset]],
-    },
+    space: { [`initial_weights.${asset}`]: [base_config.initial_weights[asset]] },
     periods: { research: ["", ""], validation: ["", ""], test: ["", ""] },
     protocol: "",
-    search: {
-      method: "grid",
-      objectives: ["cagr"],
-      seed: 0,
-      risk_free: 0,
-      annualization: 252,
-    },
+    search: { method: "grid", objectives: ["cagr"], seed: 0, risk_free: 0, annualization: 252 },
     label_horizon: 0,
     embargo: 0,
     evaluate_final: false,
@@ -86,24 +77,20 @@ export function developmentConfig(config: ValidateConfig): ValidateConfig {
   return { ...structuredClone(config), evaluate_final: false };
 }
 
-export function confirmFinal(
-  record: Experiment,
-  confirmation: string,
-): void {
-  if (record.kind !== "validate" || confirmation !== "OUVRIR")
+export function confirmFinal(record: Experiment, confirmation: string): void {
+  if (record.kind !== "validate" || confirmation !== "OUVRIR") {
     throw new Error("Confirmez l’ouverture en saisissant OUVRIR.");
-  if (!("final_test" in object(record.result)))
-    throw new Error(
-      "Détails de validation indisponibles ; ouverture impossible.",
-    );
+  }
+  if (!("final_test" in object(record.result))) {
+    throw new Error("Détails de validation indisponibles ; ouverture impossible.");
+  }
   const config = record.config as unknown as ValidateConfig;
-  if (config.evaluate_final || object(record.result).final_test)
+  if (config.evaluate_final || object(record.result).final_test) {
     throw new Error("Ce résultat a déjà ouvert le test final.");
-  if (
-    !config.periods?.test?.[0] ||
-    !config.periods?.test?.[1]
-  )
+  }
+  if (!config.periods?.test?.[0] || !config.periods?.test?.[1]) {
     throw new Error("Période finale requise.");
+  }
 }
 
 export function diagnostic(value: unknown): string {

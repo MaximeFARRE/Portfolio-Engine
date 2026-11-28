@@ -6,7 +6,7 @@ import {
   finalNotice,
   diagnostic,
   studyFromExperiment,
-} from "../src/features/robustness/model.ts";
+} from "../src/modules/robustness/model.ts";
 
 const config = {
   base_config: { initial_weights: { A: 1 } },

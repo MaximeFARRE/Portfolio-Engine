@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import type { SeriesInfo } from "../api/client";
+
 export const percent = (value: number) => Number((value * 100).toPrecision(12));
+
 export const isAsset = (item: SeriesInfo) =>
   item.value_kind === "index level" ||
-  (item.kind === "market" &&
-    ["price", "fund NAV"].includes(item.value_kind ?? ""));
+  (item.kind === "market" && ["price", "fund NAV"].includes(item.value_kind ?? ""));
+
 export function PercentInput({
   value,
   onChange,
@@ -21,6 +23,7 @@ export function PercentInput({
   useEffect(() => {
     if (!focused.current) setText(String(percent(value)));
   }, [value]);
+
   return (
     <input
       type="number"

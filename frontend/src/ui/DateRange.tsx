@@ -1,4 +1,4 @@
-export default function DateRange({
+export function DateRange({
   start,
   end,
   onStart,
@@ -15,11 +15,11 @@ export default function DateRange({
     <>
       <label>
         Début{suffix}
-        <input type="date" value={start} onChange={(event) => onStart(event.target.value)} />
+        <input type="date" value={start} onChange={(e) => onStart(e.target.value)} />
       </label>
       <label>
         Fin{suffix}
-        <input type="date" value={end} onChange={(event) => onEnd(event.target.value)} />
+        <input type="date" value={end} onChange={(e) => onEnd(e.target.value)} />
       </label>
     </>
   );

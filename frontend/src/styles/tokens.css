@@ -1,0 +1,20 @@
+:root {
+  --bg: #0b1114;
+  --surface: #111a1e;
+  --surface-2: #162227;
+  --surface-hover: #1b2a30;
+  --border: #23333a;
+  --border-strong: #314750;
+  --text: #e5eeeb;
+  --muted: #8ea3aa;
+  --accent: #4fd6a0;
+  --accent-dim: rgba(79, 214, 160, 0.14);
+  --blue: #7ca8ff;
+  --amber: #e6b86a;
+  --danger: #ef7c87;
+  --danger-dim: rgba(239, 124, 135, 0.14);
+  --radius: 10px;
+  --radius-sm: 7px;
+  --font-sans: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
