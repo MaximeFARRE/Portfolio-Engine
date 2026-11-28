@@ -107,6 +107,14 @@ export default function StrategySearch({
     [method, setMethod] = useState<"grid" | "optuna">("grid"),
     [nTrials, setNTrials] = useState(8),
     [seed, setSeed] = useState(0);
+  const [allocationMode, setAllocationMode] = useState(false);
+  const [allocationStep, setAllocationStep] = useState(.05);
+  const [maxAssets, setMaxAssets] = useState(10);
+  const [weightBounds, setWeightBounds] = useState<Record<string, {min: number; max: number}>>({});
+  const [classesJson, setClassesJson] = useState('{}');
+  const [profilesJson, setProfilesJson] = useState('{}');
+  const [rebalance, setRebalance] = useState<'monthly' | 'quarterly' | 'yearly'>('quarterly');
+  const [riskFree, setRiskFree] = useState(0);
   const [objectives, setObjectives] = useState<Objective[]>(["cagr"]);
   const [periods, setPeriods] = useState<Record<Period, [string, string]>>({
     research: ["", ""],
@@ -234,12 +242,12 @@ export default function StrategySearch({
     try {
       if (!name.trim() || !protocol.trim())
         throw new Error("Indiquez un nom et un protocole.");
-      if (!base.strategy || !Object.keys(base.initial_weights).length)
+      if ((!allocationMode && !base.strategy) || !Object.keys(base.initial_weights).length)
         throw new Error("Choisissez une stratégie et au moins un actif.");
       if (!objectives.length)
         throw new Error("Choisissez au moins un objectif.");
       const space: SearchConfig["space"] = {};
-      for (const row of rows) {
+      for (const row of allocationMode ? [] : rows) {
         if (!row.path || row.path in space)
           throw new Error("Les paramètres doivent être distincts.");
         const values = parseValues(row.path, row.values);
@@ -247,7 +255,7 @@ export default function StrategySearch({
           throw new Error("Chaque paramètre doit avoir des valeurs.");
         space[row.path] = values;
       }
-      if (!Object.keys(space).length)
+      if (!allocationMode && !Object.keys(space).length)
         throw new Error("Ajoutez au moins un paramètre à optimiser.");
       const constraints = rules.map((r) => {
         if (!r.value.trim() || !Number.isFinite(Number(r.value)))
@@ -255,17 +263,18 @@ export default function StrategySearch({
         return { metric: r.metric, op: r.op, value: Number(r.value) };
       });
       const config: SearchConfig = {
-        base_config: base,
+        base_config: allocationMode ? { ...base, strategy: null, rebalance } : base,
+        ...(allocationMode ? { allocation: {step: allocationStep, max_assets: Math.min(maxAssets, Object.keys(base.initial_weights).length), assets: weightBounds, classes: JSON.parse(classesJson)}, profiles: JSON.parse(profilesJson) } : {}),
         space,
         periods,
         protocol: protocol.trim(),
-        method,
-        n_trials: method === "optuna" ? nTrials : null,
+        method: allocationMode ? "auto" : method,
+        n_trials: !allocationMode && method === "optuna" ? nTrials : null,
         seed,
         objectives,
         constraints,
         annualization: 252,
-        risk_free: 0,
+        risk_free: riskFree,
         evaluate_test: false,
       };
       setBusy(true);
@@ -525,6 +534,7 @@ export default function StrategySearch({
                 <p>Chargez un brouillon ou configurez une nouvelle règle.</p>
               </div>
             </div>
+            <label className="check"><input type="checkbox" checked={allocationMode} onChange={(e) => setAllocationMode(e.target.checked)} /> Rechercher des allocations fixes</label>
             <div className="form-grid">
               <label>
                 Nom de la recherche
@@ -534,7 +544,7 @@ export default function StrategySearch({
                   onChange={(e) => setName(e.target.value)}
                 />
               </label>
-              <label>
+              {!allocationMode && <><label>
                 Rechercher une stratégie
                 <input value={draftQuery} onChange={(e) => setDraftQuery(e.target.value)} />
               </label>
@@ -596,9 +606,9 @@ export default function StrategySearch({
                     <option key={f}>{f}</option>
                   ))}
                 </select>
-              </label>
+              </label></>}
             </div>
-            <p className="helper">
+            {!allocationMode && <><p className="helper">
               {family?.description} Les paramètres non recherchés utilisent
               leurs valeurs par défaut ou celles du brouillon chargé.
             </p>
@@ -656,6 +666,7 @@ export default function StrategySearch({
                 )}
               </div>
             </details>
+            </> }
             <SeriesSearch
               selected={Object.keys(base.initial_weights)}
               onSelect={addAsset}
@@ -664,7 +675,7 @@ export default function StrategySearch({
               {Object.entries(base.initial_weights).map(([id, w]) => (
                 <div className="asset-row" key={id}>
                   <span>{id}</span>
-                  <label>
+                  {allocationMode ? <><label>Min (%)<PercentInput value={weightBounds[id]?.min ?? 0} onChange={(v) => setWeightBounds(b => ({...b, [id]: {min: v, max: b[id]?.max ?? 1}}))} /></label><label>Max (%)<PercentInput value={weightBounds[id]?.max ?? 1} onChange={(v) => setWeightBounds(b => ({...b, [id]: {min: b[id]?.min ?? 0, max: v}}))} /></label></> : <label>
                     <span className="sr-only">Poids de {id} (%)</span>
                     <PercentInput
                       value={w}
@@ -675,13 +686,14 @@ export default function StrategySearch({
                         }))
                       }
                     />
-                  </label>
+                  </label>}
                   <button
                     aria-label={`Retirer ${id}`}
                     onClick={() =>
                       setBase((b) => {
                         const weights = { ...b.initial_weights };
                         delete weights[id];
+                        setWeightBounds((old) => { const next = {...old}; delete next[id]; return next; });
                         return { ...b, initial_weights: weights };
                       })
                     }
@@ -758,7 +770,14 @@ export default function StrategySearch({
                 </p>
               </div>
             </div>
-            {rows.map((r, i) => (
+            {allocationMode ? <div className="form-grid">
+              <label>Pas (%)<PercentInput value={allocationStep} onChange={setAllocationStep} /></label>
+              <label>Nombre maximum de lignes<input type="number" min="1" value={maxAssets} onChange={(e) => setMaxAssets(Number(e.target.value))} /></label>
+              <label>Rééquilibrage<select value={rebalance} onChange={(e) => setRebalance(e.target.value as typeof rebalance)}><option value="monthly">Mensuel</option><option value="quarterly">Trimestriel</option><option value="yearly">Annuel</option></select></label>
+              <label>Taux sans risque annuel (%)<PercentInput value={riskFree} onChange={setRiskFree} /></label>
+              <label>Contraintes de classes (JSON)<textarea value={classesJson} onChange={(e) => setClassesJson(e.target.value)} /></label>
+              <label>Profils de risque (JSON)<textarea value={profilesJson} onChange={(e) => setProfilesJson(e.target.value)} /></label>
+            </div> : <>{rows.map((r, i) => (
               <div className="search-space-row" key={i}>
                 <select
                   aria-label={`Paramètre ${i + 1}`}
@@ -801,7 +820,8 @@ export default function StrategySearch({
             >
               <Plus size={14} /> Ajouter un paramètre
             </Button>
-            <div className="form-grid">
+            </>}
+            {!allocationMode && <div className="form-grid">
               <label>
                 Méthode
                 <select
@@ -836,6 +856,7 @@ export default function StrategySearch({
                 </>
               )}
             </div>
+            }
             <div className="method-grid">
               {choices.map((o) => (
                 <label key={o}>
@@ -1054,6 +1075,7 @@ export default function StrategySearch({
                   <DownloadExperiment id={detail.id} />
                   <div className="detail-meta">
                     <span className="badge">{String(data.method ?? "—")}</span>
+                    {data.coverage === "best_found" && <span>Meilleur résultat trouvé · {String(data.screened_candidates ?? data.distinct_candidates ?? 0)} allocations explorées · {String(data.distinct_candidates ?? 0)} confirmées par BT</span>}
                     <span>
                       Protocole :{" "}
                       {String(

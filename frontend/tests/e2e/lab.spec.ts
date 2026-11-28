@@ -211,3 +211,22 @@ test("recherche de paramètres et graphiques de robustesse", async ({ page }) =>
   await expect.poll(() => page.locator(".js-plotly-plot").evaluateAll(nodes =>
     nodes.some(node => (node as unknown as { data?: { type: string }[] }).data?.some(trace => trace.type === "histogram")))).toBe(true);
 });
+
+test("recherche automatique d’allocations sans ouvrir le test final", async ({ page }) => {
+  await page.goto("/#strategy-search");
+  await page.getByLabel("Rechercher des allocations fixes").check();
+  await page.getByRole("button", { name: /^AUDITX Actif/ }).click();
+  await page.getByRole("button", { name: /^AUDITY Actif/ }).click();
+  await page.getByLabel("Protocole").fill("browser-allocations-auto");
+  for (const [label, value] of [
+    ["Recherche · début", "2022-01-03"], ["Recherche · fin", "2022-12-30"],
+    ["Validation · début", "2023-01-02"], ["Validation · fin", "2023-12-29"],
+    ["Test final · début", "2029-01-01"], ["Test final · fin", "2029-12-31"],
+  ]) await page.getByLabel(label).fill(value);
+  const response = page.waitForResponse(r => r.url().includes('/api/v1/runs') && r.request().method() === 'POST');
+  await page.getByRole("button", { name: "Lancer la recherche" }).click();
+  const result = await response;
+  expect(result.status()).toBe(201);
+  expect((await result.json()).result.final_test).toBeNull();
+  await expect(page.getByText(/confirmées par BT/)).toBeVisible();
+});

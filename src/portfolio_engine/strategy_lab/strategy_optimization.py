@@ -8,6 +8,8 @@ import math
 from time import perf_counter
 
 import optuna
+import ffn
+import numpy as np
 import pandas as pd
 
 from portfolio_engine import data
@@ -24,7 +26,47 @@ DIRECTIONS = {
 CONSTRAINT_METRICS = set(DIRECTIONS) | {'total_return', 'volatility', 'fees', 'max_exposure', 'min_exposure'}
 
 
-def allocation_grid(assets, spec, *, limit=10000):
+def _allocation_nav(prices, weights, *, frequency, fee_rate):
+    """Candidate NAV paths; BT remains the execution reference.
+
+    Call with bounded batches: memory scales with sessions times batch size,
+    plus batch size times assets, never sessions times candidates times assets.
+    """
+    values = prices.to_numpy(dtype=float)
+    weights = np.asarray(weights, dtype=float)
+    if (weights.ndim != 2 or weights.shape[1] != values.shape[1]
+            or not np.isfinite(weights).all() or (weights < 0).any()
+            or not np.allclose(weights.sum(axis=1), 1, atol=1e-10, rtol=0)):
+        raise ValueError('Expected fully invested nonnegative weights')
+    if frequency not in {'monthly', 'quarterly', 'yearly'} or not 0 <= fee_rate < 1:
+        raise ValueError('Invalid frequency or fee rate')
+    data.validate_levels(prices)
+    nav = np.empty((len(values), len(weights)))
+    holdings = weights / (1 + fee_rate)
+    nav[0] = holdings.sum(axis=1)
+    fees = 1 - nav[0]
+    periods = prices.index.to_period({'monthly': 'M', 'quarterly': 'Q', 'yearly': 'Y'}[frequency])
+    for i in range(1, len(values)):
+        holdings *= values[i] / values[i - 1]
+        before = holdings.sum(axis=1)
+        if periods[i] != periods[i - 1]:
+            if fee_rate:
+                low, high = np.zeros(len(weights)), before.copy()
+                for _ in range(46):
+                    middle = (low + high) / 2
+                    excess = middle + fee_rate * np.abs(weights * middle[:, None] - holdings).sum(axis=1) - before
+                    high = np.where(excess > 0, middle, high)
+                    low = np.where(excess > 0, low, middle)
+                after = (low + high) / 2
+                fees += before - after
+            else:
+                after = before
+            holdings = weights * after[:, None]
+        nav[i] = holdings.sum(axis=1)
+    return nav, fees
+
+
+def allocation_grid(assets, spec, *, limit=10000, node_limit=None):
     """Enumerate bounded integer compositions, pruning infeasible partial allocations."""
     try:
         step = Decimal(str(spec['step']))
@@ -44,6 +86,11 @@ def allocation_grid(assets, spec, *, limit=10000):
             return (int((low / step).to_integral_value(rounding=ROUND_CEILING)),
                     int((high / step).to_integral_value(rounding=ROUND_FLOOR)))
         asset_bounds = [interval(bounds.get(a, {})) for a in assets]
+        max_assets = spec.get('max_assets')
+        if max_assets is None:
+            max_assets = len(assets)
+        if type(max_assets) is not int or not 1 <= max_assets <= len(assets):
+            raise ValueError('max_assets must be between one and the universe size')
         class_rules = []
         for name, rule in groups.items():
             members = rule.get('assets', [])
@@ -54,7 +101,12 @@ def allocation_grid(assets, spec, *, limit=10000):
     except (KeyError, TypeError, InvalidOperation, ArithmeticError) as exc:
         raise ValueError('Invalid allocation grid') from exc
     output = []
+    visits = 0
     def visit(index, remaining, chosen):
+        nonlocal visits
+        visits += 1
+        if node_limit is not None and visits > node_limit:
+            raise ValueError('Allocation grid exceeds enumeration budget')
         if index == len(assets):
             if remaining == 0:
                 output.append({a: float(step * n) for a, n in zip(assets, chosen)})
@@ -67,6 +119,8 @@ def allocation_grid(assets, spec, *, limit=10000):
         high = min(high, remaining - sum(lo for lo, _ in rest))
         for value in range(low, high + 1):
             partial = chosen + [value]
+            if sum(n > 0 for n in partial) + sum(lo > 0 for lo, _ in rest) > max_assets:
+                continue
             valid = True
             for members, lo, hi in class_rules:
                 current = sum(n for a, n in zip(assets, partial) if a in members)
@@ -81,6 +135,95 @@ def allocation_grid(assets, spec, *, limit=10000):
         raise ValueError('No admissible allocations')
     return output
 
+
+
+def _sample_allocations(assets, spec, seed, count=3000):
+    """Bounded random compositions; every returned weight is feasible."""
+    rng = np.random.default_rng(seed)
+    step = Decimal(str(spec['step']))
+    if not step.is_finite() or step <= 0 or step > 1 or Decimal(1) % step:
+        raise ValueError('Step must divide one exactly')
+    units = int(1 / step)
+    if units > 10000:
+        raise ValueError('Step is too small')
+    bounds = spec.get('assets') or {}
+    if set(bounds) - set(assets):
+        raise ValueError('Unknown asset in bounds')
+    groups = spec.get('classes') or {}
+    max_assets = spec.get('max_assets') or len(assets)
+    if type(max_assets) is not int or not 1 <= max_assets <= len(assets):
+        raise ValueError('Invalid max_assets')
+    def interval(rule):
+        lo, hi = Decimal(str(rule.get('min', 0))), Decimal(str(rule.get('max', 1)))
+        if not lo.is_finite() or not hi.is_finite() or not 0 <= lo <= hi <= 1:
+            raise ValueError('Invalid allocation bounds')
+        return int((lo / step).to_integral_value(rounding=ROUND_CEILING)), int((hi / step).to_integral_value(rounding=ROUND_FLOOR))
+    intervals = [interval(bounds.get(a, {})) for a in assets]
+    classes = []
+    for rule in groups.values():
+        members = rule.get('assets', [])
+        if not members or len(set(members)) != len(members) or set(members) - set(assets):
+            raise ValueError('Invalid class assets')
+        classes.append(([assets.index(a) for a in members], *interval(rule)))
+    lower = np.array([x[0] for x in intervals]); upper = np.array([x[1] for x in intervals])
+    def feasible(v):
+        return (v.sum() == units and np.all(v >= lower) and np.all(v <= upper)
+                and np.count_nonzero(v) <= max_assets
+                and all(lo <= v[idx].sum() <= hi for idx, lo, hi in classes))
+    rows = set()
+    mandatory = np.flatnonzero(lower > 0)
+    optional = np.flatnonzero(lower == 0)
+    if len(mandatory) > max_assets or lower.sum() > units or upper.sum() < units:
+        raise ValueError('Infeasible allocation bounds')
+    for _ in range(count * 30):
+        if len(rows) >= count:
+            break
+        k = int(rng.integers(max(1, len(mandatory)), max_assets + 1))
+        selected = np.concatenate([mandatory, rng.choice(optional, k - len(mandatory), replace=False)])
+        if upper[selected].sum() < units:
+            continue
+        rng.shuffle(selected)
+        v = lower.copy()
+        remaining = units - int(v.sum())
+        for j, asset in enumerate(selected):
+            capacity = int(upper[asset] - lower[asset])
+            rest = selected[j + 1:]
+            minimum = max(0, remaining - int((upper[rest] - lower[rest]).sum()))
+            maximum = min(capacity, remaining)
+            value = int(rng.integers(minimum, maximum + 1))
+            v[asset] += value
+            remaining -= value
+        if feasible(v): rows.add(tuple(v))
+    if not rows:
+        raise ValueError('No admissible allocation found within the sampling budget')
+    return rows, feasible, units
+
+
+def _screen_allocations(inputs, ranges, assets, weights, base, risk_free, annualization):
+    """Batched exploratory metrics. Final candidates are always re-run by BT."""
+    output = []
+    for offset in range(0, len(weights), 128):
+        chunk = weights[offset:offset + 128]
+        phases = []
+        for phase in ('research', 'validation'):
+            start, end = ranges[phase]
+            prices = inputs.window(start.isoformat(), end.isoformat()).loc[:, assets]
+            nav, fees = _allocation_nav(prices, chunk, frequency=base['rebalance'], fee_rate=base.get('fee_rate', 0))
+            returns = pd.DataFrame(nav[1:] / nav[:-1] - 1)
+            years = (prices.index[-1] - prices.index[0]).total_seconds() / (365.25 * 86400)
+            cagr = nav[-1] ** (1 / years) - 1
+            vol = returns.std(ddof=1).to_numpy() * np.sqrt(annualization)
+            sharpe = np.asarray(ffn.calc_sharpe(returns, rf=float(risk_free), nperiods=annualization))
+            sortino = np.asarray(ffn.calc_sortino_ratio(returns, rf=float(risk_free), nperiods=annualization))
+            peak = np.maximum.accumulate(np.vstack([np.ones((1, len(chunk))), nav]), axis=0)[1:]
+            drawdown = (nav / peak - 1).min(axis=0)
+            phases.append([{'cagr': cagr[i], 'volatility': vol[i], 'sharpe': sharpe[i],
+                            'sortino': sortino[i], 'max_drawdown': drawdown[i],
+                            'calmar': cagr[i] / abs(drawdown[i]) if drawdown[i] < 0 else None,
+                            'total_return': nav[-1, i] - 1,
+                            'fees': fees[i] * base.get('initial_cash', 1_000_000)} for i in range(len(chunk))])
+        output.extend(zip(*phases))
+    return output
 
 def _periods(periods):
     if set(periods) != {'research', 'validation', 'test'}:
@@ -226,16 +369,16 @@ def search_strategies(base_config: dict, space: dict, periods: dict, *, objectiv
         _parameters(base_config, space)
         allocations = None
     else:
-        if space or base_config.get('strategy') or base_config.get('allocation_optimizer') or base_config.get('rebalance') != 'quarterly':
-            raise ValueError('Allocation search requires fixed weights, quarterly rebalancing and an empty space')
-        allocations = allocation_grid(list(base_config['initial_weights']), allocation)
+        if space or base_config.get('strategy') or base_config.get('allocation_optimizer') or base_config.get('rebalance') not in {'monthly', 'quarterly', 'yearly'}:
+            raise ValueError('Allocation search requires fixed weights, periodic rebalancing and an empty space')
+        allocations = [] if method == 'auto' else allocation_grid(list(base_config['initial_weights']), allocation)
     if {'start', 'end', '_inputs', 'decisions'} & base_config.keys():
         raise ValueError('Use study periods and a reproducible strategy rule')
     if type(evaluate_test) is not bool:
         raise ValueError('evaluate_test must be a boolean')
     if evaluate_test:
         raise ValueError('Open the final test from a saved validation')
-    if method not in {'grid', 'optuna'}:
+    if method not in {'grid', 'optuna', 'auto'} or (method == 'auto' and allocation is None):
         raise ValueError('method must be grid or optuna')
     objectives = list(objectives or ['sharpe'])
     if not objectives or len(set(objectives)) != len(objectives) or set(objectives) - set(DIRECTIONS):
@@ -263,6 +406,7 @@ def search_strategies(base_config: dict, space: dict, periods: dict, *, objectiv
                                                    development=development)
         _inputs = _development_inputs(base_config, ranges)
     records, provenance, cached, proposals = [], {}, {}, []
+    screened_count = None
     keys = list(space)
 
     def evaluate(values):
@@ -314,7 +458,79 @@ def search_strategies(base_config: dict, space: dict, periods: dict, *, objectiv
             entry['error'] = f'{type(exc).__name__}: {exc}'
         return entry
 
-    if method == 'grid':
+    if method == 'auto':
+        supported = {'cagr', 'sharpe', 'sortino', 'calmar', 'volatility', 'max_drawdown', 'total_return', 'fees'}
+        if (set(objectives) | {r['metric'] for r in constraints} | {p['objective'] for p in profiles.values()}
+                | {r['metric'] for p in profiles.values() for r in p.get('constraints', [])}) - supported:
+            raise ValueError('Automatic allocation search does not support the requested metrics')
+        assets = list(base_config['initial_weights'])
+        sampled = False
+        try:
+            initial = allocation_grid(assets, allocation, limit=3000, node_limit=200000)
+            candidates = np.array([[row[a] for a in assets] for row in initial])
+        except ValueError as exc:
+            if 'exceeds' not in str(exc): raise
+            rows, feasible, units = _sample_allocations(assets, allocation, seed)
+            candidates = np.array(sorted(rows), dtype=float) / units
+            sampled = True
+        screened = _screen_allocations(_inputs, ranges, assets, candidates, base_config, risk_free, annualization)
+        def acceptable(pair, rules):
+            def near_satisfies(metrics, rule):
+                value = metrics.get(rule['metric'])
+                if value is None or not np.isfinite(value):
+                    return False
+                tolerance = 1e-9 * max(1, abs(rule['value']))
+                return value <= rule['value'] + tolerance if rule['op'] == '<=' else value >= rule['value'] - tolerance
+            return all(near_satisfies(metrics, rule) for metrics in pair for rule in rules)
+        chosen = set()
+        # Keep multiple candidates for each objective and profile, then confirm with BT.
+        targets = [(metric, constraints) for metric in objectives] + [
+            (profile['objective'], constraints + profile.get('constraints', [])) for profile in profiles.values()]
+        if sampled:
+            centers = set()
+            for metric, rules in targets:
+                valid = [i for i, pair in enumerate(screened) if acceptable(pair, rules)
+                         and pair[1].get(metric) is not None and np.isfinite(pair[1][metric])]
+                valid.sort(key=lambda i: screened[i][1][metric], reverse=DIRECTIONS[metric] == 'maximize')
+                centers.update(valid[:8])
+            neighbors = set()
+            for center in centers:
+                row = np.rint(candidates[center] * units).astype(int)
+                for source in range(len(assets)):
+                    for target in range(len(assets)):
+                        if source == target or row[source] == 0:
+                            continue
+                        proposal = row.copy()
+                        proposal[source] -= 1
+                        proposal[target] += 1
+                        key = tuple(proposal)
+                        if key not in rows and feasible(proposal):
+                            neighbors.add(key)
+            if neighbors:
+                extra = np.array(sorted(neighbors), dtype=float) / units
+                candidates = np.vstack([candidates, extra])
+                screened.extend(_screen_allocations(_inputs, ranges, assets, extra, base_config, risk_free, annualization))
+        screened_count = len(screened)
+        for metric, rules in targets:
+            valid = [i for i, pair in enumerate(screened) if acceptable(pair, rules)
+                     and all(pair[j].get(metric) is not None and np.isfinite(pair[j][metric]) for j in (0, 1))]
+            valid.sort(key=lambda i: screened[i][1][metric], reverse=DIRECTIONS[metric] == 'maximize')
+            chosen.update(valid[:32])
+        if len(objectives) > 1:
+            valid = [i for i, pair in enumerate(screened) if acceptable(pair, constraints)
+                     and all(pair[phase].get(metric) is not None and np.isfinite(pair[phase][metric])
+                             for metric in objectives for phase in (0, 1))]
+            if valid:
+                ranks = []
+                for metric in objectives:
+                    for phase in (0, 1):
+                        values = pd.Series({i: screened[i][phase][metric] for i in valid})
+                        ranks.append(values.rank(ascending=DIRECTIONS[metric] == 'minimize', method='min'))
+                balanced = pd.concat(ranks, axis=1).max(axis=1).sort_values()
+                chosen.update(balanced.index[:32])
+        for index in sorted(chosen):
+            evaluate({f'initial_weights.{name}': float(value) for name, value in zip(assets, candidates[index])})
+    elif method == 'grid':
         if allocations is not None:
             for weights in allocations:
                 evaluate({f'initial_weights.{name}': value for name, value in weights.items()})
@@ -391,6 +607,10 @@ def search_strategies(base_config: dict, space: dict, periods: dict, *, objectiv
     cells = [{'id': x['id'], 'parameters': x['parameters'],
               'validation': {metric: x['validation'][metric] for metric in objectives}} for x in eligible]
     return {'method': method, 'seed': seed, 'n_trials': n_trials, 'risk_free': risk_free,
+            'coverage': ('exhaustive' if method == 'grid' and all(x['status'] != 'failed' for x in records)
+                         else 'best_found'),
+            'distinct_candidates': len(records),
+            'screened_candidates': screened_count,
             'annualization': annualization, 'optuna_version': optuna.__version__ if method == 'optuna' else None,
             'base_config': base_config, 'space': space,
             'allocation': allocation, 'profiles': profiles, 'selected_profiles': selected_profiles,

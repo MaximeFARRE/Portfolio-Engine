@@ -79,6 +79,7 @@ class Universe(Input):
 
 
 class Trading(Universe):
+    calendar_policy: Literal["strict", "intersection"] = "strict"
     benchmark: Name | None = None
     fee_rate: Fee = 0.0
     initial_cash: Positive = 1_000_000.0
@@ -191,6 +192,7 @@ class ClassBounds(WeightBounds):
 
 class AllocationGrid(Input):
     step: Annotated[Number, Field(gt=0, le=1)]
+    max_assets: Annotated[int, Field(ge=1, le=MAX_ASSETS)] | None = None
     assets: dict[Name, WeightBounds] = Field(default_factory=dict)
     classes: dict[Name, ClassBounds] = Field(default_factory=dict)
 
@@ -203,7 +205,7 @@ class RiskProfile(Input):
 class SearchOptions(Input):
     objectives: Annotated[list[Literal[*DIRECTIONS]], Field(min_length=1, max_length=len(DIRECTIONS))] | None = None
     constraints: Annotated[list[MetricConstraint], Field(max_length=16)] | None = None
-    method: Literal["grid", "optuna"] = "grid"
+    method: Literal["grid", "optuna", "auto"] = "grid"
     n_trials: Annotated[int, Field(ge=1, le=10000)] | None = None
     seed: Annotated[int, Field(ge=0, lt=2**32)] = 0
     risk_free: RiskFree = 0.0
@@ -345,9 +347,10 @@ def _check_study(config: SearchConfig | ValidateConfig):
         raise ValueError("Provide n_trials exactly when using Optuna")
     if config.allocation:
         base = config.base_config
-        if config.space or base.strategy or base.allocation_optimizer or base.rebalance != "quarterly":
-            raise ValueError("Allocation search requires fixed weights, quarterly rebalancing and an empty space")
-        count = len(allocation_grid(list(base.initial_weights), config.allocation.model_dump()))
+        if config.space or base.strategy or base.allocation_optimizer or base.rebalance not in {"monthly", "quarterly", "yearly"}:
+            raise ValueError("Allocation search requires fixed weights, periodic rebalancing and an empty space")
+        count = (32 * (len(options.objectives or ["sharpe"]) + len(config.profiles or {}) + (len(options.objectives or []) > 1)) if options.method == "auto" else
+                 len(allocation_grid(list(base.initial_weights), config.allocation.model_dump(exclude_none=True))))
         trials = options.n_trials or count
         max_trials = 10000
     else:
@@ -363,6 +366,12 @@ def _check_study(config: SearchConfig | ValidateConfig):
         _parameters(config.base_config.payload(), config.space)
     _check_choice_types(config.space)
     days = _days(periods.research[0], periods.test[1], config.base_config.warmup_start)
+    if options.method == "auto":
+        folds = 1
+        if validating and config.walk_forward:
+            folds += _days(*periods.validation) // config.walk_forward.test_size
+        if 3000 * days * folds > 30_000_000:
+            raise ValueError("Study exceeds the local vector screening budget")
     evaluations = 2 * trials + 1
     if validating:
         validation_days = _days(*periods.validation)

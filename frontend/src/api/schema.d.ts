@@ -251,6 +251,7 @@ export interface components {
         AllocationGrid: {
             /** Step */
             step: number;
+            max_assets?: number | null;
             /** Assets */
             assets?: {
                 [key: string]: components["schemas"]["WeightBounds"];
@@ -715,7 +716,7 @@ export interface components {
              * @default grid
              * @enum {string}
              */
-            method: "grid" | "optuna";
+            method: "grid" | "optuna" | "auto";
             /** N Trials */
             n_trials?: number | null;
             /**
@@ -766,7 +767,7 @@ export interface components {
              * @default grid
              * @enum {string}
              */
-            method: "grid" | "optuna";
+            method: "grid" | "optuna" | "auto";
             /** N Trials */
             n_trials?: number | null;
             /**
