@@ -84,6 +84,7 @@ class RecordedAnalytics(BaseModel):
     cash_weights: dict[str, dict[str, float]]
     correlation: dict[str, dict[str, float | None]] | None
     comparison_warning: str | None
+    provenance_warning: str | None
 
 
 class Comparison(BaseModel):

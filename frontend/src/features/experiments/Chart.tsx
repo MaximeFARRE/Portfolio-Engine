@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import Plotly from "plotly.js-dist-min";
+import Plotly from "plotly.js-cartesian-dist-min";
 import type { Data, Layout } from "plotly.js";
 export default function Chart({
   data,
@@ -53,5 +53,6 @@ export default function Chart({
       Plotly.purge(node);
     };
   }, [data, height, percent, log, heatmap, xPercent, xCategory]);
-  return <div ref={ref} className="chart" aria-label="Graphique interactif" />;
+  const names = data.map((trace) => trace.name).filter(Boolean).join(", ");
+  return <div ref={ref} className="chart" role="img" aria-label={names ? `Graphique : ${names}` : "Graphique des données affichées"} />;
 }

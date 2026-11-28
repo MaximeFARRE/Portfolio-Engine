@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Play, Plus, Save, X } from "lucide-react";
 import type { Data } from "plotly.js";
 import {
@@ -86,9 +86,14 @@ const plot = (data: Partial<Data>[], heatmap = false, percent = false) =>
   );
 export default function StrategySearch({
   onCreateStrategy,
+  initialId = "",
 }: {
   onCreateStrategy: () => void;
+  initialId?: string;
 }) {
+  const loaded = useRef<Experiment | null>(null);
+  const [draftQuery, setDraftQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
   const [families, setFamilies] = useState<Family[]>([]),
     [drafts, setDrafts] = useState<Experiment[]>([]),
     [searches, setSearches] = useState<Experiment[]>([]);
@@ -116,7 +121,7 @@ export default function StrategySearch({
       value: string;
     }[]
   >([]);
-  const [selectedId, setSelectedId] = useState(""),
+  const [selectedId, setSelectedId] = useState(initialId),
     [detail, setDetail] = useState<Experiment | null>(null),
     [trialId, setTrialId] = useState<number | null>(null),
     [statusFilter, setStatusFilter] = useState("all"),
@@ -128,15 +133,10 @@ export default function StrategySearch({
     [notice, setNotice] = useState("");
   useEffect(() => {
     let active = true;
-    Promise.all([getFamilies(), listStrategies(), listSearches()])
-      .then(([f, d, s]) => {
+    getFamilies()
+      .then((f) => {
         if (active) {
           setFamilies(f);
-          setDrafts(d);
-          setSearches(s);
-          setSelectedId((id) =>
-            s.some((x) => x.id === id) ? id : (s[0]?.id ?? ""),
-          );
         }
       })
       .catch((e) => {
@@ -145,14 +145,35 @@ export default function StrategySearch({
     return () => {
       active = false;
     };
-  }, [reload]);
+  }, []);
   useEffect(() => {
-    if (!selectedId) return;
+    let active = true;
+    const timer = setTimeout(() => {
+      listSearches(searchQuery).then((items) => {
+        if (!active) return;
+        setSearches(items);
+        setSelectedId((id) => id || items[0]?.id || "");
+      }).catch((e) => { if (active) setError(e.message); });
+    }, searchQuery ? 250 : 0);
+    return () => { active = false; clearTimeout(timer); };
+  }, [searchQuery, reload]);
+  useEffect(() => {
+    let active = true;
+    const timer = setTimeout(() => {
+      listStrategies(draftQuery).then((items) => {
+        if (active) setDrafts(items);
+      }).catch((e) => { if (active) setError(e.message); });
+    }, draftQuery ? 250 : 0);
+    return () => { active = false; clearTimeout(timer); };
+  }, [draftQuery, reload]);
+  useEffect(() => {
+    if (!selectedId || loaded.current?.id === selectedId) return;
     let active = true;
     getExperiment(selectedId)
       .then((r) => {
         if (active) {
           setDetail(r);
+          loaded.current = r;
           setTrialId(null);
           setCompared([]);
           setMetric("");
@@ -247,6 +268,7 @@ export default function StrategySearch({
       };
       setBusy(true);
       const result = await runSearch(name.trim(), config);
+      loaded.current = result;
       setSelectedId(result.id);
       setDetail(result);
       setTrialId(null);
@@ -509,6 +531,10 @@ export default function StrategySearch({
                   maxLength={100}
                   onChange={(e) => setName(e.target.value)}
                 />
+              </label>
+              <label>
+                Rechercher une stratégie
+                <input value={draftQuery} onChange={(e) => setDraftQuery(e.target.value)} />
               </label>
               <label>
                 Stratégie enregistrée
@@ -995,12 +1021,16 @@ export default function StrategySearch({
                 <p>Ouvrez une recherche existante sans la relancer.</p>
               </div>
             </div>
+            <label>Rechercher une recherche
+              <input value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} />
+            </label>
             <select
               aria-label="Recherche enregistrée"
               value={selectedId}
               onChange={(e) => {
-                setDetail(null);
-                setSelectedId(e.target.value);
+                const id = e.target.value;
+                setDetail(loaded.current?.id === id ? loaded.current : null);
+                setSelectedId(id);
               }}
             >
               <option value="">Choisir une recherche</option>
@@ -1018,6 +1048,7 @@ export default function StrategySearch({
                 <div>
                   <div className="breadcrumb">RECHERCHE / {detail.id}</div>
                   <h2>{detail.name}</h2>
+                  <a href={`#strategy-search/${detail.id}`}>Lien vers cette recherche</a>
                   <div className="detail-meta">
                     <span className="badge">{String(data.method ?? "—")}</span>
                     <span>

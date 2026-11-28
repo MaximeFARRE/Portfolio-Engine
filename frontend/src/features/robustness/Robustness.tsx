@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { Data } from "plotly.js";
 import {
   getExperiment,
@@ -15,7 +15,7 @@ import { number, object, series } from "../experiments/data";
 import {
   developmentConfig,
   diagnostic,
-  finalConfig,
+  confirmFinal,
   finalNotice,
   studyFromExperiment,
 } from "./model";
@@ -23,10 +23,10 @@ import {
 const Chart = lazy(() => import("../experiments/Chart"));
 const colors = ["#63d7ad", "#82a7ff", "#e3ba75", "#c496e7", "#ec8791"];
 const entries = (x: unknown) => Object.entries(object(x));
-const plot = (data: Partial<Data>[], percent = false) =>
+const plot = (data: Partial<Data>[], percent = false, xPercent = false) =>
   data.length ? (
     <Suspense fallback={<p className="no-data">Chargement du graphique…</p>}>
-      <Chart data={data} percent={percent} height={280} />
+      <Chart data={data} percent={percent} xPercent={xPercent} height={280} />
     </Suspense>
   ) : (
     <p className="no-data">Données indisponibles.</p>
@@ -64,19 +64,23 @@ function scenarios(text: string): Record<string, Bounds> | undefined {
   }
   return out;
 }
-export default function Robustness() {
+export default function Robustness({ initialId = "" }: { initialId?: string }) {
+  const [tab, setTab] = useState<"configuration" | "diagnostics" | "final">(initialId ? "diagnostics" : "configuration");
   const [sources, setSources] = useState<Experiment[]>([]),
     [records, setRecords] = useState<Experiment[]>([]);
+  const [sourceQuery, setSourceQuery] = useState("");
+  const [validationQuery, setValidationQuery] = useState("");
   const [source, setSource] = useState(""),
     [config, setConfig] = useState<ValidateConfig | null>(null);
   const [name, setName] = useState("Validation de robustesse"),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [notice, setNotice] = useState("");
-  const [id, setId] = useState(""),
+  const [id, setId] = useState(initialId),
     [record, setRecord] = useState<Experiment | null>(null),
     [compare, setCompare] = useState<Experiment | null>(null),
     [compareId, setCompareId] = useState("");
+  const loaded = useRef<Experiment | null>(null);
   const [walk, setWalk] = useState(true),
     [train, setTrain] = useState(126),
     [valid, setValid] = useState(42),
@@ -95,28 +99,36 @@ export default function Robustness() {
   const [stress, setStress] = useState(""),
     [subperiod, setSubperiod] = useState(""),
     [confirmation, setConfirmation] = useState("");
-  const refresh = async () => {
-    const [strategies, searches, validations] = await Promise.all([
-      listStrategies(),
-      listSearches(),
-      listValidations(),
-    ]);
-    setSources([...searches, ...strategies]);
-    setRecords(validations);
-  };
+  const refresh = async () => setRecords(await listValidations(validationQuery));
   useEffect(() => {
-    refresh().catch((e) => setError(e.message));
-  }, []);
+    let active = true;
+    const timer = setTimeout(() => {
+      Promise.all([listStrategies(sourceQuery), listSearches(sourceQuery)])
+        .then(([strategies, searches]) => { if (active) setSources([...searches, ...strategies]); })
+        .catch((e) => { if (active) setError(e.message); });
+    }, sourceQuery ? 250 : 0);
+    return () => { active = false; clearTimeout(timer); };
+  }, [sourceQuery]);
+  useEffect(() => {
+    let active = true;
+    const timer = setTimeout(() => {
+      listValidations(validationQuery).then((items) => { if (active) setRecords(items); })
+        .catch((e) => { if (active) setError(e.message); });
+    }, validationQuery ? 250 : 0);
+    return () => { active = false; clearTimeout(timer); };
+  }, [validationQuery]);
   useEffect(() => {
     if (!id) {
       setRecord(null);
       return;
     }
+    if (loaded.current?.id === id) return;
     let active = true;
     getExperiment(id)
       .then((r) => {
         if (active) {
           setRecord(r);
+          loaded.current = r;
           setConfirmation("");
         }
       })
@@ -204,9 +216,11 @@ export default function Robustness() {
       });
       setBusy(true);
       const result = await runValidation(name, spec);
+      loaded.current = result;
       await refresh();
       setId(result.id);
       setRecord(result);
+      setTab("diagnostics");
       setNotice("Validation enregistrée. Le test final reste fermé.");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Erreur de validation");
@@ -219,12 +233,14 @@ export default function Robustness() {
     setError("");
     setNotice("");
     try {
-      finalConfig(record, confirmation);
+      confirmFinal(record, confirmation);
       setBusy(true);
       const result = await openSavedFinal(record.id);
+      loaded.current = result;
       await refresh();
       setId(result.id);
       setRecord(result);
+      setTab("final");
       setNotice(finalNotice(result));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Erreur lors de l’ouverture");
@@ -254,6 +270,8 @@ export default function Robustness() {
     : [];
   const final = object(result.final_test);
   const comparisons = [record, compare].filter((x): x is Experiment => !!x);
+  const availableRecords = record && !records.some((item) => item.id === record.id)
+    ? [record, ...records] : records;
   const metrics = [
     "cagr",
     "sharpe",
@@ -282,6 +300,12 @@ export default function Robustness() {
           {notice}
         </div>
       )}
+      <div className="analytics-tabs" role="tablist" aria-label="Robustesse">
+        {([['configuration', 'Configuration'], ['diagnostics', 'Diagnostics'], ['final', 'Test final']] as const).map(([value, label]) => (
+          <button key={value} role="tab" aria-selected={tab === value} onClick={() => setTab(value)}>{label}</button>
+        ))}
+      </div>
+      {tab === "configuration" && (
       <section className="panel">
         <div className="panel-heading">
           <div>
@@ -292,6 +316,10 @@ export default function Robustness() {
           </div>
         </div>
         <div className="form-grid">
+          <label>
+            Rechercher une source
+            <input value={sourceQuery} onChange={(e) => setSourceQuery(e.target.value)} />
+          </label>
           <label>
             Source
             <select
@@ -546,22 +574,29 @@ export default function Robustness() {
           </>
         )}
       </section>
+      )}
+      {tab !== "configuration" && (
       <section className="panel">
         <h2>02 · Validations enregistrées</h2>
         <div className="form-grid">
+          <label>
+            Rechercher une validation
+            <input value={validationQuery} onChange={(e) => setValidationQuery(e.target.value)} />
+          </label>
           <label>
             Validation
             <select
               value={id}
               onChange={(e) => {
-                setRecord(null);
+                const nextId = e.target.value;
+                setRecord(loaded.current?.id === nextId ? loaded.current : null);
                 setError("");
                 setConfirmation("");
-                setId(e.target.value);
+                setId(nextId);
               }}
             >
               <option value="">Choisir une validation</option>
-              {records.map((x) => (
+              {availableRecords.map((x) => (
                 <option key={x.id} value={x.id}>
                   {x.name} · {x.id.slice(0, 8)}
                 </option>
@@ -578,7 +613,7 @@ export default function Robustness() {
               }}
             >
               <option value="">Aucune</option>
-              {records
+              {availableRecords
                 .filter((x) => x.id !== id)
                 .map((x) => (
                   <option key={x.id} value={x.id}>
@@ -594,12 +629,16 @@ export default function Robustness() {
           conventions et données le sont.
         </p>
       </section>
+      )}
+      {tab !== "configuration" && id && !record && !error && <p className="no-data">Chargement de la validation…</p>}
       {record && (
         <>
+          {tab === "diagnostics" && <>
           <section className="panel">
             <div className="panel-heading">
               <div>
                 <h2>{record.name}</h2>
+                <a href={`#robustness/${record.id}`}>Lien vers cette validation</a>
                 <p>
                   Protocole :{" "}
                   {String(
@@ -808,7 +847,7 @@ export default function Robustness() {
                       x: terminals,
                       marker: { color: colors[0] },
                     },
-                  ])}
+                  ], false, true)}
                 <p className="helper">
                   {String(bootstrap.assumption ?? "")}{" "}
                   {bootstrap.simulations
@@ -899,7 +938,8 @@ export default function Robustness() {
               </table>
             </div>
           </section>
-          <section className="panel">
+          </>}
+          {tab === "final" && <section className="panel">
             <h2>Test final · accès explicite</h2>
             {result.final_test ? (
               <>
@@ -945,7 +985,7 @@ export default function Robustness() {
                 </Button>
               </>
             )}
-          </section>
+          </section>}
         </>
       )}
     </div>

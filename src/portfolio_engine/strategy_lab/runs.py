@@ -224,7 +224,7 @@ class ExperimentStore:
                     details TEXT NOT NULL, result BLOB NOT NULL)""")
                 yield conn
 
-    def register_protocol(self, name, bounds, *, candidate=None):
+    def register_protocol(self, name, bounds, *, candidate=None, development=None):
         """Seal one final period per protocol and atomically consume it before reading."""
         if not isinstance(name, str) or not name.strip():
             raise ValueError("A named research protocol is required")
@@ -233,6 +233,9 @@ class ExperimentStore:
             conn.execute("""CREATE TABLE IF NOT EXISTS research_protocols (
                 name TEXT PRIMARY KEY, test_start TEXT NOT NULL, test_end TEXT NOT NULL,
                 consumed_at TEXT, candidate TEXT)""")
+            conn.execute("""CREATE TABLE IF NOT EXISTS research_development (
+                protocol TEXT NOT NULL, start TEXT NOT NULL, end TEXT NOT NULL,
+                PRIMARY KEY (protocol, start, end))""")
             conn.execute("BEGIN IMMEDIATE")
             row = conn.execute("SELECT * FROM research_protocols WHERE name = ?", (name,)).fetchone()
             if row is not None and (row["test_start"], row["test_end"]) != (start, end):
@@ -240,6 +243,23 @@ class ExperimentStore:
             if row is None:
                 conn.execute("INSERT INTO research_protocols VALUES (?, ?, ?, NULL, NULL)", (name, start, end))
             consumed_at = row["consumed_at"] if row else None
+            if development is not None:
+                dev_start, dev_end = development
+                overlap = conn.execute("""SELECT 1 FROM research_protocols
+                    WHERE consumed_at IS NOT NULL AND test_start <= ? AND test_end >= ? LIMIT 1""",
+                    (dev_end, dev_start)).fetchone()
+                if overlap:
+                    raise ProtocolConflict("Development overlaps a consumed final period")
+                legacy = conn.execute("""SELECT 1 FROM experiments
+                    WHERE kind IN ('strategy-search', 'validate')
+                    AND json_type(details, '$.summary.final_test') = 'object'
+                    AND json_extract(details, '$.summary.periods.test[0]') <= ?
+                    AND json_extract(details, '$.summary.periods.test[1]') >= ? LIMIT 1""",
+                    (dev_end, dev_start)).fetchone()
+                if legacy:
+                    raise ProtocolConflict("Development overlaps a previously recorded final test")
+                conn.execute("INSERT OR IGNORE INTO research_development VALUES (?, ?, ?)",
+                             (name, dev_start, dev_end))
             if candidate is not None:
                 if consumed_at is not None:
                     raise ProtocolConflict(f"Final test already consumed for research protocol {name!r}")
@@ -248,9 +268,20 @@ class ExperimentStore:
                     (end, start)).fetchone()
                 if overlap is not None:
                     raise ProtocolConflict("Final test overlaps a consumed test period")
+                overlap = conn.execute("""SELECT 1 FROM research_development
+                    WHERE start <= ? AND end >= ? LIMIT 1""", (end, start)).fetchone()
+                if overlap:
+                    raise ProtocolConflict("Final test overlaps previously accessed development data")
+                previous = conn.execute("""SELECT 1 FROM experiments
+                    WHERE kind IN ('strategy-search', 'validate')
+                    AND coalesce(json_extract(config, '$.base_config.warmup_start'),
+                                 json_extract(details, '$.summary.periods.research[0]')) <= ?
+                    AND json_extract(details, '$.summary.periods.validation[1]') >= ? LIMIT 1""",
+                    (end, start)).fetchone()
+                if previous:
+                    raise ProtocolConflict("Final test overlaps a previously recorded development period")
                 legacy = conn.execute("""SELECT 1 FROM experiments
                     WHERE kind IN ('strategy-search', 'validate')
-                    AND json_extract(details, '$.summary.protocol') IS NULL
                     AND json_type(details, '$.summary.final_test') = 'object'
                     AND json_extract(details, '$.summary.periods.test[0]') <= ?
                     AND json_extract(details, '$.summary.periods.test[1]') >= ? LIMIT 1""",
@@ -328,13 +359,15 @@ class ExperimentStore:
         fingerprint = result.get("development_fingerprint")
         if not selected or not fingerprint:
             raise ProtocolConflict("Saved validation lacks a frozen candidate or development fingerprint")
+        if record["versions"] != _versions():
+            raise ProtocolConflict("Code or environment changed; final test was not consumed")
         ranges = _periods(config["periods"])
+        store, protocol = _research_protocol(self, config.get("protocol", "default"), ranges["test"], opening=True)
         inputs = _development_inputs(config["base_config"], ranges)
         current = inputs.provenance(inputs.levels.index[0].date().isoformat(),
                                     inputs.levels.index[-1].date().isoformat())["input_hash_sha256"]
         if current != fingerprint:
             raise ProtocolConflict("Development data changed; final test was not consumed")
-        store, protocol = _research_protocol(self, config.get("protocol", "default"), ranges["test"], opening=True)
         final_inputs = _final_inputs(config["base_config"], inputs, store, protocol, ranges, selected)
         start, end = (day.isoformat() for day in ranges["test"])
         options = config.get("search") or {}
@@ -369,7 +402,7 @@ class ExperimentStore:
         with self._connect() as conn:
             rows = conn.execute(f"""SELECT {_EXPERIMENT_COLUMNS}
                 FROM experiments WHERE (? IS NULL OR kind = ?)
-                AND (? IS NULL OR instr(lower(name || ' ' || config), lower(?)) > 0)
+                AND (? IS NULL OR instr(lower(id || ' ' || name || ' ' || config), lower(?)) > 0)
                 AND (? IS NULL OR created_at >= ?)
                 ORDER BY created_at DESC, id DESC LIMIT ?""",
                 (kind, kind, query, query, since, since, limit)).fetchall()

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -40,22 +40,22 @@ function App() {
   const [view, setView] = useState<
     "lab" | "optimizer" | "search" | "robustness"
   >(() =>
-    window.location.hash === "#robustness"
+    window.location.hash.startsWith("#robustness")
       ? "robustness"
-      : window.location.hash === "#optimizer"
+      : window.location.hash.startsWith("#optimizer")
         ? "optimizer"
-        : window.location.hash === "#strategy-search"
+        : window.location.hash.startsWith("#strategy-search")
           ? "search"
           : "lab",
   );
   useEffect(() => {
     const update = () =>
       setView(
-        window.location.hash === "#robustness"
+        window.location.hash.startsWith("#robustness")
           ? "robustness"
-          : window.location.hash === "#optimizer"
+          : window.location.hash.startsWith("#optimizer")
             ? "optimizer"
-            : window.location.hash === "#strategy-search"
+            : window.location.hash.startsWith("#strategy-search")
               ? "search"
               : "lab",
       );
@@ -68,8 +68,10 @@ function App() {
   } | null>(null);
   const [libraryOpen, setLibraryOpen] = useState(true);
   const [items, setItems] = useState<Experiment[]>([]);
-  const [selected, setSelected] = useState("");
+  const initialId = window.location.hash.split("/")[1] ?? "";
+  const [selected, setSelected] = useState(view === "lab" ? initialId : "");
   const [detail, setDetail] = useState<Experiment | null>(null);
+  const loaded = useRef<Experiment | null>(null);
   const [query, setQuery] = useState("");
   const [libraryKind, setLibraryKind] = useState<"backtest" | "strategy">(
     "backtest",
@@ -81,34 +83,44 @@ function App() {
   );
   const [refresh, setRefresh] = useState(0);
   useEffect(() => {
+    const update = () => {
+      const match = window.location.hash.match(/^#experiences\/([a-f0-9]{32})$/);
+      if (match && match[1] !== selected) {
+        const cached = loaded.current?.id === match[1] ? loaded.current : null;
+        setDetail(cached);
+        setDetailStatus(cached ? "ok" : "loading");
+        setSelected(match[1]);
+      }
+    };
+    window.addEventListener("hashchange", update);
+    return () => window.removeEventListener("hashchange", update);
+  }, [selected]);
+  useEffect(() => {
+    if (view !== "lab") return;
     let active = true;
-    listExperiments()
+    const timer = setTimeout(() => listExperiments(query, libraryKind)
       .then((data) => {
         if (!active) return;
         setItems(data);
         setStatus("ok");
-        setSelected((current) =>
-          data.some((x) => x.id === current)
-            ? current
-            : (data.find((x) => x.kind === "backtest")?.id ??
-              data[0]?.id ??
-              ""),
-        );
+        setSelected((current) => current || data[0]?.id || "");
       })
       .catch(() => {
         if (active) setStatus("error");
-      });
+      }), query ? 250 : 0);
     return () => {
       active = false;
+      clearTimeout(timer);
     };
-  }, [refresh]);
+  }, [refresh, view, query, libraryKind]);
   useEffect(() => {
-    if (!selected) return;
+    if (view !== "lab" || !selected || loaded.current?.id === selected) return;
     let active = true;
     getExperiment(selected)
       .then((data) => {
         if (active) {
           setDetail(data);
+          loaded.current = data;
           setDetailStatus("ok");
         }
       })
@@ -118,12 +130,8 @@ function App() {
     return () => {
       active = false;
     };
-  }, [selected, refresh]);
-  const filtered = items.filter(
-    (x) =>
-      x.kind === libraryKind &&
-      `${x.name} ${x.id} ${x.kind}`.toLowerCase().includes(query.toLowerCase()),
-  );
+  }, [selected, refresh, view]);
+  const filtered = items;
   const metadata = object(object(detail?.result).metadata);
   const isBacktest = detail?.kind === "backtest";
   return (
@@ -178,7 +186,7 @@ function App() {
           <div className="side-label">ENVIRONNEMENT</div>
           <div className="connection">
             <span className={status === "ok" ? "dot" : "dot offline"} />
-            {status === "ok"
+            {view !== "lab" ? "API locale" : status === "ok"
               ? "API locale connectée"
               : status === "loading"
                 ? "Connexion à l’API…"
@@ -196,7 +204,7 @@ function App() {
           <div>
             <span>WORKSPACE</span>
             <ChevronRight size={13} />
-            <b>Strategy Lab</b>
+            <b>{{ lab: "Strategy Lab", optimizer: "Portfolio Optimizer", search: "Strategy Optimizer", robustness: "Robustness Lab" }[view]}</b>
           </div>
           <div className="top-right">
             <span className="live-dot" /> LOCAL WORKSPACE{" "}
@@ -205,9 +213,10 @@ function App() {
         </header>
         <div className="content">
           {view === "robustness" ? (
-            <Robustness />
+            <Robustness initialId={initialId} />
           ) : view === "search" ? (
             <StrategySearch
+              initialId={initialId}
               onCreateStrategy={() => {
                 window.location.hash = "experiences";
                 setView("lab");
@@ -216,12 +225,14 @@ function App() {
             />
           ) : view === "optimizer" ? (
             <Optimizer
+              initialId={initialId}
               onBacktest={(record) => {
                 setSelected(record.id);
                 setBuilder(null);
                 window.location.hash = "experiences";
-                setDetail(null);
-                setDetailStatus("loading");
+                loaded.current = record;
+                setDetail(record);
+                setDetailStatus("ok");
                 setLibraryKind("backtest");
                 setRefresh((x) => x + 1);
                 setView("lab");
@@ -238,8 +249,9 @@ function App() {
                 if (openResult) {
                   setSelected(record.id);
                   setLibraryKind("backtest");
-                  setDetail(null);
-                  setDetailStatus("loading");
+                  loaded.current = record;
+                  setDetail(record);
+                  setDetailStatus("ok");
                   setBuilder(null);
                 }
               }}
@@ -268,6 +280,7 @@ function App() {
                   </Button>
                   <Button
                     onClick={() => {
+                      loaded.current = null;
                       setStatus("loading");
                       setDetailStatus("loading");
                       setRefresh((x) => x + 1);
@@ -359,6 +372,7 @@ function App() {
                               setDetail(null);
                               setDetailStatus("loading");
                               setSelected(item.id);
+                              window.history.replaceState(null, "", `#experiences/${item.id}`);
                             }}
                           >
                             <span className="experiment-icon">
@@ -383,8 +397,7 @@ function App() {
                       )}
                     </div>
                     <div className="list-footer">
-                      Les 100 expériences les plus récentes · Cochez les
-                      backtests à comparer (12 max.)
+                      Jusqu’à 100 résultats · La recherche porte sur tout le registre.
                     </div>
                   </section>
                 ) : (
@@ -447,6 +460,7 @@ function App() {
                             <span>{detail.id}</span>
                           </div>
                           <h2>{detail.name}</h2>
+                          <a href={`#experiences/${detail.id}`}>Lien vers cette expérience</a>
                           <div className="detail-meta">
                             <span className="badge">{detail.kind}</span>
                             <span>

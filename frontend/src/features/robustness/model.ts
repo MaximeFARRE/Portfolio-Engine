@@ -82,10 +82,10 @@ export function developmentConfig(config: ValidateConfig): ValidateConfig {
   return { ...structuredClone(config), evaluate_final: false };
 }
 
-export function finalConfig(
+export function confirmFinal(
   record: Experiment,
   confirmation: string,
-): ValidateConfig {
+): void {
   if (record.kind !== "validate" || confirmation !== "OUVRIR")
     throw new Error("Confirmez l’ouverture en saisissant OUVRIR.");
   if (!("final_test" in object(record.result)))
@@ -101,7 +101,6 @@ export function finalConfig(
     !config.periods?.test?.[1]
   )
     throw new Error("Protocole et période finale requis.");
-  return { ...structuredClone(config), evaluate_final: true };
 }
 
 export function diagnostic(value: unknown): string {

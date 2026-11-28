@@ -70,7 +70,8 @@ def test_data_discovery_and_openapi(client, tmp_path, monkeypatch):
     assert client.get("/docs", headers={"Host": "example.org"}).status_code == 400
 
 
-def test_final_uses_frozen_candidate_and_rejects_development_drift(client, registry, market_prices):
+def test_final_uses_frozen_candidate_and_rejects_development_drift(client, registry, market_prices, monkeypatch):
+    from portfolio_engine.strategy_lab import runs
     dates = pd.bdate_range("2024-01-01", "2024-06-28")
     panel = pd.DataFrame({"Z": np.linspace(100, 140, len(dates)),
                           "A": np.linspace(100, 110, len(dates))}, index=dates)
@@ -80,6 +81,10 @@ def test_final_uses_frozen_candidate_and_rejects_development_drift(client, regis
     assert response.status_code == 201, response.text
     record = response.json()
     frozen = record["result"]["selected_config"]
+    original_versions = runs._versions
+    monkeypatch.setattr(runs, "_versions", lambda: {"changed": True})
+    assert client.post(f"{API}/experiments/{record['id']}/final", json={}).status_code == 409
+    monkeypatch.setattr(runs, "_versions", original_versions)
     panel.loc["2024-03-01":"2024-04-30", "Z"] *= .7
     assert client.post(f"{API}/experiments/{record['id']}/final", json={}).status_code == 409
     panel.loc["2024-03-01":"2024-04-30", "Z"] /= .7
@@ -172,27 +177,56 @@ def test_other_calculations_use_the_same_engine(client, prices, kind, config, de
         assert all(end < STUDY["periods"]["test"][0] for _, _, end in prices)
 
 
+def test_historical_sharpe_independent_reference_across_entry_points(client, prices, tmp_path, monkeypatch, capsys):
+    config = {"mode": "historical", "assets": ["Z", "A"], "currency": "USD",
+              "start": BACKTEST["start"], "end": BACKTEST["end"], "method": "equal_weight",
+              "lookback": 10, "availability": "assumed_next_session", "risk_free": .03,
+              "annualization": 365}
+    response = client.post(f"{API}/runs?details=true", json={"kind": "optimize", "config": config})
+    assert response.status_code == 201, response.text
+    result = response.json()["result"]
+    nav = np.array(list(result["nav"].values()))
+    returns = nav[1:] / nav[:-1] - 1
+    expected = (returns.mean() - (1.03 ** (1 / 365) - 1)) / returns.std(ddof=1) * np.sqrt(365)
+    assert result["analytics"]["metrics"]["sharpe"] == pytest.approx(expected)
+    path = tmp_path / "historical.json"
+    path.write_text(json.dumps(config))
+    monkeypatch.setattr(sys, "argv", ["pe", "optimize", str(path), "--details"])
+    cli.main()
+    assert json.loads(capsys.readouterr().out)["analytics"]["metrics"]["sharpe"] == pytest.approx(expected)
+    assert execute("optimize", config)["analytics"].metrics["sharpe"] == pytest.approx(expected)
+
+
 def test_final_period_stays_protected_across_interfaces(client, registry, prices, tmp_path, monkeypatch, capsys):
-    config = {**STUDY, "evaluate_final": True, "search": {"objectives": ["cagr"]}}
-    response = client.post(f"{API}/runs", json={"kind": "validate", "config": config})
+    config = {**STUDY, "search": {"objectives": ["cagr"]}}
+    response = client.post(f"{API}/runs?details=true", json={"kind": "validate", "config": config})
     assert response.status_code == 201
     record = response.json()
-    assert record["summary"]["protocol"]["consumed_at"]
-    again = client.post(f"{API}/runs", json={"kind": "strategy-search",
-                                            "config": {**STUDY, "evaluate_test": True}})
-    assert again.status_code == 409
-    assert client.post(f"{API}/experiments/{record['id']}/rerun").status_code == 409
-    assert registry.get(record["id"])["result"]["final_test"]["metrics"]
-    assert client.delete(f"{API}/experiments/{record['id']}").status_code == 204
-    assert client.post(f"{API}/runs", json={"kind": "validate", "config": config}).status_code == 409
+    opened = client.post(f"{API}/experiments/{record['id']}/final")
+    assert opened.status_code == 201
+    final = opened.json()
+    assert final["summary"]["protocol"]["consumed_at"]
+    assert client.post(f"{API}/experiments/{record['id']}/final").status_code == 409
+    assert client.post(f"{API}/experiments/{final['id']}/rerun").status_code == 409
+    assert registry.get(final["id"])["result"]["final_test"]["metrics"]
+    assert client.delete(f"{API}/experiments/{final['id']}").status_code == 204
+    assert client.post(f"{API}/experiments/{record['id']}/final").status_code == 409
     request = tmp_path / "protected.json"
     request.write_text(json.dumps({**STUDY, "evaluate_test": True}))
     monkeypatch.setattr(sys, "argv", ["pe", "strategy-search", str(request)])
     with pytest.raises(SystemExit) as failed:
         cli.main()
     assert failed.value.code == 1
-    assert "already consumed" in capsys.readouterr().err
-    assert len(prices) == 4  # two assets, one development read and one final read each
+    assert "saved validation" in capsys.readouterr().err
+    assert len(prices) == 6  # two development reads and one final read
+
+
+@pytest.mark.parametrize(("kind", "flag"), [("strategy-search", "evaluate_test"), ("validate", "evaluate_final")])
+def test_direct_final_flags_are_rejected_before_read(client, prices, kind, flag):
+    response = client.post(f"{API}/runs", json={"kind": kind, "config": {**STUDY, flag: True}})
+    assert response.status_code == 422
+    assert "saved validation" in response.json()["detail"]
+    assert not prices
 
 
 def test_invalid_types_and_workloads_are_rejected_before_reading(client, monkeypatch, registry):

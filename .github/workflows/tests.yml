@@ -31,3 +31,16 @@ jobs:
       - run: uv run --locked pytest -q
       - name: Test future Pandas frequency behavior
         run: uv run --locked python -c 'import pandas as pd, pytest; pd.set_option("future.infer_freq_returns_offset", True); raise SystemExit(pytest.main(["-q"]))'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: Portfolio-Engine/frontend/package-lock.json
+      - run: npm ci
+        working-directory: Portfolio-Engine/frontend
+      - run: npm test && npm run lint && npm run build
+        working-directory: Portfolio-Engine/frontend
+      - run: npx playwright install --with-deps chromium
+        working-directory: Portfolio-Engine/frontend
+      - run: npm run test:e2e
+        working-directory: Portfolio-Engine/frontend

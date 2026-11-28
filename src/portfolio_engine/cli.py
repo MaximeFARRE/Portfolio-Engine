@@ -43,9 +43,6 @@ def main() -> None:
             from portfolio_engine.strategy_lab.strategies import STRATEGIES, describe_strategy
             if args.action == "list":
                 print(json.dumps(STRATEGIES))
-            elif args.action == "open-final":
-                output = store.open_final(args.id)
-                output.pop("result")
             else:
                 print(json.dumps({**describe_strategy(args.name),
                                   "config": "See README for inputs and availability requirements"}))
@@ -67,6 +64,9 @@ def main() -> None:
             elif args.action == "delete":
                 store.delete(args.id)
                 output = {"deleted": args.id}
+            elif args.action == "open-final":
+                output = store.open_final(args.id)
+                output.pop("result")
             else:
                 output = store.rerun(args.id)
                 output["experiment"].pop("result")

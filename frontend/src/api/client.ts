@@ -36,8 +36,8 @@ async function request<T>(path: string, body?: unknown): Promise<T> {
   }
   return response.json() as Promise<T>;
 }
-export const listExperiments = () =>
-  request<Experiment[]>("/api/v1/experiments?limit=100");
+export const listExperiments = (query = "", kind = "") =>
+  request<Experiment[]>(`/api/v1/experiments?limit=100&q=${encodeURIComponent(query)}${kind ? `&kind=${encodeURIComponent(kind)}` : ""}`);
 export const getExperiment = (id: string) =>
   request<Experiment>(
     `/api/v1/experiments/${encodeURIComponent(id)}?details=true`,
@@ -55,7 +55,7 @@ export const saveStrategy = (draft: Draft, parent?: string) =>
     draft,
   );
 export const runBacktest = (name: string, config: Backtest) =>
-  request<Experiment>("/api/v1/runs", { kind: "backtest", name, config });
+  request<Experiment>("/api/v1/runs?details=true", { kind: "backtest", name, config });
 export type RecordedAnalytics = components["schemas"]["RecordedAnalytics"];
 export const recordedAnalytics = (ids: string[]) =>
   request<RecordedAnalytics>("/api/v1/experiments/analytics", { ids });
@@ -73,15 +73,15 @@ export const runOptimization = (
     name,
     config,
   });
-export const listOptimizations = () =>
-  request<Experiment[]>("/api/v1/experiments?kind=optimize&limit=100");
+export const listOptimizations = (query = "") =>
+  request<Experiment[]>(`/api/v1/experiments?kind=optimize&limit=100&q=${encodeURIComponent(query)}`);
 export type SearchConfig = components["schemas"]["SearchConfig"];
 export type StudyBase = components["schemas"]["StudyBase"];
 export type MetricConstraint = components["schemas"]["MetricConstraint"];
-export const listSearches = () =>
-  request<Experiment[]>("/api/v1/experiments?kind=strategy-search&limit=100");
-export const listStrategies = () =>
-  request<Experiment[]>("/api/v1/experiments?kind=strategy&limit=100");
+export const listSearches = (query = "") =>
+  request<Experiment[]>(`/api/v1/experiments?kind=strategy-search&limit=100&q=${encodeURIComponent(query)}`);
+export const listStrategies = (query = "") =>
+  request<Experiment[]>(`/api/v1/experiments?kind=strategy&limit=100&q=${encodeURIComponent(query)}`);
 export const runSearch = (name: string, config: SearchConfig) =>
   request<Experiment>("/api/v1/runs?details=true", {
     kind: "strategy-search",
@@ -90,8 +90,8 @@ export const runSearch = (name: string, config: SearchConfig) =>
   });
 
 export type ValidateConfig = components["schemas"]["ValidateConfig"];
-export const listValidations = () =>
-  request<Experiment[]>("/api/v1/experiments?kind=validate&limit=100");
+export const listValidations = (query = "") =>
+  request<Experiment[]>(`/api/v1/experiments?kind=validate&limit=100&q=${encodeURIComponent(query)}`);
 export const runValidation = (name: string, config: ValidateConfig) =>
   request<Experiment>("/api/v1/runs?details=true", {
     kind: "validate",

@@ -30,7 +30,7 @@ Les endpoints métier sont sous `/api/v1`.
 | `POST /strategies`, `POST /strategies/{id}/versions` | Brouillons immuables. Corps `{"name":"Mon signal","config":{"name":"sma","params":{"window":35}}}`. Réutiliser la configuration dans le champ `strategy` d’un backtest. |
 | `POST /runs` | `kind` vaut `backtest`, `analytics`, `optimize`, `strategy-search` ou `validate`. `config` utilise le JSON de la CLI. |
 | `GET /experiments`, `GET /experiments/{id}`, `DELETE /experiments/{id}` | Liste filtrable, consultation et suppression. Les stratégies sont listées avec `kind=strategy`. |
-| `POST /experiments/compare`, `POST /experiments/{id}/rerun` | Comparaison avec `{"ids":[...]}`, relance liée à l’original et contrôlée avec les limites HTTP courantes. |
+| `POST /experiments/compare`, `POST /experiments/{id}/rerun`, `POST /experiments/{id}/final` | Comparaison, relance contrôlée et ouverture du candidat d’une validation enregistrée. |
 
 Les calculs HTTP enregistrent leurs résultats dans le même SQLite que Python et la CLI.
 Ajouter `?details=true` au lancement, à la consultation ou à la relance pour obtenir les séries, les essais et la provenance détaillée. Pour un backtest, le frontend peut tracer `result.nav`, `result.weights` et `result.analytics.drawdown`. Les métriques sont dans `summary.metrics` et les avertissements dans `warnings`.
@@ -111,7 +111,7 @@ study = search_strategies(base, {"strategy.params.window": [20, 50, 100]},
 print(study["selected"])
 ```
 
-Utiliser le même nom de `protocol` pendant tous les essais d’une même recherche. Son test final reste fermé par défaut. `evaluate_test=True` pour la recherche ou `evaluate_final=True` pour la validation le consomme avant la première lecture. L’état est partagé entre Python et la CLI, y compris sans `--save`. Le registre utilise `PORTFOLIO_ENGINE_EXPERIMENTS_DB` ou `~/.portfolio_engine/experiments.db`. Voir les [conventions financières](docs/financial-conventions.md) et le [contrat de données](docs/data-contract.md).
+Enregistrer une validation de développement avant d’ouvrir son test avec `pe experiments open-final ID` ou `POST /api/v1/experiments/ID/final`. Le candidat, les données de développement et les versions sont vérifiés avant consommation. Le registre utilise `PORTFOLIO_ENGINE_EXPERIMENTS_DB` ou `~/.portfolio_engine/experiments.db`. Les études libres et les autres registres ne garantissent pas l’indépendance. Voir les [conventions financières](docs/financial-conventions.md).
 
 ## Interface locale
 
@@ -124,11 +124,13 @@ npm ci
 npm run dev
 ```
 
-Ouvrir `http://127.0.0.1:5173`. Vite transmet `/api` à l’API locale sur le port 8000 ; ce proxy est destiné au développement local. La bibliothèque affiche les 100 expériences les plus récentes et détaille les backtests enregistrés. Un benchmark absent, une mesure indéfinie ou une série indisponible sont signalés. La consultation ne lance pas de calcul.
+Ouvrir `http://127.0.0.1:5173`. Vite transmet `/api` à l’API locale sur le port 8000 ; ce proxy est destiné au développement local. La bibliothèque recherche dans tout le registre et affiche jusqu’à 100 résultats. Les URL `#experiences/ID`, `#optimizer/ID`, `#strategy-search/ID` et `#robustness/ID` ouvrent un résultat précis. Un benchmark absent, une mesure indéfinie ou une série indisponible sont signalés. La consultation ne lance pas de calcul.
 
 Après une modification du contrat API, démarrer l’API et exécuter `npm run api:types` depuis `frontend` pour régénérer les types OpenAPI, puis `npm test`, `npm run lint` et `npm run build`. Les détails de résultats sont des objets JSON génériques dans le contrat actuel : le frontend contrôle leur forme avant affichage, sans recalculer les mesures financières.
 
-Le design utilise des fonds vert-noir, des surfaces bordées, une échelle d’espacement de 4 px et une typographie sans empattement complétée par une monospace pour les repères. Le vert distingue le portefeuille, le bleu le benchmark et le rouge le drawdown ; les courbes utilisent les séries base 100 et les poids fournis par l’API. Les composants métier sont regroupés dans `frontend/src/features/experiments`, les composants d’interface partagés dans `frontend/src/components/ui`.
+Les parcours navigateur utilisent `npm run test:e2e` depuis `frontend`, après `npx playwright install chromium`. Ils démarrent une API sur des données synthétiques et un registre temporaire, sur les ports 8000 et 5173.
+
+Le design utilise des fonds vert-noir, des surfaces bordées, une échelle d’espacement de 4 px et une typographie sans empattement complétée par une monospace pour les repères. Le vert distingue le portefeuille, le bleu le benchmark et le rouge le drawdown ; les courbes utilisent les séries base 100 et les poids fournis par l’API. Les écrans sont regroupés par fonctionnalité dans `frontend/src/features` et partagent les composants de `frontend/src/components`.
 
 Le bouton « Nouvelle stratégie » ouvre le Strategy Builder. Il recherche les séries enregistrées dans Financial Data Engine et propose les familles et paramètres exposés par l’API. Dans le formulaire, les poids et les frais sont saisis en pourcentage ; l’API conserve des fractions (`1` représente 100 %). Les indices nécessitent l’autorisation explicite des proxies ; les stratégies actives nécessitent l’acceptation de l’hypothèse de disponibilité. La validité et la couverture des données restent contrôlées au lancement par le moteur.
 
@@ -152,4 +154,4 @@ Les nouvelles recherches conservent les courbes base 100 et les allocations des 
 
 Le Robustness Lab reprend une stratégie complète ou une recherche enregistrée pour lancer les diagnostics de validation : walk-forward sur les données de développement, purge et embargo, sous-périodes, stress, sensibilité aux frais et fréquences, bootstrap et diagnostics de sélection. Les validations sauvegardées peuvent être consultées et comparées sans relance. Les graphiques de bootstrap montrent les quantiles et la distribution terminale fournis par le moteur ; les trajectoires individuelles ne sont pas enregistrées.
 
-La validation exploratoire ne lit jamais le test final. Son ouverture exige une action explicite depuis une validation enregistrée ; elle relance la sélection sur les données actuelles, puis consomme le protocole avant la lecture finale. La sélection peut donc différer si les données changent. Le registre protège contre une deuxième ouverture, mais l’absence de résultat final dans une validation donnée ne garantit pas qu’une autre expérience n’a pas déjà consommé le protocole. Les résultats walk-forward restent des diagnostics de développement et le DSR ou le PBO sont signalés non applicables lorsque leurs conditions ne sont pas satisfaites.
+La validation exploratoire ne lit jamais le test final. Son ouverture depuis une validation enregistrée vérifie l’empreinte et les versions, puis consomme le protocole avant la lecture finale. Le candidat enregistré et son préchauffage sont conservés. Les validations anciennes sans empreinte restent consultables. Les résultats walk-forward restent des diagnostics de développement et le DSR ou le PBO sont signalés non applicables lorsque leurs conditions ne sont pas satisfaites.

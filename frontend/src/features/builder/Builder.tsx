@@ -15,6 +15,7 @@ import {
 import { object } from "../experiments/data";
 import { percent, isAsset, PercentInput } from "../../components/PercentInput";
 import SeriesSearch from "../../components/SeriesSearch";
+import DateRange from "../../components/DateRange";
 
 type Props = {
   draft: Experiment | null;
@@ -378,22 +379,8 @@ export default function Builder({ draft, duplicate, onClose, onSaved }: Props) {
               </div>
             </div>
             <div className="form-grid three">
-              <label>
-                Début
-                <input
-                  type="date"
-                  value={config.start}
-                  onChange={(e) => patch({ start: e.target.value })}
-                />
-              </label>
-              <label>
-                Fin
-                <input
-                  type="date"
-                  value={config.end}
-                  onChange={(e) => patch({ end: e.target.value })}
-                />
-              </label>
+              <DateRange start={config.start} end={config.end}
+                onStart={(start) => patch({ start })} onEnd={(end) => patch({ end })} />
               <label>
                 Devise
                 <input

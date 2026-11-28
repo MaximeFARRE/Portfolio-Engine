@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   developmentConfig,
-  finalConfig,
+  confirmFinal,
   finalNotice,
   diagnostic,
   studyFromExperiment,
@@ -28,18 +28,18 @@ test("les diagnostics ne peuvent pas ouvrir le test final", () => {
   assert.equal(config.evaluate_final, false);
 });
 test("ouverture explicite uniquement sur une validation non ouverte", () => {
-  assert.throws(() => finalConfig(saved, ""), /OUVRIR/);
+  assert.throws(() => confirmFinal(saved, ""), /OUVRIR/);
   assert.throws(
-    () => finalConfig({ ...saved, result: null }, "OUVRIR"),
+    () => confirmFinal({ ...saved, result: null }, "OUVRIR"),
     /indisponibles/,
   );
   assert.throws(
-    () => finalConfig({ ...saved, kind: "strategy-search" }, "OUVRIR"),
+    () => confirmFinal({ ...saved, kind: "strategy-search" }, "OUVRIR"),
     /OUVRIR/,
   );
   assert.throws(
     () =>
-      finalConfig(
+      confirmFinal(
         { ...saved, config: { ...config, evaluate_final: true } },
         "OUVRIR",
       ),
@@ -47,16 +47,14 @@ test("ouverture explicite uniquement sur une validation non ouverte", () => {
   );
   assert.throws(
     () =>
-      finalConfig(
+      confirmFinal(
         { ...saved, result: { final_test: { error: "indisponible" } } },
         "OUVRIR",
       ),
     /déjà ouvert/,
   );
-  const opened = finalConfig(saved, "OUVRIR");
-  assert.equal(opened.evaluate_final, true);
+  confirmFinal(saved, "OUVRIR");
   assert.equal(config.evaluate_final, false);
-  assert.deepEqual(opened.periods, config.periods);
 });
 test("les données insuffisantes ne deviennent pas un indicateur favorable", () => {
   assert.match(

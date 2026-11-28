@@ -142,7 +142,10 @@ def test_sealed_period_is_shared_across_python_cli_and_survives_deletion(market_
               "protocol": "world-monthly",
               "periods": {"research": ["2024-01-01", "2024-02-29"], "validation": ["2024-03-01", "2024-04-30"],
                           "test": ["2024-05-01", "2024-06-28"]}}
-    record = store.run("strategy-search", {**config, "evaluate_test": True})
+    validation = {key: value for key, value in config.items() if key != "objectives"}
+    validation["search"] = {"objectives": ["cagr"]}
+    draft = store.run("validate", validation)
+    record = store.open_final(draft["id"])
     assert record["summary"]["protocol"]["consumed_at"]
     with pytest.raises(ValueError, match="consumed"):
         store.rerun(record["id"])
@@ -152,16 +155,12 @@ def test_sealed_period_is_shared_across_python_cli_and_survives_deletion(market_
                                     "test": ["2024-07-01", "2024-08-30"]}}
     with pytest.raises(ValueError, match="sealed test period"):
         store.run("strategy-search", shifted)
-
-    path = tmp_path / "validate.json"
-    validation = {key: value for key, value in config.items() if key != "objectives"}
-    path.write_text(json.dumps({**validation, "evaluate_final": True}))
-    monkeypatch.setattr(sys, "argv", ["pe", "validate", str(path)])
+    monkeypatch.setattr(sys, "argv", ["pe", "experiments", "open-final", draft["id"]])
     with pytest.raises(SystemExit) as error:
         cli.main()
     assert error.value.code == 1
     assert "already consumed" in capsys.readouterr().err
-    assert reads == [("A", "2024-01-01", "2024-04-30"), ("A", "2024-05-01", "2024-06-28")]
+    assert all(start <= "2024-05-01" for _, start, _ in reads)
 
 
 def test_concurrent_consumption_has_exactly_one_winner(research_db):
@@ -192,6 +191,45 @@ def test_renaming_does_not_reopen_overlapping_final_period(store):
         store.register_protocol("renamed", ["2024-06-01", "2024-12-31"], candidate={"A": 1})
 
 
+def test_concurrent_different_names_have_one_final_winner(research_db):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    barrier = Barrier(2)
+    def consume(name):
+        store = runs.ExperimentStore(research_db)
+        store.register_protocol(name, ["2024-01-01", "2024-06-30"])
+        barrier.wait(timeout=5)
+        try:
+            store.register_protocol(name, ["2024-01-01", "2024-06-30"], candidate={"A": 1})
+            return True
+        except runs.ProtocolConflict:
+            return False
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sum(pool.map(consume, ["first", "renamed"])) == 1
+
+
+def test_consumed_final_and_development_cannot_overlap_across_protocols(store):
+    store.register_protocol("first", ["2024-01-01", "2024-06-30"], candidate={"A": 1})
+    with pytest.raises(runs.ProtocolConflict, match="Development overlaps"):
+        store.register_protocol("renamed", ["2025-01-01", "2025-06-30"],
+                                development=["2023-01-01", "2024-01-01"])
+    store.register_protocol("exploration", ["2026-01-01", "2026-06-30"],
+                            development=["2024-07-01", "2024-12-31"])
+    with pytest.raises(runs.ProtocolConflict, match="development"):
+        store.register_protocol("other", ["2024-12-01", "2025-06-30"], candidate={"A": 1})
+
+
+def test_saved_legacy_development_blocks_final_even_without_access_log(store):
+    periods = {"research": ["2023-01-01", "2023-06-30"],
+               "validation": ["2023-07-01", "2023-12-31"], "test": ["2024-01-01", "2024-06-30"]}
+    result = {"periods": periods, "objectives": {"cagr": "maximize"}, "risk_free": 0,
+              "annualization": 252, "trials": [], "selected": None, "final_test": None}
+    store.save("strategy-search", {}, result)
+    with pytest.raises(runs.ProtocolConflict, match="recorded development"):
+        store.register_protocol("new", ["2023-12-01", "2024-02-01"], candidate={"A": 1})
+
+
 def test_legacy_final_results_cannot_be_reopened(store):
     periods = {"research": ["2023-01-01", "2023-06-30"],
                "validation": ["2023-07-01", "2023-12-31"], "test": ["2024-01-01", "2024-06-30"]}
@@ -207,15 +245,17 @@ def test_legacy_final_results_cannot_be_reopened(store):
 
 
 def test_failed_final_read_remains_consumed(market_prices, research_db):
-    from portfolio_engine.strategy_lab.strategy_optimization import search_strategies
-
     index = pd.bdate_range("2024-01-01", "2024-04-30")
     reads = market_prices(pd.DataFrame({"A": range(100, 100 + len(index))}, index=index))
     periods = {"research": ["2024-01-01", "2024-02-29"], "validation": ["2024-03-01", "2024-04-30"],
                "test": ["2024-05-01", "2024-06-28"]}
-    base = {"initial_weights": {"A": 1}, "currency": "USD"}
-    for problem in ("nonempty data", "already consumed"):
-        with pytest.raises(ValueError, match=problem):
-            search_strategies(base, {"initial_weights.A": [.5, 1]}, periods,
-                              evaluate_test=True, objectives=["cagr"], protocol="missing-final")
-    assert len(reads) == 2
+    config = {"base_config": {"initial_weights": {"A": 1}, "currency": "USD"},
+              "space": {"initial_weights.A": [.5, 1]}, "periods": periods,
+              "search": {"objectives": ["cagr"]}, "protocol": "missing-final"}
+    store = runs.ExperimentStore(research_db)
+    draft = store.run("validate", config)
+    with pytest.raises(ValueError, match="nonempty data"):
+        store.open_final(draft["id"])
+    with pytest.raises(ValueError, match="already consumed"):
+        store.open_final(draft["id"])
+    assert len(reads) == 3

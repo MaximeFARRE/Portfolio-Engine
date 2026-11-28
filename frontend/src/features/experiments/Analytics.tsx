@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { Data } from "plotly.js";
 import {
   getExperiment,
@@ -137,6 +137,7 @@ export default function Analytics({
   const [loadedKey, setLoadedKey] = useState("");
   const [state, setState] = useState<"loading" | "ok" | "error">("loading");
   const [error, setError] = useState("");
+  const cache = useRef(new Map<string, Experiment>());
   const ids = [primary.id, ...compareIds.filter((id) => id !== primary.id)];
   const key = ids.join(",");
   useEffect(() => {
@@ -144,9 +145,14 @@ export default function Analytics({
     const requested = key.split(",");
     Promise.all([
       Promise.all(
-        requested.map((id) =>
-          id === primary.id ? Promise.resolve(primary) : getExperiment(id),
-        ),
+        requested.map(async (id) => {
+          if (id === primary.id) return primary;
+          const cached = cache.current.get(id);
+          if (cached) return cached;
+          const record = await getExperiment(id);
+          cache.current.set(id, record);
+          return record;
+        }),
       ),
       recordedAnalytics(requested),
     ])
@@ -363,6 +369,7 @@ export default function Analytics({
               {supplement?.comparison_warning && (
                 <>Superposition désactivée : {supplement.comparison_warning}</>
               )}
+              {supplement?.provenance_warning && <> {supplement.provenance_warning}</>}
             </p>
           )}
           {tab === "Synthèse" && (

@@ -96,11 +96,16 @@ def test_cli_runs_development_only_and_final_is_explicit(monkeypatch, tmp_path, 
     assert len(report["sensitivity"]) == 4
     assert report["validation_bootstrap"]["bootstrap"]["simulations"] == 8
 
-    with_final = validation.validate_strategy(**config, evaluate_final=True)
-    assert with_final["study"]["selected"] == report["study"]["selected"]
-    assert "point-in-time" in with_final["limitations"][1]
-    assert calls[-1] == ("A", "2023-12-30", "2024-06-28")
-    assert len(calls) == 3
+    with pytest.raises(ValueError, match="saved validation"):
+        validation.validate_strategy(**config, evaluate_final=True)
+    assert len(calls) == 1
+    from portfolio_engine.strategy_lab.runs import ExperimentStore
+    saved = ExperimentStore().run("validate", config)
+    monkeypatch.setattr(sys, "argv", ["pe", "experiments", "open-final", saved["id"]])
+    cli.main()
+    final = json.loads(capsys.readouterr().out)
+    assert final["parent_id"] == saved["id"]
+    assert final["summary"]["final_test"]["metrics"]["cagr"] is not None
     config["stress_periods"]["holdout"] = config["periods"]["test"]
     with pytest.raises(ValueError, match="development"):
         validation.validate_strategy(**config)

@@ -9,7 +9,7 @@ import pandas as pd
 
 from portfolio_engine.strategy_lab.analytics import analyze
 from portfolio_engine.strategy_lab.strategy_optimization import (
-    _candidate, _development_inputs, _final_inputs, _periods, _research_protocol,
+    _candidate, _development_inputs, _periods, _research_protocol,
     _run_candidate, search_strategies,
 )
 
@@ -116,21 +116,26 @@ def validate_strategy(base_config, space, periods, *, search=None, walk_forward=
                       label_horizon=0, embargo=0, stress_periods=None, subperiods=None,
                       sensitivity=None, bootstrap=None, selection_diagnostics=None,
                       evaluate_final=False, protocol="default", _store=None):
-    """Run diagnostics on development data and optionally evaluate one frozen final candidate."""
+    """Run diagnostics using development data only."""
     requested = _periods(periods)
     if {'start', 'end', '_inputs', 'decisions'} & base_config.keys():
         raise ValueError("Use study periods and a reproducible strategy rule")
     if type(evaluate_final) is not bool:
         raise ValueError("evaluate_final must be a boolean")
+    if evaluate_final:
+        raise ValueError("Open the final test from a saved validation")
     if any(type(value) is not int or value < 0 for value in (label_horizon, embargo)):
         raise ValueError("Label horizon and embargo must be nonnegative session counts")
     gap = label_horizon + embargo
     options = dict(search or {})
     if {"evaluate_test", "protocol", "_store", "_inputs"} & options.keys():
-        raise ValueError("Use evaluate_final to control final evaluation")
+        raise ValueError("Open the final test from a saved validation")
     analytics_options = {key: options[key] for key in ("risk_free", "annualization") if key in options}
     splits = {name: [d.isoformat() for d in bounds] for name, bounds in requested.items()}
-    _store, protocol_info = _research_protocol(_store, protocol, requested["test"], opening=evaluate_final)
+    development = [base_config.get("warmup_start") or requested["research"][0].isoformat(),
+                   requested["validation"][1].isoformat()]
+    _store, protocol_info = _research_protocol(_store, protocol, requested["test"], opening=False,
+                                               development=development)
     inputs = _development_inputs(base_config, requested)
     development_fingerprint = inputs.provenance(
         inputs.levels.index[0].date().isoformat(),
@@ -162,9 +167,9 @@ def validate_strategy(base_config, space, periods, *, search=None, walk_forward=
               "limitations": ["Fresh-cash windows use earlier observations only for warmup",
                               "Historical data may be revised and is not established point-in-time"]}
 
-    def evaluate(config, bounds, *, include_bootstrap=False, snapshot=inputs):
+    def evaluate(config, bounds, *, include_bootstrap=False):
         try:
-            result = _run_candidate(config, *bounds, snapshot)
+            result = _run_candidate(config, *bounds, inputs)
             analysis = analyze(result, **analytics_options)
         except (ValueError, TypeError, KeyError, RuntimeError, ArithmeticError) as exc:
             return {"period": bounds, "error": f"{type(exc).__name__}: {exc}"}
@@ -230,7 +235,4 @@ def validate_strategy(base_config, space, periods, *, search=None, walk_forward=
                                           **evaluate(config, splits["validation"])})
     if bootstrap is not None:
         report["validation_bootstrap"] = evaluate(selected, splits["validation"], include_bootstrap=True)
-    if evaluate_final:
-        final_inputs = _final_inputs(base_config, inputs, _store, protocol_info, requested, selected)
-        report["final_test"] = evaluate(selected, splits["test"], snapshot=final_inputs)
     return report

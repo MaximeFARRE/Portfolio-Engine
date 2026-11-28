@@ -230,7 +230,7 @@ def recorded_comparison(records: Mapping[str, dict]) -> dict:
     This reads stored backtest histories; it never reloads or revises market data.
     Missing or incompatible histories are reported rather than intersected or filled.
     """
-    cash_weights, returns = {}, {}
+    cash_weights, returns, contexts = {}, {}, []
     currencies = set()
     for identifier, record in records.items():
         result = record.get("result") or {}
@@ -245,6 +245,12 @@ def recorded_comparison(records: Mapping[str, dict]) -> dict:
             except (TypeError, ValueError):
                 pass
         analytics = result.get("analytics") or {}
+        metadata = result.get("metadata") or {}
+        settings = analytics.get("metadata") or {}
+        contexts.append({key: (settings.get(key) if key in {"risk_free", "annualization"}
+                               else metadata.get(key)) for key in
+                         ("fee_rate", "benchmark", "price_fields", "input_hash_sha256",
+                          "risk_free", "annualization")})
         raw_returns = analytics.get("returns")
         currency = (result.get("metadata") or {}).get("currency")
         currencies.add(currency)
@@ -275,4 +281,19 @@ def recorded_comparison(records: Mapping[str, dict]) -> dict:
             reason = "At least two shared returns are required."
         else:
             correlation = pd.DataFrame(returns).dropna().corr()
-    return {"cash_weights": cash_weights, "correlation": correlation, "comparison_warning": reason}
+    provenance_warning = None
+    if len(contexts) > 1:
+        different = [key for key in ("fee_rate", "benchmark", "risk_free", "annualization")
+                     if any(context[key] != contexts[0][key] for context in contexts[1:])]
+        same_fields = all(context["price_fields"] == contexts[0]["price_fields"] for context in contexts[1:])
+        if not same_fields:
+            different.append("price_fields")
+        if same_fields and any(context["input_hash_sha256"] != contexts[0]["input_hash_sha256"]
+                               for context in contexts[1:]):
+            different.append("input_hash_sha256")
+        if different:
+            provenance_warning = "Conventions or input provenance differ: " + ", ".join(different)
+        elif any(context["input_hash_sha256"] is None for context in contexts):
+            provenance_warning = "Input provenance is incomplete."
+    return {"cash_weights": cash_weights, "correlation": correlation, "comparison_warning": reason,
+            "provenance_warning": provenance_warning}

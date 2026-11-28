@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Play, Plus, X, RefreshCw } from "lucide-react";
 import type { Data } from "plotly.js";
 import {
@@ -14,6 +14,7 @@ import {
   type SingleOptimization,
 } from "../../api/client";
 import SeriesSearch from "../../components/SeriesSearch";
+import DateRange from "../../components/DateRange";
 import { PercentInput } from "../../components/PercentInput";
 import { Button } from "../../components/ui/button";
 import { number, object } from "../experiments/data";
@@ -40,13 +41,14 @@ const colors = [
   "#b6d776",
   "#cf91af",
 ];
-type Props = { onBacktest: (record: Experiment) => void };
+type Props = { onBacktest: (record: Experiment) => void; initialId?: string };
 const plot = (data: Partial<Data>[], xPercent = false) => (
   <Suspense fallback={<p className="no-data">Chargement du graphique…</p>}>
     <Chart data={data} height={300} percent xPercent={xPercent} />
   </Suspense>
 );
-export default function Optimizer({ onBacktest }: Props) {
+export default function Optimizer({ onBacktest, initialId = "" }: Props) {
+  const cache = useRef(new Map<string, Experiment>());
   const [methods, setMethods] = useState<Method[]>([]);
   const [chosen, setChosen] = useState<Method[]>(["min_variance"]);
   const [mode, setMode] = useState<"single" | "historical">("single");
@@ -77,7 +79,8 @@ export default function Optimizer({ onBacktest }: Props) {
   const [fees, setFees] = useState(0);
   const [benchmark, setBenchmark] = useState("");
   const [list, setList] = useState<Experiment[]>([]);
-  const [primary, setPrimary] = useState("");
+  const [query, setQuery] = useState("");
+  const [primary, setPrimary] = useState(initialId);
   const [compare, setCompare] = useState<string[]>([]);
   const [records, setRecords] = useState<Experiment[]>([]);
   const [loadError, setLoadError] = useState("");
@@ -97,29 +100,36 @@ export default function Optimizer({ onBacktest }: Props) {
   }, []);
   useEffect(() => {
     let active = true;
-    listOptimizations()
+    const timer = setTimeout(() => listOptimizations(query)
       .then((r) => {
         if (active) {
           setList(r);
           setPrimary((id) =>
-            r.some((x) => x.id === id) ? id : (r[0]?.id ?? ""),
+            id || r[0]?.id || "",
           );
         }
       })
       .catch((e) => {
         if (active) setLoadError(e.message);
-      });
+      }), query ? 250 : 0);
     return () => {
       active = false;
+      clearTimeout(timer);
     };
-  }, [reload]);
+  }, [reload, query]);
   const key = [primary, ...compare.filter((id) => id !== primary)]
     .filter(Boolean)
     .join(",");
   useEffect(() => {
     if (!key) return;
     let active = true;
-    Promise.all(key.split(",").map(getExperiment))
+    Promise.all(key.split(",").map(async (id) => {
+      const cached = cache.current.get(id);
+      if (cached) return cached;
+      const record = await getExperiment(id);
+      cache.current.set(id, record);
+      return record;
+    }))
       .then((r) => {
         if (active) {
           setRecords(r);
@@ -240,6 +250,7 @@ export default function Optimizer({ onBacktest }: Props) {
           `${name.trim()} · ${labels[method]}`,
           config,
         );
+        cache.current.set(record.id, record);
         if (!first) first = record.id;
       } catch (e) {
         failures.push(
@@ -477,22 +488,7 @@ export default function Optimizer({ onBacktest }: Props) {
               </div>
             </div>
             <div className="form-grid three">
-              <label>
-                Début
-                <input
-                  type="date"
-                  value={start}
-                  onChange={(e) => setStart(e.target.value)}
-                />
-              </label>
-              <label>
-                Fin
-                <input
-                  type="date"
-                  value={end}
-                  onChange={(e) => setEnd(e.target.value)}
-                />
-              </label>
+              <DateRange start={start} end={end} onStart={setStart} onEnd={setEnd} />
               <label>
                 Devise
                 <input
@@ -744,11 +740,14 @@ export default function Optimizer({ onBacktest }: Props) {
               <button
                 className="icon-button"
                 aria-label="Actualiser les optimisations"
-                onClick={() => setReload((x) => x + 1)}
+                onClick={() => { cache.current.clear(); setReload((x) => x + 1); }}
               >
                 <RefreshCw size={16} />
               </button>
             </div>
+            <label>Rechercher une optimisation
+              <input value={query} onChange={(e) => setQuery(e.target.value)} />
+            </label>
             <div className="optimization-list">
               {list.map((r) => (
                 <div className="library-item" key={r.id}>
@@ -803,6 +802,7 @@ export default function Optimizer({ onBacktest }: Props) {
                   <div>
                     <div className="breadcrumb">RÉSULTAT / {selected.id}</div>
                     <h2>{selected.name}</h2>
+                    <a href={`#optimizer/${selected.id}`}>Lien vers cette optimisation</a>
                     <div className="detail-meta">
                       <span className="badge">
                         {isHistorical
@@ -923,22 +923,8 @@ export default function Optimizer({ onBacktest }: Props) {
                         résultat sera enregistré comme backtest.
                       </p>
                       <div className="form-grid three">
-                        <label>
-                          Début du backtest
-                          <input
-                            type="date"
-                            value={backtestStart}
-                            onChange={(e) => setBacktestStart(e.target.value)}
-                          />
-                        </label>
-                        <label>
-                          Fin du backtest
-                          <input
-                            type="date"
-                            value={backtestEnd}
-                            onChange={(e) => setBacktestEnd(e.target.value)}
-                          />
-                        </label>
+                        <DateRange start={backtestStart} end={backtestEnd} suffix=" du backtest"
+                          onStart={setBacktestStart} onEnd={setBacktestEnd} />
                         <label>
                           Frais du backtest (%)
                           <PercentInput

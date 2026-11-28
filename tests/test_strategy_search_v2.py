@@ -28,29 +28,28 @@ def setup_prices(market_prices, research_db):
 
 def test_grid_is_complete_and_test_only_selected_once(setup_prices):
     _, calls = setup_prices
-    result = search_strategies(BASE, SPACE, PERIODS, objectives=['cagr', 'max_drawdown'], evaluate_test=True)
+    result = search_strategies(BASE, SPACE, PERIODS, objectives=['cagr', 'max_drawdown'])
     assert len(result['trials']) == 4
     assert [x['status'] for x in result['trials']].count('failed') == 1
     assert len(result['heatmap_cells']) == 3
     assert len(result['sensitivity']) == 4
     assert result['selected'] in result['pareto']
-    assert result['final_test']['metadata']['coverage']['first'] == PERIODS['test'][0]
-    assert len(calls) == 4
-    assert [args[1:] for args in calls] == [("2020-01-01", "2020-04-30")] * 2 + [tuple(PERIODS["test"])] * 2
+    assert result['final_test'] is None
+    assert [args[1:] for args in calls] == [("2020-01-01", "2020-04-30")] * 2
 
 
 def test_final_period_cannot_change_selection(setup_prices, tmp_path):
     from portfolio_engine.strategy_lab.runs import ExperimentStore
     prices, _ = setup_prices
-    before = search_strategies(BASE, SPACE, PERIODS, objectives=['cagr'], evaluate_test=True, protocol='before')
+    before = search_strategies(BASE, SPACE, PERIODS, objectives=['cagr'], protocol='before')
     mask = prices.index >= '2020-05-01'
     prices.loc[mask, 'A'] *= np.linspace(1, .2, mask.sum())
-    after = search_strategies(BASE, SPACE, PERIODS, objectives=['cagr'], evaluate_test=True, protocol='after',
+    after = search_strategies(BASE, SPACE, PERIODS, objectives=['cagr'], protocol='after',
                               _store=ExperimentStore(tmp_path / 'independent.db'))
     assert before['selected'] == after['selected']
     assert before['ranking'] == after['ranking']
     assert before['trials'] == after['trials']
-    assert before['final_test']['metrics']['total_return'] != after['final_test']['metrics']['total_return']
+    assert before['final_test'] is None and after['final_test'] is None
 
 
 def test_optuna_seed_reproduces_choices_and_selection(setup_prices):

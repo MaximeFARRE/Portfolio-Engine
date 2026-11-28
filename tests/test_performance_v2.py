@@ -176,3 +176,17 @@ def test_recorded_comparison_rejects_missing_returns_and_currencies():
     returns = {"2020-01-01": None, "2020-01-02": .01, "2020-01-03": None, "2020-01-04": .02}
     assert "missing observations" in recorded_comparison({"a": run("USD", returns), "b": run("USD", returns)})["comparison_warning"]
     assert "Currencies" in recorded_comparison({"a": run("USD", returns), "b": run("EUR", returns)})["comparison_warning"]
+
+
+def test_recorded_comparison_reports_different_fees_and_provenance():
+    from portfolio_engine.strategy_lab.analytics import recorded_comparison
+    base = {"result": {"nav": {"2024-01-01": 100, "2024-01-02": 110, "2024-01-03": 99},
+                       "cash": {"2024-01-01": 0, "2024-01-02": 0, "2024-01-03": 0},
+                       "metadata": {"currency": "USD", "fee_rate": .001, "price_fields": {"A": "adjusted_close"},
+                                    "input_hash_sha256": "first"},
+                       "analytics": {"returns": {"2024-01-01": None, "2024-01-02": .1, "2024-01-03": -.1},
+                                     "metadata": {"risk_free": 0, "annualization": 252}}}}
+    other = deepcopy(base)
+    other["result"]["metadata"].update(fee_rate=.002, input_hash_sha256="second")
+    warning = recorded_comparison({"a": base, "b": other})["provenance_warning"]
+    assert "fee_rate" in warning and "input_hash_sha256" in warning

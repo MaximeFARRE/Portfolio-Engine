@@ -116,12 +116,12 @@ def _development_inputs(config, ranges):
                                    config.get("allow_index_proxy", False), config.get("expected_sessions"))
 
 
-def _research_protocol(store, name, bounds, *, opening):
+def _research_protocol(store, name, bounds, *, opening, development=None):
     from portfolio_engine.strategy_lab.runs import ExperimentStore, ProtocolConflict
 
     store = ExperimentStore() if store is None else store
     dates = [bound.isoformat() for bound in bounds]
-    protocol = store.register_protocol(name, dates)
+    protocol = store.register_protocol(name, dates, development=development)
     if opening and protocol["consumed_at"] is not None:
         raise ProtocolConflict(f"Final test already consumed for research protocol {name!r}")
     return store, protocol
@@ -129,9 +129,14 @@ def _research_protocol(store, name, bounds, *, opening):
 
 def _final_inputs(config, development, store, protocol, ranges, candidate):
     start, end = (bound.isoformat() for bound in ranges["test"])
+    next_day_date = ranges["validation"][1] + timedelta(days=1)
+    if next_day_date < ranges["test"][0]:
+        gap_end = ranges["test"][0] - timedelta(days=1)
+        store.register_protocol(protocol["name"], [start, end],
+                                development=[next_day_date.isoformat(), gap_end.isoformat()])
     protocol.update(store.register_protocol(protocol["name"], [start, end], candidate=candidate))
     # Read only after consumption. Include any intervening sessions for causal warmup.
-    next_day = (ranges["validation"][1] + timedelta(days=1)).isoformat()
+    next_day = next_day_date.isoformat()
     final = development.read(next_day, end, config.get("expected_sessions"))
     return data.MarketInputs(pd.concat([development.levels, final.levels]), development.series,
                              development.fields, development.calendar_verified)
@@ -150,7 +155,7 @@ def search_strategies(base_config: dict, space: dict, periods: dict, *, objectiv
                       seed: int = 0, risk_free: float = 0.0, annualization: int = 252,
                       evaluate_test: bool = False, protocol: str = 'default',
                       _store=None, _inputs=None, _research_returns=None) -> dict:
-    """Search research/validation only; evaluate one selected candidate on test.
+    """Search research and validation without reading the final test.
 
     Splits start in cash with earlier frozen observations available for warmup.
     The final period is sealed in the experiment registry before loading data.
@@ -162,6 +167,8 @@ def search_strategies(base_config: dict, space: dict, periods: dict, *, objectiv
         raise ValueError('Use study periods and a reproducible strategy rule')
     if type(evaluate_test) is not bool:
         raise ValueError('evaluate_test must be a boolean')
+    if evaluate_test:
+        raise ValueError('Open the final test from a saved validation')
     if method not in {'grid', 'optuna'}:
         raise ValueError('method must be grid or optuna')
     objectives = list(objectives or ['sharpe'])
@@ -178,10 +185,11 @@ def search_strategies(base_config: dict, space: dict, periods: dict, *, objectiv
     protocol_info = None
     capture_charts = _inputs is None
     if _inputs is None:
-        _store, protocol_info = _research_protocol(_store, protocol, ranges['test'], opening=evaluate_test)
+        development = [base_config.get('warmup_start') or ranges['research'][0].isoformat(),
+                       ranges['validation'][1].isoformat()]
+        _store, protocol_info = _research_protocol(_store, protocol, ranges['test'], opening=False,
+                                                   development=development)
         _inputs = _development_inputs(base_config, ranges)
-    elif evaluate_test:
-        raise ValueError("A nested development search cannot open a final period")
     records, provenance = [], {}
     keys = list(space)
 
@@ -257,18 +265,6 @@ def search_strategies(base_config: dict, space: dict, periods: dict, *, objectiv
     ranking = sorted(eligible, key=lambda x: (x['worst_rank'], x['id']))
     frontier_ids = {x['id'] for x in frontier}
     selection = next((x for x in ranking if x['id'] in frontier_ids), None)
-    final = None
-    if selection is not None and evaluate_test:
-        candidate = _candidate(base_config, selection['parameters'])
-        start, end = ranges['test']
-        final_inputs = _final_inputs(base_config, _inputs, _store, protocol_info, ranges, candidate)
-        try:
-            result = _run_candidate(candidate, start.isoformat(), end.isoformat(), final_inputs)
-            metrics, _ = _study_metrics(result, risk_free=risk_free, annualization=annualization)
-            final = {'metrics': metrics, 'metadata': {key: value for key, value in result.metadata.items() if key != 'decisions'},
-                     'constraint_checks': [{'rule': rule, 'satisfied': _satisfies(metrics, rule)} for rule in constraints]}
-        except (ValueError, TypeError, KeyError, RuntimeError, ArithmeticError) as exc:
-            final = {'error': f'{type(exc).__name__}: {exc}'}
     sensitivity = []
     for key in keys:
         for choice in space[key]:
@@ -285,7 +281,7 @@ def search_strategies(base_config: dict, space: dict, periods: dict, *, objectiv
             'objectives': {x: DIRECTIONS[x] for x in objectives}, 'constraints': constraints,
             'trials': records, 'ranking': [x['id'] for x in ranking],
             'pareto': [x['id'] for x in frontier], 'selected': None if selection is None else selection['id'],
-            'final_test': final, 'evaluate_test': evaluate_test, 'provenance': provenance, 'protocol': protocol_info,
+            'final_test': None, 'evaluate_test': evaluate_test, 'provenance': provenance, 'protocol': protocol_info,
             'heatmap_cells': cells, 'sensitivity': sensitivity,
             'duration_seconds': perf_counter() - started,
             'limitations': ['Fresh-cash splits; warmup uses earlier frozen observations.',
