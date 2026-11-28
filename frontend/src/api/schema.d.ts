@@ -251,6 +251,7 @@ export interface components {
         AllocationGrid: {
             /** Step */
             step: number;
+            /** Max Assets */
             max_assets?: number | null;
             /** Assets */
             assets?: {
@@ -314,6 +315,12 @@ export interface components {
             allow_index_proxy: boolean;
             /** Expected Sessions */
             expected_sessions?: string[] | null;
+            /**
+             * Calendar Policy
+             * @default strict
+             * @enum {string}
+             */
+            calendar_policy: "strict" | "intersection";
             /** Benchmark */
             benchmark?: string | null;
             /**
@@ -522,6 +529,12 @@ export interface components {
             allow_index_proxy: boolean;
             /** Expected Sessions */
             expected_sessions?: string[] | null;
+            /**
+             * Calendar Policy
+             * @default strict
+             * @enum {string}
+             */
+            calendar_policy: "strict" | "intersection";
             /** Benchmark */
             benchmark?: string | null;
             /**
@@ -920,6 +933,12 @@ export interface components {
             /** Expected Sessions */
             expected_sessions?: string[] | null;
             /**
+             * Calendar Policy
+             * @default strict
+             * @enum {string}
+             */
+            calendar_policy: "strict" | "intersection";
+            /**
              * Mode
              * @default single
              * @constant
@@ -1006,6 +1025,12 @@ export interface components {
             allow_index_proxy: boolean;
             /** Expected Sessions */
             expected_sessions?: string[] | null;
+            /**
+             * Calendar Policy
+             * @default strict
+             * @enum {string}
+             */
+            calendar_policy: "strict" | "intersection";
             /** Benchmark */
             benchmark?: string | null;
             /**

@@ -4,7 +4,6 @@ import {
   AlertTriangle,
   BarChart3,
   ChevronRight,
-  CircleHelp,
   Database,
   FlaskConical,
   Layers3,
@@ -37,40 +36,24 @@ const date = (value: string) =>
     month: "short",
     year: "numeric",
   });
+type View = "lab" | "optimizer" | "search" | "robustness";
+function parseHash(hash: string): { view: View; id: string } {
+  const id = hash.split("/")[1] ?? "";
+  if (hash.startsWith("#robustness")) return { view: "robustness", id };
+  if (hash.startsWith("#optimizer")) return { view: "optimizer", id };
+  if (hash.startsWith("#strategy-search")) return { view: "search", id };
+  return { view: "lab", id: hash.startsWith("#experiences/") ? id : "" };
+}
 function App() {
-  const [view, setView] = useState<
-    "lab" | "optimizer" | "search" | "robustness"
-  >(() =>
-    window.location.hash.startsWith("#robustness")
-      ? "robustness"
-      : window.location.hash.startsWith("#optimizer")
-        ? "optimizer"
-        : window.location.hash.startsWith("#strategy-search")
-          ? "search"
-          : "lab",
-  );
-  useEffect(() => {
-    const update = () =>
-      setView(
-        window.location.hash.startsWith("#robustness")
-          ? "robustness"
-          : window.location.hash.startsWith("#optimizer")
-            ? "optimizer"
-            : window.location.hash.startsWith("#strategy-search")
-              ? "search"
-              : "lab",
-      );
-    window.addEventListener("hashchange", update);
-    return () => window.removeEventListener("hashchange", update);
-  }, []);
+  const [route, setRoute] = useState(() => parseHash(window.location.hash));
+  const view = route.view;
   const [builder, setBuilder] = useState<{
     draft: Experiment | null;
     duplicate: boolean;
   } | null>(null);
   const [libraryOpen, setLibraryOpen] = useState(true);
   const [items, setItems] = useState<Experiment[]>([]);
-  const initialId = window.location.hash.split("/")[1] ?? "";
-  const [selected, setSelected] = useState(view === "lab" ? initialId : "");
+  const [selected, setSelected] = useState(view === "lab" ? route.id : "");
   const [detail, setDetail] = useState<Experiment | null>(null);
   const loaded = useRef<Experiment | null>(null);
   const [query, setQuery] = useState("");
@@ -85,12 +68,13 @@ function App() {
   const [refresh, setRefresh] = useState(0);
   useEffect(() => {
     const update = () => {
-      const match = window.location.hash.match(/^#experiences\/([a-f0-9]{32})$/);
-      if (match && match[1] !== selected) {
-        const cached = loaded.current?.id === match[1] ? loaded.current : null;
+      const next = parseHash(window.location.hash);
+      setRoute(next);
+      if (next.view === "lab" && /^[a-f0-9]{32}$/.test(next.id) && next.id !== selected) {
+        const cached = loaded.current?.id === next.id ? loaded.current : null;
         setDetail(cached);
         setDetailStatus(cached ? "ok" : "loading");
-        setSelected(match[1]);
+        setSelected(next.id);
       }
     };
     window.addEventListener("hashchange", update);
@@ -132,7 +116,6 @@ function App() {
       active = false;
     };
   }, [selected, refresh, view]);
-  const filtered = items;
   const metadata = object(object(detail?.result).metadata);
   const isBacktest = detail?.kind === "backtest";
   return (
@@ -154,10 +137,7 @@ function App() {
           <a
             className={view === "lab" ? "nav-active" : ""}
             href="#experiences"
-            onClick={() => {
-              setView("lab");
-              setBuilder(null);
-            }}
+            onClick={() => setBuilder(null)}
           >
             <FlaskConical size={17} /> Strategy Lab{" "}
             <ChevronRight size={14} className="nav-arrow" />
@@ -165,14 +145,12 @@ function App() {
           <a
             className={view === "optimizer" ? "nav-active" : ""}
             href="#optimizer"
-            onClick={() => setView("optimizer")}
           >
             <PieChart size={17} /> Portfolio Optimizer
           </a>
           <a
             className={view === "search" ? "nav-active" : ""}
             href="#strategy-search"
-            onClick={() => setView("search")}
           >
             <SlidersHorizontal size={17} /> Strategy Optimizer
           </a>
@@ -208,25 +186,24 @@ function App() {
             <b>{{ lab: "Strategy Lab", optimizer: "Portfolio Optimizer", search: "Strategy Optimizer", robustness: "Robustness Lab" }[view]}</b>
           </div>
           <div className="top-right">
-            <span className="live-dot" /> LOCAL WORKSPACE{" "}
-            <CircleHelp size={17} />
+            <span className="live-dot" /> LOCAL WORKSPACE
           </div>
         </header>
         <div className="content">
           {view === "robustness" ? (
-            <Robustness initialId={initialId} />
+            <Robustness initialId={route.id} />
           ) : view === "search" ? (
             <StrategySearch
-              initialId={initialId}
+              initialId={route.id}
               onCreateStrategy={() => {
                 window.location.hash = "experiences";
-                setView("lab");
+                setRoute({ view: "lab", id: "" });
                 setBuilder({ draft: null, duplicate: false });
               }}
             />
           ) : view === "optimizer" ? (
             <Optimizer
-              initialId={initialId}
+              initialId={route.id}
               onBacktest={(record) => {
                 setSelected(record.id);
                 setBuilder(null);
@@ -236,7 +213,7 @@ function App() {
                 setDetailStatus("ok");
                 setLibraryKind("backtest");
                 setRefresh((x) => x + 1);
-                setView("lab");
+                setRoute({ view: "lab", id: record.id });
               }}
             />
           ) : builder ? (
@@ -336,10 +313,10 @@ function App() {
                     </div>
                     <div className="list-caption">
                       <span>RÉSULTATS ENREGISTRÉS</span>
-                      <span>{filtered.length}</span>
+                      <span>{items.length}</span>
                     </div>
                     <div className="experiment-list">
-                      {filtered.map((item) => (
+                      {items.map((item) => (
                         <div className="library-item" key={item.id}>
                           {libraryKind === "backtest" && (
                             <label className="compare-check">
@@ -389,9 +366,9 @@ function App() {
                           </button>
                         </div>
                       ))}
-                      {status === "ok" && !filtered.length && (
+                      {status === "ok" && !items.length && (
                         <p className="list-empty">
-                          {items.length
+                          {query
                             ? "Aucun résultat pour cette recherche."
                             : "Aucune expérience enregistrée."}
                         </p>

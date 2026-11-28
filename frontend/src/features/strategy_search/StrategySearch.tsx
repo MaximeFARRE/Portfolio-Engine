@@ -39,6 +39,7 @@ const choices = Object.keys(objectiveLabels) as Objective[];
 const baseDefault = (): StudyBase => ({
   currency: "USD",
   allow_index_proxy: false,
+  calendar_policy: "strict",
   fee_rate: 0,
   initial_cash: 1000000,
   initial_weights: {},
@@ -497,7 +498,7 @@ export default function StrategySearch({
     }
   };
   return (
-    <div className="strategy-search">
+    <div>
       <div className="builder-top">
         <div>
           <div className="eyebrow">
@@ -689,14 +690,18 @@ export default function StrategySearch({
                   </label>}
                   <button
                     aria-label={`Retirer ${id}`}
-                    onClick={() =>
+                    onClick={() => {
                       setBase((b) => {
                         const weights = { ...b.initial_weights };
                         delete weights[id];
-                        setWeightBounds((old) => { const next = {...old}; delete next[id]; return next; });
                         return { ...b, initial_weights: weights };
-                      })
-                    }
+                      });
+                      setWeightBounds((old) => {
+                        const next = { ...old };
+                        delete next[id];
+                        return next;
+                      });
+                    }}
                   >
                     <X size={15} />
                   </button>
@@ -902,7 +907,6 @@ export default function StrategySearch({
                     {[
                       ...choices,
                       "total_return",
-                      "volatility",
                       "fees",
                       "max_exposure",
                       "min_exposure",
@@ -1190,6 +1194,7 @@ export default function StrategySearch({
                                 t.validation?.[m],
                                 [
                                   "cagr",
+                                  "volatility",
                                   "max_drawdown",
                                   "turnover",
                                   "turnover_annualized",

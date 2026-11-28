@@ -90,6 +90,7 @@ export default function Optimizer({ onBacktest, initialId = "" }: Props) {
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState("");
   const [messages, setMessages] = useState<string[]>([]);
+  const [messageKind, setMessageKind] = useState<"ok" | "error">("error");
   const [backtestStart, setBacktestStart] = useState("");
   const [backtestEnd, setBacktestEnd] = useState("");
   const [backtestFees, setBacktestFees] = useState(0);
@@ -170,6 +171,7 @@ export default function Optimizer({ onBacktest, initialId = "" }: Props) {
   const isHistorical = selectedConfig.mode === "historical";
   const saveRuns = async () => {
     setMessages([]);
+    setMessageKind("error");
     if (!name.trim() || !start || !end || assets.length < 2 || !chosen.length) {
       setMessages([
         "Indiquez un nom, deux actifs, les dates et au moins une méthode.",
@@ -214,6 +216,7 @@ export default function Optimizer({ onBacktest, initialId = "" }: Props) {
           end,
           currency,
           allow_index_proxy: proxy,
+          calendar_policy: "strict" as const,
           method,
           min_weights: min,
           max_weights: max,
@@ -261,6 +264,7 @@ export default function Optimizer({ onBacktest, initialId = "" }: Props) {
     }
     setBusy(false);
     setProgress("");
+    setMessageKind(failures.length ? "error" : "ok");
     setMessages(
       failures.length ? failures : ["Optimisation(s) enregistrée(s)."],
     );
@@ -271,6 +275,7 @@ export default function Optimizer({ onBacktest, initialId = "" }: Props) {
   const backtest = async () => {
     if (!selected) return;
     setMessages([]);
+    setMessageKind("error");
     if (!backtestStart || !backtestEnd) {
       setMessages(["Indiquez la période du backtest."]);
       return;
@@ -295,6 +300,7 @@ export default function Optimizer({ onBacktest, initialId = "" }: Props) {
         end: backtestEnd,
         currency: String(selectedConfig.currency),
         allow_index_proxy: selectedConfig.allow_index_proxy === true,
+        calendar_policy: "strict",
         fee_rate: backtestFees,
         initial_cash: 1000000,
         strategy: {
@@ -393,7 +399,7 @@ export default function Optimizer({ onBacktest, initialId = "" }: Props) {
       {messages.length > 0 && (
         <div
           role="status"
-          className={`builder-alert ${messages.some((m) => m.includes("enregistrée")) ? "success" : "error"}`}
+          className={`builder-alert ${messageKind === "ok" ? "success" : "error"}`}
         >
           {messages.map((m, i) => (
             <p key={i}>{m}</p>

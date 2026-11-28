@@ -26,6 +26,7 @@ type Props = {
 const defaults = (): Backtest => ({
   currency: "USD",
   allow_index_proxy: false,
+  calendar_policy: "strict",
   initial_weights: {},
   start: "",
   end: "",

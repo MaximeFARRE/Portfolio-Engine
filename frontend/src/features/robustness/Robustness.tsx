@@ -282,8 +282,8 @@ export default function Robustness({ initialId = "" }: { initialId?: string }) {
     "turnover_annualized",
   ];
   return (
-    <div className="optimizer-page">
-      <div className="page-intro">
+    <div>
+      <div>
         <div>
           <div className="breadcrumb">STRATEGY LAB / ROBUSTNESS LAB</div>
           <h1>Robustness Lab</h1>
