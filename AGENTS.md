@@ -10,6 +10,7 @@ Construire un terminal financier modulaire, fiable et maintenable. Priorité : S
 - Supprimer le code, les tests et la documentation devenus obsolètes dans le périmètre modifié ; vérifier leurs usages avant suppression. Ne pas conserver deux chemins pour la même fonction sans raison explicite.
 - Ne pas refactoriser les modules non concernés. Si une tâche exige des modifications transversales inattendues, en identifier la cause et expliquer le choix avant d'étendre le périmètre.
 - La logique financière appartient au backend Python ; UI, CLI, API et futur MCP appellent les mêmes fonctions. Pas de calcul financier dupliqué dans ces interfaces.
+- Toute nouvelle option ou contrat traverse toute la chaîne en une fois (moteur, `api_models`, types OpenAPI `frontend/src/api/schema.d.ts`, tests). Pour les nouveaux modules et l'UI (réponses typées, indicateurs pilotés par le backend, composants courts sans framework CSS supplémentaire), suivre `docs/architecture.md`.
 - Ne pas ajouter de collecteur de données ni contourner les limites de la source. Ne jamais inventer des prix, des dates de disponibilité ou des résultats.
 - Pour tout calcul financier : vérifier les conventions, ajouter un test indépendant et couvrir les erreurs pertinentes. Aucun signal ne peut utiliser des informations indisponibles à la décision.
 - Exécuter les tests ciblés et les vérifications pertinentes. Ne pas prétendre avoir testé ce qui ne l'a pas été. Documenter uniquement les décisions ou interfaces qui changent.
