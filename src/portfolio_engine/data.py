@@ -176,7 +176,7 @@ def inspect_market(assets, currency, *, allow_index_proxy=False):
             status = None
         else:
             row = rows.iloc[0]
-            def clean(key):
+            def clean(key, row=row):
                 value = row.get(key)
                 if value is None or pd.isna(value):
                     return None

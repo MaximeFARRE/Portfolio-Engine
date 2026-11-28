@@ -61,6 +61,9 @@ def strategy_parameters(name, params):
     if not math.isfinite(threshold) or not math.isfinite(allocation) or not 0 <= allocation <= 1:
         raise ValueError("Invalid threshold or allocation")
     if name == "volatility_targeting":
+        ann = params["annualization"]
+        if type(ann) is not int or not 1 <= ann <= 366:
+            raise ValueError("annualization must be an integer between 1 and 366")
         target = float(params["target_volatility"])
         maximum = float(params["max_allocation"])
         if not math.isfinite(target) or target <= 0:

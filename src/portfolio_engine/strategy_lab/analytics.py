@@ -176,7 +176,12 @@ def analyze(result: BacktestResult, *, risk_free: float = 0.0,
         bench_min = bench_returns.rolling(rolling_window, min_periods=rolling_window).min()
         rolling_var = rolling_var.mask((bench_max - bench_min) <= 4 * np.finfo(float).eps * np.maximum(bench_max.abs(), bench_min.abs()), 0.0)
         rolling["beta"] = returns.rolling(rolling_window, min_periods=rolling_window).cov(bench_returns) / rolling_var.replace(0, np.nan)
-        rolling["tracking_error"] = (returns - bench_returns).rolling(rolling_window, min_periods=rolling_window).std(ddof=1) * np.sqrt(annualization)
+        active = returns - bench_returns
+        active_std = active.rolling(rolling_window, min_periods=rolling_window).std(ddof=1)
+        active_max = active.rolling(rolling_window, min_periods=rolling_window).max()
+        active_min = active.rolling(rolling_window, min_periods=rolling_window).min()
+        active_std = active_std.mask((active_max - active_min) <= 4 * np.finfo(float).eps * np.maximum(active_max.abs(), active_min.abs()), 0.0)
+        rolling["tracking_error"] = active_std * np.sqrt(annualization)
     return PerformanceAnalysis(metrics, base, drawdown, returns, monthly, annual, rolling,
                                result.weights.copy(), None if result.exposure is None else result.exposure.copy(),
                                benchmark_base, {**result.metadata, "risk_free": risk_free, "annualization": annualization,

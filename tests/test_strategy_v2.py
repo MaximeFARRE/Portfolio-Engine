@@ -136,3 +136,11 @@ def test_warmup_uses_only_prior_observations_and_does_not_trade_before_window(ma
     p.loc['2024-01-04':, 'A'] *= .5
     changed = run_backtest(**options)
     assert changed.metadata['decisions']['2024-01-04'] == result.metadata['decisions']['2024-01-04']
+
+
+def test_volatility_targeting_rejects_invalid_annualization():
+    from portfolio_engine.strategy_lab.strategies import strategy_parameters
+
+    for bad in (0, -1, True, "252", 367):
+        with pytest.raises(ValueError, match="annualization"):
+            strategy_parameters("volatility_targeting", {"annualization": bad})

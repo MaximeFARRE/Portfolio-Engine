@@ -64,10 +64,6 @@ class StrategySpec(Input):
         if self.params:
             if any(value is None and key != "absolute_window" for key, value in self.params.items()):
                 raise ValueError("Only absolute_window may be null")
-            if "annualization" in self.params:
-                value = self.params["annualization"]
-                if type(value) is not int or not 1 <= value <= 366:
-                    raise ValueError("annualization must be an integer between 1 and 366")
         strategy_parameters(self.name, self.params)
         return self
 
@@ -76,10 +72,10 @@ class Universe(Input):
     currency: Annotated[str, StringConstraints(pattern=r"^[A-Z]{3}$")]
     allow_index_proxy: bool = False
     expected_sessions: Annotated[list[IsoDate], Field(min_length=1, max_length=MAX_DAYS)] | None = None
+    calendar_policy: Literal["strict", "intersection"] = "strict"
 
 
 class Trading(Universe):
-    calendar_policy: Literal["strict", "intersection"] = "strict"
     benchmark: Name | None = None
     fee_rate: Fee = 0.0
     initial_cash: Positive = 1_000_000.0
@@ -350,7 +346,7 @@ def _check_study(config: SearchConfig | ValidateConfig):
         if config.space or base.strategy or base.allocation_optimizer or base.rebalance not in {"monthly", "quarterly", "yearly"}:
             raise ValueError("Allocation search requires fixed weights, periodic rebalancing and an empty space")
         count = (32 * (len(options.objectives or ["sharpe"]) + len(config.profiles or {}) + (len(options.objectives or []) > 1)) if options.method == "auto" else
-                 len(allocation_grid(list(base.initial_weights), config.allocation.model_dump(exclude_none=True))))
+                 len(allocation_grid(list(base.initial_weights), config.allocation.model_dump(exclude_none=True), node_limit=200_000)))
         trials = options.n_trials or count
         max_trials = 10000
     else:

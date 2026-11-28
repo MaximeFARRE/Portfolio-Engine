@@ -173,8 +173,16 @@ def optimize_returns(
         raise ValueError("Portfolio variance must be positive")
     volatility = float(np.sqrt(variance * annualization))
     contributions = weights * (cov @ weights) / np.sqrt(variance) * np.sqrt(annualization)
-    frontier = [{"weights": dict(zip(names, row.tolist())), "expected_return": float(row @ mean * annualization),
-                 "volatility": float(np.sqrt(row @ cov @ row * annualization))} for row in clean] if frontier_size else None
+    frontier = None
+    if frontier_size:
+        frontier = []
+        for row in clean:
+            row_variance = float(row @ cov @ row)
+            if not np.isfinite(row_variance) or row_variance <= 0:
+                raise ValueError("Portfolio variance must be positive")
+            frontier.append({"weights": dict(zip(names, row.tolist())),
+                             "expected_return": float(row @ mean * annualization),
+                             "volatility": float(np.sqrt(row_variance * annualization))})
     return OptimizationResult(dict(zip(names, weights.tolist())), float(weights @ mean * annualization), volatility,
                               dict(zip(names, contributions.tolist())),
                               {"method": method, "annualization": annualization, "risk_free": risk_free,
@@ -188,12 +196,14 @@ def optimize_returns(
 
 
 def optimize(assets: list[str], start: str, end: str, *, currency: str, method: str,
-             allow_index_proxy: bool = False, expected_sessions=None, **options) -> OptimizationResult:
+             allow_index_proxy: bool = False, expected_sessions=None,
+             calendar_policy: str = "strict", **options) -> OptimizationResult:
     """Optimize one Data Engine sample; this is in-sample descriptive research."""
     if len(set(assets)) != len(assets):
         raise ValueError("Assets must be unique")
     inputs = data.load_market_inputs(assets, start, end, currency,
-                                     allow_index_proxy=allow_index_proxy, expected_sessions=expected_sessions)
+                                     allow_index_proxy=allow_index_proxy, expected_sessions=expected_sessions,
+                                     calendar_policy=calendar_policy)
     result = optimize_returns(inputs.levels.pct_change(fill_method=None).iloc[1:], method, **options)
     result.metadata.update(inputs.provenance(start, end))
     result.metadata.update({"currency": currency,
@@ -206,7 +216,7 @@ def historical_backtest(assets: list[str], start: str, end: str, *, currency: st
                         allow_index_proxy: bool = False, benchmark: str | None = None,
                         fee_rate: float = 0.0, leverage: Mapping[str, float] | None = None,
                         initial_cash: float = 1_000_000.0, warmup_start=None, expected_sessions=None,
-                        _inputs: data.MarketInputs | None = None, **options):
+                        calendar_policy: str = "strict", _inputs: data.MarketInputs | None = None, **options):
     """Reoptimize using trailing, lagged returns and delegate execution to BT."""
     if availability != "assumed_next_session":
         raise ValueError("Historical optimization requires exploratory availability='assumed_next_session'")
@@ -232,7 +242,7 @@ def historical_backtest(assets: list[str], start: str, end: str, *, currency: st
     if pd.Timestamp(history_start) > pd.Timestamp(start):
         raise ValueError("Warmup must start on or before the simulation start")
     inputs = _inputs or data.load_market_inputs(assets, history_start, end, currency,
-                                               benchmark, allow_index_proxy, expected_sessions)
+                                               benchmark, allow_index_proxy, expected_sessions, calendar_policy)
     levels = inputs.window(history_start, end)
     returns = levels[assets].pct_change(fill_method=None)
     periods = levels.index.to_period({"monthly": "M", "quarterly": "Q", "yearly": "Y"}[frequency])
@@ -250,7 +260,8 @@ def historical_backtest(assets: list[str], start: str, end: str, *, currency: st
     if not decisions:
         raise ValueError("Insufficient history for any reoptimization")
     backtest = run_backtest(universe, start, end, currency=currency, benchmark=benchmark, decisions=decisions,
-                            fee_rate=fee_rate, initial_cash=initial_cash, leverage=factors, _inputs=inputs,
+                            fee_rate=fee_rate, initial_cash=initial_cash, leverage=factors,
+                            calendar_policy=calendar_policy, _inputs=inputs,
                             warmup_start=history_start, availability=availability)
     backtest.metadata.update({"optimization": {"method": method, "lookback": lookback,
                                                "frequency": frequency, "options": options},

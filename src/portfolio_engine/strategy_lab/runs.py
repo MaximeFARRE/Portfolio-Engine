@@ -184,6 +184,13 @@ def _summary(kind, result):
             trial = by_id.get(identifier, {})
             profiles[name] = {"id": identifier, "parameters": trial.get("parameters"),
                               "research": trial.get("research"), "validation": trial.get("validation")}
+        final = result["final_test"]
+        final_summary = (
+            {"period": final.get("period"),
+             "profiles": {name: _summary("backtest", item) for name, item in final["profiles"].items()}}
+            if isinstance(final, dict) and isinstance(final.get("profiles"), dict)
+            else (_summary("backtest", final) if final else None)
+        )
         return {"periods": study["periods"], "objectives": study["objectives"],
                 "risk_free": study["risk_free"], "annualization": study["annualization"],
                 "trial_count": len(study["trials"]), "selected_parameters": selected.get("parameters"),
@@ -191,7 +198,7 @@ def _summary(kind, result):
                 "protocol": result.get("protocol"),
                 "trial_statuses": dict(Counter(trial["status"] for trial in study["trials"])),
                 "research": selected.get("research"), "validation": selected.get("validation"),
-                "final_test": _summary("backtest", final) if (final := result["final_test"]) else None}
+                "final_test": final_summary}
     if kind == "optimize" and "analytics" not in result:
         return {key: result[key] for key in ("weights", "expected_return", "volatility")}
     report = result if is_dataclass(result) else result.get("analytics", result)
@@ -450,8 +457,10 @@ class ExperimentStore:
                 bounds = result["study"]["periods"][phase]
                 backtest = _run_candidate(candidate, *bounds, inputs)
                 analysis = analyze(backtest, **{k: options[k] for k in ("risk_free", "annualization") if k in options})
-                details[name][phase] = {"period": bounds, "backtest": json_ready(backtest),
-                                        "analytics": json_ready(analysis)}
+                details[name][phase] = {"metrics": analysis.metrics, "base_100": analysis.base_100,
+                                        "drawdown": analysis.drawdown, "period": bounds,
+                                        "metadata": analysis.metadata,
+                                        "backtest": json_ready(backtest), "analytics": json_ready(analysis)}
         result["study"]["selected_profiles"] = selections
         result["selected_configs"], result["profile_details"] = selected, details
         result.pop("profile_error", None)

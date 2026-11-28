@@ -269,7 +269,9 @@ def test_final_read_keeps_intersection_exclusions_and_protocol_seal(market_price
     validation = store.run("validate", config)
     assert all(end == "2021-12-31" for _, _, end in calls)
     frozen = store.freeze_profiles(validation["id"], {"profile": 1})
+    assert frozen["result"]["profile_details"]["profile"]["validation"]["metrics"]["cagr"] is not None
     final = store.open_final(frozen["id"])
+    assert final["summary"]["final_test"]["profiles"]["profile"]["metrics"]["cagr"] is not None
     coverage = final["result"]["final_test"]["profiles"]["profile"]["metadata"]["coverage"]
     assert coverage["calendar_exclusions"]["B"] == ["2020-02-03", "2022-02-03"]
     with pytest.raises(ProtocolConflict):

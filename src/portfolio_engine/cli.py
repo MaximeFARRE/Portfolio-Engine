@@ -133,7 +133,7 @@ def main() -> None:
                 result = execute(args.command, config, details=args.details)
                 output = json_ready(result if args.details else summarize(args.command, result))
         print(json.dumps(output, allow_nan=False, separators=(",", ":")))
-    except (ValueError, TypeError, KeyError, RuntimeError, OSError, sqlite3.Error) as exc:
+    except (ValueError, TypeError, KeyError, RuntimeError, ArithmeticError, OSError, sqlite3.Error) as exc:
         parser.exit(1, f"error: {exc}\n")
 
 

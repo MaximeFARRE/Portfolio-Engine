@@ -333,7 +333,7 @@ def test_recorded_analytics_endpoint(client, prices):
 def test_historical_optimization_is_available_to_recorded_analytics(client, prices):
     config = {"mode": "historical", "assets": ["Z", "A"], "currency": "USD",
               "start": BACKTEST["start"], "end": BACKTEST["end"], "method": "equal_weight",
-              "lookback": 10, "availability": "assumed_next_session"}
+              "lookback": 10, "availability": "assumed_next_session", "calendar_policy": "intersection"}
     response = client.post(f"{API}/runs", json={"kind": "optimize", "config": config})
     assert response.status_code == 201, response.text
     identifier = response.json()["id"]
@@ -342,5 +342,6 @@ def test_historical_optimization_is_available_to_recorded_analytics(client, pric
     assert report.json()["cash_weights"][identifier]
     single = client.post(f"{API}/runs", json={"kind": "optimize", "config": {
         "assets": ["Z", "A"], "currency": "USD", "start": BACKTEST["start"],
-        "end": BACKTEST["end"], "method": "equal_weight"}})
+        "end": BACKTEST["end"], "method": "equal_weight", "calendar_policy": "intersection"}})
+    assert single.status_code == 201, single.text
     assert client.post(f"{API}/experiments/analytics", json={"ids": [single.json()["id"]]}).status_code == 422

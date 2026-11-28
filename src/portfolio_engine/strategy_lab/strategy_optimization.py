@@ -66,8 +66,12 @@ def _allocation_nav(prices, weights, *, frequency, fee_rate):
     return nav, fees
 
 
-def allocation_grid(assets, spec, *, limit=10000, node_limit=None):
-    """Enumerate bounded integer compositions, pruning infeasible partial allocations."""
+class _GridBudgetExceeded(ValueError):
+    """Exact allocation grid enumeration exceeded its candidate or node budget."""
+
+
+def _parse_allocation_spec(assets, spec):
+    """Parse and validate allocation grid step, asset bounds and class bounds once."""
     try:
         step = Decimal(str(spec['step']))
         if not step.is_finite() or step <= 0 or step > 1 or Decimal(1) % step:
@@ -97,21 +101,28 @@ def allocation_grid(assets, spec, *, limit=10000, node_limit=None):
             if not members or len(set(members)) != len(members) or set(members) - set(assets):
                 raise ValueError(f'Invalid assets in class {name}')
             lo, hi = interval(rule)
-            class_rules.append((set(members), lo, hi))
+            class_rules.append(([assets.index(a) for a in members], lo, hi))
     except (KeyError, TypeError, InvalidOperation, ArithmeticError) as exc:
         raise ValueError('Invalid allocation grid') from exc
+    return step, units, asset_bounds, max_assets, class_rules
+
+
+def allocation_grid(assets, spec, *, limit=10000, node_limit=None):
+    """Enumerate bounded integer compositions, pruning infeasible partial allocations."""
+    step, units, asset_bounds, max_assets, class_rules = _parse_allocation_spec(assets, spec)
+    class_sets = [(set(indices), lo, hi) for indices, lo, hi in class_rules]
     output = []
     visits = 0
     def visit(index, remaining, chosen):
         nonlocal visits
         visits += 1
         if node_limit is not None and visits > node_limit:
-            raise ValueError('Allocation grid exceeds enumeration budget')
+            raise _GridBudgetExceeded('Allocation grid exceeds enumeration budget')
         if index == len(assets):
             if remaining == 0:
                 output.append({a: float(step * n) for a, n in zip(assets, chosen)})
                 if len(output) > limit:
-                    raise ValueError(f'Allocation grid exceeds {limit} candidates')
+                    raise _GridBudgetExceeded(f'Allocation grid exceeds {limit} candidates')
             return
         low, high = asset_bounds[index]
         rest = asset_bounds[index + 1:]
@@ -122,9 +133,9 @@ def allocation_grid(assets, spec, *, limit=10000, node_limit=None):
             if sum(n > 0 for n in partial) + sum(lo > 0 for lo, _ in rest) > max_assets:
                 continue
             valid = True
-            for members, lo, hi in class_rules:
-                current = sum(n for a, n in zip(assets, partial) if a in members)
-                possible = [asset_bounds[j] for j in range(index + 1, len(assets)) if assets[j] in members]
+            for members, lo, hi in class_sets:
+                current = sum(n for idx, n in enumerate(partial) if idx in members)
+                possible = [asset_bounds[j] for j in range(index + 1, len(assets)) if j in members]
                 if current + sum(x[0] for x in possible) > hi or current + sum(x[1] for x in possible) < lo:
                     valid = False
                     break
@@ -136,35 +147,10 @@ def allocation_grid(assets, spec, *, limit=10000, node_limit=None):
     return output
 
 
-
 def _sample_allocations(assets, spec, seed, count=3000):
     """Bounded random compositions; every returned weight is feasible."""
     rng = np.random.default_rng(seed)
-    step = Decimal(str(spec['step']))
-    if not step.is_finite() or step <= 0 or step > 1 or Decimal(1) % step:
-        raise ValueError('Step must divide one exactly')
-    units = int(1 / step)
-    if units > 10000:
-        raise ValueError('Step is too small')
-    bounds = spec.get('assets') or {}
-    if set(bounds) - set(assets):
-        raise ValueError('Unknown asset in bounds')
-    groups = spec.get('classes') or {}
-    max_assets = spec.get('max_assets') or len(assets)
-    if type(max_assets) is not int or not 1 <= max_assets <= len(assets):
-        raise ValueError('Invalid max_assets')
-    def interval(rule):
-        lo, hi = Decimal(str(rule.get('min', 0))), Decimal(str(rule.get('max', 1)))
-        if not lo.is_finite() or not hi.is_finite() or not 0 <= lo <= hi <= 1:
-            raise ValueError('Invalid allocation bounds')
-        return int((lo / step).to_integral_value(rounding=ROUND_CEILING)), int((hi / step).to_integral_value(rounding=ROUND_FLOOR))
-    intervals = [interval(bounds.get(a, {})) for a in assets]
-    classes = []
-    for rule in groups.values():
-        members = rule.get('assets', [])
-        if not members or len(set(members)) != len(members) or set(members) - set(assets):
-            raise ValueError('Invalid class assets')
-        classes.append(([assets.index(a) for a in members], *interval(rule)))
+    _, units, intervals, max_assets, classes = _parse_allocation_spec(assets, spec)
     lower = np.array([x[0] for x in intervals]); upper = np.array([x[1] for x in intervals])
     def feasible(v):
         return (v.sum() == units and np.all(v >= lower) and np.all(v <= upper)
@@ -208,6 +194,8 @@ def _screen_allocations(inputs, ranges, assets, weights, base, risk_free, annual
         for phase in ('research', 'validation'):
             start, end = ranges[phase]
             prices = inputs.window(start.isoformat(), end.isoformat()).loc[:, assets]
+            if len(prices) < 2:
+                raise ValueError('At least two sessions are required for allocation screening')
             nav, fees = _allocation_nav(prices, chunk, frequency=base['rebalance'], fee_rate=base.get('fee_rate', 0))
             returns = pd.DataFrame(nav[1:] / nav[:-1] - 1)
             years = (prices.index[-1] - prices.index[0]).total_seconds() / (365.25 * 86400)
@@ -333,11 +321,10 @@ def _research_protocol(store, name, bounds, *, opening, development=None):
 def _final_inputs(config, development, store, protocol, ranges, candidate):
     start, end = (bound.isoformat() for bound in ranges["test"])
     next_day_date = ranges["validation"][1] + timedelta(days=1)
-    if next_day_date < ranges["test"][0]:
-        gap_end = ranges["test"][0] - timedelta(days=1)
-        store.register_protocol(protocol["name"], [start, end],
-                                development=[next_day_date.isoformat(), gap_end.isoformat()])
-    protocol.update(store.register_protocol(protocol["name"], [start, end], candidate=candidate))
+    gap = ([next_day_date.isoformat(), (ranges["test"][0] - timedelta(days=1)).isoformat()]
+           if next_day_date < ranges["test"][0] else None)
+    protocol.update(store.register_protocol(protocol["name"], [start, end],
+                                            candidate=candidate, development=gap))
     # Read only after consumption. Include any intervening sessions for causal warmup.
     next_day = next_day_date.isoformat()
     final = development.read(next_day, end, config.get("expected_sessions"))
@@ -398,7 +385,7 @@ def search_strategies(base_config: dict, space: dict, periods: dict, *, objectiv
         if set(profile) - {'objective', 'constraints'} or profile.get('objective') not in DIRECTIONS:
             raise ValueError('Invalid profile objective')
     for rule in constraints + [r for p in profiles.values() for r in p.get('constraints', [])]:
-        if set(rule) != {'metric', 'op', 'value'} or rule['metric'] not in CONSTRAINT_METRICS or rule['op'] not in {'<=', '>='} or not isinstance(rule['value'], (int, float)) or not math.isfinite(rule['value']):
+        if set(rule) != {'metric', 'op', 'value'} or rule['metric'] not in CONSTRAINT_METRICS or rule['op'] not in {'<=', '>='} or isinstance(rule['value'], bool) or not isinstance(rule['value'], (int, float)) or not math.isfinite(rule['value']):
             raise ValueError('Invalid financial constraint')
     if method == 'optuna' and (isinstance(n_trials, bool) or not isinstance(n_trials, int) or n_trials < 1):
         raise ValueError('Optuna needs a positive n_trials')
@@ -475,8 +462,7 @@ def search_strategies(base_config: dict, space: dict, periods: dict, *, objectiv
         try:
             initial = allocation_grid(assets, allocation, limit=3000, node_limit=200000)
             candidates = np.array([[row[a] for a in assets] for row in initial])
-        except ValueError as exc:
-            if 'exceeds' not in str(exc): raise
+        except _GridBudgetExceeded:
             rows, feasible, units = _sample_allocations(assets, allocation, seed)
             candidates = np.array(sorted(rows), dtype=float) / units
             sampled = True
