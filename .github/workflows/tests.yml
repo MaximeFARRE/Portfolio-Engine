@@ -33,6 +33,7 @@ jobs:
           export GIT_SSH_COMMAND="ssh -i $key_file -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$known_hosts"
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=url.ssh://git@github.com/.insteadOf GIT_CONFIG_VALUE_0=https://github.com/
           uv sync --locked --python 3.12.9
+      - run: uv run --locked ruff check src tests
       - run: uv run --locked pytest -q
       - name: Test future Pandas frequency behavior
         run: uv run --locked python -c 'import pandas as pd, pytest; pd.set_option("future.infer_freq_returns_offset", True); raise SystemExit(pytest.main(["-q"]))'

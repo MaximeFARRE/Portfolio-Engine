@@ -29,6 +29,7 @@ pe = "portfolio_engine.cli:main"
 dev = [
     "httpx2>=2,<3",
     "pytest>=8,<10",
+    "ruff>=0.17.6",
 ]
 
 [tool.uv.sources]
@@ -36,3 +37,10 @@ financial-data-engine = { git = "https://github.com/MaximeFARRE/Financial-Data-E
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/portfolio_engine"]
+
+[tool.ruff]
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["F", "B", "E4", "E7", "E9"]
+ignore = ["B905", "E701", "E702"]
