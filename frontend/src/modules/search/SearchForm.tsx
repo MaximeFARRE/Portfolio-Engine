@@ -11,7 +11,7 @@ import {
   type Strategy,
   type StudyBase,
 } from "../../api/client";
-import { object } from "../../ui/data";
+import { isPercentMetric, object } from "../../ui/data";
 import { Panel } from "../../ui/Panel";
 import { PercentInput } from "../../ui/PercentInput";
 import { SeriesSearch } from "../../ui/SeriesSearch";
@@ -52,8 +52,21 @@ const defaultBase = (): StudyBase => ({
   strategy: { name: "sma", frequency: "monthly", availability_lag: 1 },
 });
 
-function parseValues(path: string, text: string): (string | number | null)[] {
-  return text
+type RangeSpec = { min: number; max: number; step?: number };
+
+function parseValues(path: string, text: string): (string | number | null)[] | RangeSpec {
+  const trimmed = text.trim();
+  const rangeMatch = trimmed.match(/^(-?\d+(?:\.\d+)?)\.\.(-?\d+(?:\.\d+)?)(?::(\d+(?:\.\d+)?))?$/);
+  if (rangeMatch && path !== "strategy.frequency" && path !== "strategy.name") {
+    const min = Number(rangeMatch[1]);
+    const max = Number(rangeMatch[2]);
+    const step = rangeMatch[3] !== undefined ? Number(rangeMatch[3]) : undefined;
+    if (!Number.isFinite(min) || !Number.isFinite(max) || min >= max) {
+      throw new Error(`Plage invalide : ${trimmed}`);
+    }
+    return step === undefined ? { min, max } : { min, max, step };
+  }
+  return trimmed
     .split(",")
     .map((v) => v.trim())
     .filter(Boolean)
@@ -66,6 +79,18 @@ function parseValues(path: string, text: string): (string | number | null)[] {
     });
 }
 
+type ConstraintRow = { metric: MetricConstraint["metric"]; op: MetricConstraint["op"]; value: string };
+type ClassRow = { name: string; assets: string[]; min: number; max: number };
+type ProfileRow = { name: string; objective: Objective; constraints: ConstraintRow[] };
+
+function parseConstraintRow(r: ConstraintRow): MetricConstraint {
+  if (!r.value.trim() || !Number.isFinite(Number(r.value))) {
+    throw new Error("Chaque contrainte nécessite une valeur numérique.");
+  }
+  const raw = Number(r.value);
+  return { metric: r.metric, op: r.op, value: isPercentMetric(r.metric) ? raw / 100 : raw };
+}
+
 type FormState = {
   name: string;
   protocol: string;
@@ -76,8 +101,8 @@ type FormState = {
   allocationStep: number;
   maxAssets: number;
   weightBounds: Record<string, { min: number; max: number }>;
-  classesJson: string;
-  profilesJson: string;
+  classRules: ClassRow[];
+  profileRules: ProfileRow[];
   rebalance: "monthly" | "quarterly" | "yearly";
   method: "grid" | "optuna";
   nTrials: number;
@@ -86,7 +111,7 @@ type FormState = {
   objectives: Objective[];
   periods: Record<Period, [string, string]>;
   rows: { path: string; values: string }[];
-  rules: { metric: MetricConstraint["metric"]; op: MetricConstraint["op"]; value: string }[];
+  rules: ConstraintRow[];
 };
 
 const initialForm = (): FormState => ({
@@ -99,8 +124,8 @@ const initialForm = (): FormState => ({
   allocationStep: 0.05,
   maxAssets: 10,
   weightBounds: {},
-  classesJson: "{}",
-  profilesJson: "{}",
+  classRules: [],
+  profileRules: [],
   rebalance: "quarterly",
   method: "grid",
   nTrials: 8,
@@ -190,18 +215,28 @@ export function SearchForm({
         for (const row of form.rows) {
           if (!row.path || row.path in space) throw new Error("Les paramètres doivent être distincts.");
           const values = parseValues(row.path, row.values);
-          if (!values.length) throw new Error("Chaque paramètre doit avoir des valeurs.");
+          if (Array.isArray(values) && !values.length) throw new Error("Chaque paramètre doit avoir des valeurs.");
           space[row.path] = values;
         }
         if (!Object.keys(space).length) throw new Error("Ajoutez au moins un paramètre à optimiser.");
       }
 
-      const constraints = form.rules.map((r) => {
-        if (!r.value.trim() || !Number.isFinite(Number(r.value))) {
-          throw new Error("Chaque contrainte nécessite une valeur numérique.");
+      const constraints = form.rules.map(parseConstraintRow);
+
+      const classes: Record<string, { assets: string[]; min: number; max: number }> = {};
+      const profiles: Record<string, { objective: Objective; constraints: MetricConstraint[] }> = {};
+      if (form.allocationMode) {
+        for (const cls of form.classRules) {
+          const key = cls.name.trim();
+          if (!key || !cls.assets.length) throw new Error("Chaque classe exige un nom et au moins un actif.");
+          classes[key] = { assets: cls.assets, min: cls.min, max: cls.max };
         }
-        return { metric: r.metric, op: r.op, value: Number(r.value) };
-      });
+        for (const prof of form.profileRules) {
+          const key = prof.name.trim();
+          if (!key) throw new Error("Chaque profil exige un nom.");
+          profiles[key] = { objective: prof.objective, constraints: prof.constraints.map(parseConstraintRow) };
+        }
+      }
 
       const config: SearchConfig = {
         base_config: form.allocationMode
@@ -213,9 +248,9 @@ export function SearchForm({
                 step: form.allocationStep,
                 max_assets: Math.min(form.maxAssets, Object.keys(form.base.initial_weights).length),
                 assets: form.weightBounds,
-                classes: JSON.parse(form.classesJson),
+                classes,
               },
-              profiles: JSON.parse(form.profilesJson),
+              profiles,
             }
           : {}),
         space,
@@ -412,6 +447,18 @@ export function SearchForm({
             />
           </label>
           <label>
+            Calendrier
+            <select
+              value={form.base.calendar_policy}
+              onChange={(e) =>
+                patchBase({ calendar_policy: e.target.value as StudyBase["calendar_policy"] })
+              }
+            >
+              <option value="strict">Strict (séances identiques)</option>
+              <option value="intersection">Intersection (séances communes)</option>
+            </select>
+          </label>
+          <label>
             Frais (%)
             <PercentInput value={form.base.fee_rate} max={99.999} onChange={(fee_rate) => patchBase({ fee_rate })} />
           </label>
@@ -442,45 +489,319 @@ export function SearchForm({
         </div>
       </Panel>
 
-      <Panel kicker="02" title="Paramètres & objectifs">
+      <Panel
+        kicker="02"
+        title="Paramètres & objectifs"
+        subtitle={
+          form.allocationMode
+            ? "Définissez le pas, les bornes par classe et vos profils de risque."
+            : "Listes discrètes (ex. 20, 50, 100) ou plages (ex. 10..100:5 pour grille/Optuna)."
+        }
+      >
         {form.allocationMode ? (
-          <div className="form-grid">
-            <label>
-              Pas (%)
-              <PercentInput value={form.allocationStep} onChange={(allocationStep) => patch({ allocationStep })} />
-            </label>
-            <label>
-              Nombre maximum de lignes
-              <input
-                type="number"
-                min="1"
-                value={form.maxAssets}
-                onChange={(e) => patch({ maxAssets: Number(e.target.value) })}
-              />
-            </label>
-            <label>
-              Rééquilibrage
-              <select
-                value={form.rebalance}
-                onChange={(e) => patch({ rebalance: e.target.value as FormState["rebalance"] })}
-              >
-                <option value="monthly">Mensuel</option>
-                <option value="quarterly">Trimestriel</option>
-                <option value="yearly">Annuel</option>
-              </select>
-            </label>
-            <label>
-              Taux sans risque annuel (%)
-              <PercentInput value={form.riskFree} onChange={(riskFree) => patch({ riskFree })} />
-            </label>
-            <label>
-              Contraintes de classes (JSON)
-              <textarea value={form.classesJson} onChange={(e) => patch({ classesJson: e.target.value })} />
-            </label>
-            <label>
-              Profils de risque (JSON)
-              <textarea value={form.profilesJson} onChange={(e) => patch({ profilesJson: e.target.value })} />
-            </label>
+          <div className="stack">
+            <div className="form-grid">
+              <label>
+                Pas (%)
+                <PercentInput value={form.allocationStep} onChange={(allocationStep) => patch({ allocationStep })} />
+              </label>
+              <label>
+                Nombre maximum de lignes
+                <input
+                  type="number"
+                  min="1"
+                  value={form.maxAssets}
+                  onChange={(e) => patch({ maxAssets: Number(e.target.value) })}
+                />
+              </label>
+              <label>
+                Rééquilibrage
+                <select
+                  value={form.rebalance}
+                  onChange={(e) => patch({ rebalance: e.target.value as FormState["rebalance"] })}
+                >
+                  <option value="monthly">Mensuel</option>
+                  <option value="quarterly">Trimestriel</option>
+                  <option value="yearly">Annuel</option>
+                </select>
+              </label>
+              <label>
+                Taux sans risque annuel (%)
+                <PercentInput value={form.riskFree} onChange={(riskFree) => patch({ riskFree })} />
+              </label>
+            </div>
+
+            <details>
+              <summary style={{ cursor: "pointer", fontWeight: 500 }}>
+                Contraintes de classes ({form.classRules.length})
+              </summary>
+              <div className="stack" style={{ gap: 10, marginTop: 10 }}>
+                {form.classRules.map((cls, ci) => (
+                  <div className="panel" key={ci} style={{ padding: 12 }}>
+                    <div className="form-grid">
+                      <label>
+                        Nom de la classe
+                        <input
+                          value={cls.name}
+                          placeholder="Ex. Actions"
+                          onChange={(e) =>
+                            patch({
+                              classRules: form.classRules.map((x, j) =>
+                                j === ci ? { ...x, name: e.target.value } : x,
+                              ),
+                            })
+                          }
+                        />
+                      </label>
+                      <label>
+                        Min (%)
+                        <PercentInput
+                          value={cls.min}
+                          onChange={(min) =>
+                            patch({
+                              classRules: form.classRules.map((x, j) => (j === ci ? { ...x, min } : x)),
+                            })
+                          }
+                        />
+                      </label>
+                      <label>
+                        Max (%)
+                        <PercentInput
+                          value={cls.max}
+                          onChange={(max) =>
+                            patch({
+                              classRules: form.classRules.map((x, j) => (j === ci ? { ...x, max } : x)),
+                            })
+                          }
+                        />
+                      </label>
+                    </div>
+                    <div className="row">
+                      {Object.keys(form.base.initial_weights).map((asset) => (
+                        <label className="check" key={asset}>
+                          <input
+                            type="checkbox"
+                            checked={cls.assets.includes(asset)}
+                            onChange={(e) =>
+                              patch({
+                                classRules: form.classRules.map((x, j) =>
+                                  j === ci
+                                    ? {
+                                        ...x,
+                                        assets: e.target.checked
+                                          ? [...x.assets, asset]
+                                          : x.assets.filter((a) => a !== asset),
+                                      }
+                                    : x,
+                                ),
+                              })
+                            }
+                          />
+                          {asset}
+                        </label>
+                      ))}
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        onClick={() => patch({ classRules: form.classRules.filter((_, j) => j !== ci) })}
+                      >
+                        <X size={14} /> Retirer
+                      </button>
+                    </div>
+                  </div>
+                ))}
+                <div>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() =>
+                      patch({
+                        classRules: [
+                          ...form.classRules,
+                          { name: `Classe ${form.classRules.length + 1}`, assets: [], min: 0, max: 1 },
+                        ],
+                      })
+                    }
+                  >
+                    <Plus size={14} /> Ajouter une classe
+                  </button>
+                </div>
+              </div>
+            </details>
+
+            <details>
+              <summary style={{ cursor: "pointer", fontWeight: 500 }}>
+                Profils de risque ({form.profileRules.length})
+              </summary>
+              <div className="stack" style={{ gap: 10, marginTop: 10 }}>
+                {form.profileRules.map((prof, pi) => (
+                  <div className="panel" key={pi} style={{ padding: 12 }}>
+                    <div className="form-grid">
+                      <label>
+                        Nom du profil
+                        <input
+                          value={prof.name}
+                          placeholder="Ex. Prudent"
+                          onChange={(e) =>
+                            patch({
+                              profileRules: form.profileRules.map((x, j) =>
+                                j === pi ? { ...x, name: e.target.value } : x,
+                              ),
+                            })
+                          }
+                        />
+                      </label>
+                      <label>
+                        Objectif
+                        <select
+                          value={prof.objective}
+                          onChange={(e) =>
+                            patch({
+                              profileRules: form.profileRules.map((x, j) =>
+                                j === pi ? { ...x, objective: e.target.value as Objective } : x,
+                              ),
+                            })
+                          }
+                        >
+                          {OBJECTIVES.map((o) => (
+                            <option key={o} value={o}>
+                              {OBJECTIVE_LABELS[o]}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+                    {prof.constraints.map((rule, ri) => (
+                      <div className="asset-row" key={ri}>
+                        <select
+                          value={rule.metric}
+                          onChange={(e) =>
+                            patch({
+                              profileRules: form.profileRules.map((x, j) =>
+                                j === pi
+                                  ? {
+                                      ...x,
+                                      constraints: x.constraints.map((c, k) =>
+                                        k === ri ? { ...c, metric: e.target.value as MetricConstraint["metric"] } : c,
+                                      ),
+                                    }
+                                  : x,
+                              ),
+                            })
+                          }
+                        >
+                          {CONSTRAINT_METRICS.map((m) => (
+                            <option key={m} value={m}>
+                              {m}
+                            </option>
+                          ))}
+                        </select>
+                        <select
+                          value={rule.op}
+                          onChange={(e) =>
+                            patch({
+                              profileRules: form.profileRules.map((x, j) =>
+                                j === pi
+                                  ? {
+                                      ...x,
+                                      constraints: x.constraints.map((c, k) =>
+                                        k === ri ? { ...c, op: e.target.value as MetricConstraint["op"] } : c,
+                                      ),
+                                    }
+                                  : x,
+                              ),
+                            })
+                          }
+                        >
+                          <option value="<=">≤</option>
+                          <option value=">=">≥</option>
+                        </select>
+                        <input
+                          type="number"
+                          step="any"
+                          placeholder={isPercentMetric(rule.metric) ? "en % (ex. 10 ou -20)" : "seuil"}
+                          value={rule.value}
+                          onChange={(e) =>
+                            patch({
+                              profileRules: form.profileRules.map((x, j) =>
+                                j === pi
+                                  ? {
+                                      ...x,
+                                      constraints: x.constraints.map((c, k) =>
+                                        k === ri ? { ...c, value: e.target.value } : c,
+                                      ),
+                                    }
+                                  : x,
+                              ),
+                            })
+                          }
+                        />
+                        <button
+                          type="button"
+                          className="btn btn-ghost"
+                          onClick={() =>
+                            patch({
+                              profileRules: form.profileRules.map((x, j) =>
+                                j === pi ? { ...x, constraints: x.constraints.filter((_, k) => k !== ri) } : x,
+                              ),
+                            })
+                          }
+                        >
+                          <X size={14} />
+                        </button>
+                      </div>
+                    ))}
+                    <div className="row">
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() =>
+                          patch({
+                            profileRules: form.profileRules.map((x, j) =>
+                              j === pi
+                                ? {
+                                    ...x,
+                                    constraints: [...x.constraints, { metric: "volatility", op: "<=", value: "10" }],
+                                  }
+                                : x,
+                            ),
+                          })
+                        }
+                      >
+                        <Plus size={14} /> Ajouter une contrainte
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        onClick={() => patch({ profileRules: form.profileRules.filter((_, j) => j !== pi) })}
+                      >
+                        <X size={14} /> Retirer le profil
+                      </button>
+                    </div>
+                  </div>
+                ))}
+                <div>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() =>
+                      patch({
+                        profileRules: [
+                          ...form.profileRules,
+                          {
+                            name: `Profil ${form.profileRules.length + 1}`,
+                            objective: "cagr",
+                            constraints: [{ metric: "volatility", op: "<=", value: "10" }],
+                          },
+                        ],
+                      })
+                    }
+                  >
+                    <Plus size={14} /> Ajouter un profil
+                  </button>
+                </div>
+              </div>
+            </details>
           </div>
         ) : (
           <div className="stack" style={{ gap: 10 }}>
@@ -621,6 +942,7 @@ export function SearchForm({
                   aria-label={`Seuil ${i + 1}`}
                   type="number"
                   step="any"
+                  placeholder={isPercentMetric(r.metric) ? "en % (ex. 10 ou -20)" : "seuil"}
                   value={r.value}
                   onChange={(e) =>
                     patch({ rules: form.rules.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)) })

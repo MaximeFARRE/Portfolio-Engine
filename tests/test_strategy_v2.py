@@ -144,3 +144,22 @@ def test_volatility_targeting_rejects_invalid_annualization():
     for bad in (0, -1, True, "252", 367):
         with pytest.raises(ValueError, match="annualization"):
             strategy_parameters("volatility_targeting", {"annualization": bad})
+
+
+def test_portfolio_volatility_targeting_scales_multi_asset_sleeve():
+    p = panel()
+    p["B"] = [100, 102, 99, 103, 101, 105, 104]
+    sleeve = {"A": 0.6, "B": 0.4}
+    targets = generate_targets(
+        p, "portfolio_volatility_targeting", sleeve,
+        params={"window": 3, "annualization": 252, "target_volatility": 0.15, "max_allocation": 1.0},
+        frequency="daily",
+    )
+    assert targets
+    day = next(iter(targets))
+    idx = p.index.get_loc(pd.Timestamp(day)) - 1
+    port_ret = (p.pct_change(fill_method=None) * pd.Series(sleeve)).sum(axis=1)
+    expected_vol = port_ret.iloc[idx - 2:idx + 1].std(ddof=1) * (252 ** 0.5)
+    expected_scale = min(0.15 / expected_vol, 1.0)
+    assert targets[day]["A"] == pytest.approx(0.6 * expected_scale)
+    assert targets[day]["B"] == pytest.approx(0.4 * expected_scale)

@@ -33,6 +33,7 @@ type FormState = {
   chosen: Method[];
   assets: string[];
   currency: string;
+  calendarPolicy: "strict" | "intersection";
   start: string;
   end: string;
   proxy: boolean;
@@ -63,6 +64,7 @@ const initialForm = (): FormState => ({
   chosen: ["min_variance"],
   assets: [],
   currency: "USD",
+  calendarPolicy: "strict",
   start: "",
   end: "",
   proxy: false,
@@ -165,7 +167,7 @@ export function OptimizerForm({
           end: form.end,
           currency: form.currency,
           allow_index_proxy: form.proxy,
-          calendar_policy: "strict" as const,
+          calendar_policy: form.calendarPolicy,
           method,
           min_weights: form.min,
           max_weights: form.max,
@@ -287,6 +289,16 @@ export function OptimizerForm({
               value={form.currency}
               onChange={(e) => patch({ currency: e.target.value.toUpperCase() })}
             />
+          </label>
+          <label>
+            Calendrier
+            <select
+              value={form.calendarPolicy}
+              onChange={(e) => patch({ calendarPolicy: e.target.value as FormState["calendarPolicy"] })}
+            >
+              <option value="strict">Strict (séances identiques)</option>
+              <option value="intersection">Intersection (séances communes)</option>
+            </select>
           </label>
           {form.mode === "historical" && (
             <>

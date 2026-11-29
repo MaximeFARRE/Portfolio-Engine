@@ -6,6 +6,7 @@ from decimal import Decimal, InvalidOperation, ROUND_CEILING, ROUND_FLOOR
 from itertools import product
 import math
 from time import perf_counter
+import warnings
 
 import optuna
 import ffn
@@ -230,13 +231,38 @@ def _periods(periods):
     return parsed
 
 
+_CATEGORICAL_PATHS = {
+    'strategy.name', 'strategy.frequency', 'rebalance',
+    'allocation_optimizer.method', 'allocation_optimizer.frequency',
+}
+
+
+def _is_range(spec) -> bool:
+    return isinstance(spec, dict)
+
+
+def _expand_range(spec: dict, *, limit: int | None = None) -> list:
+    if 'step' not in spec or spec['step'] is None:
+        raise ValueError('Grid search requires a step for range parameters')
+    low, high, step = Decimal(str(spec['min'])), Decimal(str(spec['max'])), Decimal(str(spec['step']))
+    is_int = all(type(spec[k]) is int for k in ('min', 'max', 'step'))
+    values = []
+    current = low
+    while current <= high:
+        values.append(int(current) if is_int else float(current))
+        if limit is not None and len(values) > limit:
+            raise ValueError(f'Range exceeds {limit} values')
+        current += step
+    if not values:
+        raise ValueError('Range produces no values')
+    return values
+
+
 def _parameters(base, space):
     if not space:
         raise ValueError('Search space must not be empty')
     for path, choices in space.items():
-        allowed = (path in {'strategy.name', 'strategy.frequency', 'rebalance',
-                            'allocation_optimizer.method', 'allocation_optimizer.lookback',
-                            'allocation_optimizer.frequency'}
+        allowed = (path in _CATEGORICAL_PATHS or path == 'allocation_optimizer.lookback'
                    or path.startswith('strategy.params.') or path.startswith('initial_weights.'))
         if not allowed or path.count('.') > 2:
             raise ValueError(f'Unsupported parameter path: {path}')
@@ -246,6 +272,19 @@ def _parameters(base, space):
             raise ValueError('Rolling allocation search requires allocation_optimizer in base_config')
         if path.startswith('initial_weights.') and path.split('.')[1] not in base.get('initial_weights', {}):
             raise ValueError('Search cannot change the asset universe')
+        if _is_range(choices):
+            if path in _CATEGORICAL_PATHS:
+                raise ValueError(f'Range specification is not supported for categorical parameter {path}')
+            if not {'min', 'max'}.issubset(choices) or set(choices) - {'min', 'max', 'step'}:
+                raise ValueError(f'Invalid range specification for {path}')
+            low, high, step = choices['min'], choices['max'], choices.get('step')
+            if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v)
+                   for v in (low, high) if True) or low >= high:
+                raise ValueError(f'Range for {path} requires finite min < max')
+            if step is not None and (isinstance(step, bool) or not isinstance(step, (int, float))
+                                     or not math.isfinite(step) or step <= 0 or step > high - low):
+                raise ValueError(f'Invalid range step for {path}')
+            continue
         if not isinstance(choices, list) or not choices:
             raise ValueError(f'Parameter {path} needs a nonempty list of choices')
         if any(not isinstance(v, (str, int, float, bool, type(None))) or isinstance(v, float) and not math.isfinite(v) for v in choices):
@@ -282,6 +321,16 @@ def _satisfies(metrics, rule):
     value = metrics.get(rule['metric'])
     return (value is not None and math.isfinite(value)
             and (value <= rule['value'] if rule['op'] == '<=' else value >= rule['value']))
+
+
+def _constraint_violation(metrics, rule):
+    """Signed violation for Optuna constraints_func (<= 0 means feasible)."""
+    if not isinstance(metrics, dict):
+        return 1e6
+    value = metrics.get(rule['metric'])
+    if value is None or not math.isfinite(value):
+        return 1e6
+    return float(value - rule['value'] if rule['op'] == '<=' else rule['value'] - value)
 
 
 def _run_candidate(config, start, end, inputs):
@@ -403,7 +452,7 @@ def search_strategies(base_config: dict, space: dict, periods: dict, *, objectiv
     screened_count = None
     keys = list(space)
 
-    def evaluate(values):
+    def evaluate(values, *, keep_evaluating_constraints=False):
         cache_key = tuple(values.items())
         if allocations is not None and cache_key in cached:
             return cached[cache_key]
@@ -440,9 +489,11 @@ def search_strategies(base_config: dict, space: dict, periods: dict, *, objectiv
                 entry[phase] = {key: metrics.get(key) for key in sorted(retained)}
                 for rule in constraints:
                     if not _satisfies(metrics, rule):
-                        entry['status'] = 'rejected'
-                        entry['error'] = f"{phase}: constraint {rule['metric']} {rule['op']} {rule['value']} not satisfied"
-                        return entry
+                        if entry['status'] == 'complete':
+                            entry['status'] = 'rejected'
+                            entry['error'] = f"{phase}: constraint {rule['metric']} {rule['op']} {rule['value']} not satisfied"
+                        if not keep_evaluating_constraints:
+                            return entry
                 if any(metrics.get(key) is None or not math.isfinite(metrics[key]) for key in objectives):
                     entry['status'] = 'rejected'
                     entry['error'] = f'{phase}: objective undefined'
@@ -528,20 +579,51 @@ def search_strategies(base_config: dict, space: dict, periods: dict, *, objectiv
             for weights in allocations:
                 evaluate({f'initial_weights.{name}': value for name, value in weights.items()})
         else:
-            for combo in product(*(space[key] for key in keys)):
+            expanded = {key: (_expand_range(space[key]) if _is_range(space[key]) else space[key]) for key in keys}
+            for combo in product(*(expanded[key] for key in keys)):
                 evaluate(dict(zip(keys, combo)))
     else:
-        sampler = optuna.samplers.TPESampler(seed=seed)
+        constraints_func = (
+            (lambda trial: trial.user_attrs.get('constraints', [1e6] * (2 * len(constraints))))
+            if constraints else None
+        )
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", category=optuna.exceptions.ExperimentalWarning)
+            sampler = optuna.samplers.TPESampler(seed=seed, constraints_func=constraints_func)
         study = optuna.create_study(directions=[DIRECTIONS[x] for x in objectives], sampler=sampler)
         def objective(trial):
             if allocations is not None:
                 weights = allocations[trial.suggest_int('allocation', 0, len(allocations) - 1)]
                 values = {f'initial_weights.{name}': value for name, value in weights.items()}
             else:
-                values = {key: trial.suggest_categorical(key, space[key]) for key in keys}
-            entry = evaluate(values)
+                values = {}
+                for key in keys:
+                    spec = space[key]
+                    if _is_range(spec):
+                        step = spec.get('step')
+                        if type(spec['min']) is int and type(spec['max']) is int and (step is None or type(step) is int):
+                            values[key] = trial.suggest_int(key, spec['min'], spec['max'], step=1 if step is None else step)
+                        else:
+                            values[key] = trial.suggest_float(
+                                key, float(spec['min']), float(spec['max']),
+                                step=None if step is None else float(step),
+                            )
+                    else:
+                        values[key] = trial.suggest_categorical(key, spec)
+            entry = evaluate(values, keep_evaluating_constraints=bool(constraints))
             proposals.append({'number': trial.number, 'candidate_id': entry['id'], 'status': entry['status']})
-            if entry['status'] != 'complete':
+            if constraints:
+                violations = [
+                    _constraint_violation(entry[phase], rule)
+                    for phase in ('research', 'validation') for rule in constraints
+                ]
+                trial.set_user_attr('constraints', violations)
+            if entry['status'] == 'failed' or not entry['validation'] or any(
+                entry['validation'].get(key) is None or not math.isfinite(entry['validation'][key])
+                for key in objectives
+            ):
+                raise optuna.TrialPruned(entry['error'])
+            if entry['status'] != 'complete' and not constraints:
                 raise optuna.TrialPruned(entry['error'])
             return tuple(entry['validation'][key] for key in objectives)
         study.optimize(objective, n_trials=n_trials, n_jobs=1, show_progress_bar=False)
@@ -592,7 +674,10 @@ def search_strategies(base_config: dict, space: dict, periods: dict, *, objectiv
         selected_profiles[name] = eligible_profile[0]['id'] if eligible_profile else None
     sensitivity = []
     for key in keys:
-        for choice in space[key]:
+        choices = (_expand_range(space[key]) if _is_range(space[key]) and method == 'grid'
+                   else sorted({trial['parameters'][key] for trial in eligible}) if _is_range(space[key])
+                   else space[key])
+        for choice in choices:
             matching = [trial for trial in eligible if trial['parameters'][key] == choice]
             sensitivity.append({'parameter': key, 'value': choice, 'count': len(matching),
                                 'validation_median': {metric: float(pd.Series([trial['validation'][metric] for trial in matching], dtype=float).median())

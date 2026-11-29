@@ -91,8 +91,14 @@ export function SearchView({
   const heatEntries = sensitivityRows.filter((x) => x.parameter === hp);
 
   const cells = (Array.isArray(data.heatmap_cells) ? data.heatmap_cells : []).map(object);
-  const xs = (object(data.space)[hp] as unknown[] | undefined) ?? [];
-  const ys = second ? ((object(data.space)[second] as unknown[] | undefined) ?? []) : [];
+  const rawXs = object(data.space)[hp];
+  const rawYs = second ? object(data.space)[second] : undefined;
+  const xs = Array.isArray(rawXs) ? rawXs : [...new Set(cells.map((c) => object(c.parameters)[hp]))];
+  const ys = second
+    ? Array.isArray(rawYs)
+      ? rawYs
+      : [...new Set(cells.map((c) => object(c.parameters)[second]))]
+    : [];
   const matchCell = (x: unknown, y: unknown) =>
     cells.filter((c) => object(c.parameters)[hp] === x && object(c.parameters)[second] === y);
   const ambiguous = Boolean(second) && xs.some((x) => ys.some((y) => matchCell(x, y).length > 1));

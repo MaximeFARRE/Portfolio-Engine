@@ -611,6 +611,15 @@ export interface components {
                 [key: string]: number;
             };
         };
+        /** RangeSpec */
+        RangeSpec: {
+            /** Min */
+            min: number;
+            /** Max */
+            max: number;
+            /** Step */
+            step?: (number) | null;
+        };
         /** RecordedAnalytics */
         RecordedAnalytics: {
             /** Cash Weights */
@@ -751,7 +760,7 @@ export interface components {
             periods: components["schemas"]["Periods"];
             /** Space */
             space?: {
-                [key: string]: (number | string | boolean | null)[];
+                [key: string]: (number | string | boolean | null)[] | components["schemas"]["RangeSpec"];
             };
             /**
              * Protocol
@@ -989,7 +998,7 @@ export interface components {
              * Name
              * @enum {string}
              */
-            name: "buy_hold" | "equal_weight" | "fixed_allocation" | "sma" | "ema" | "absolute_momentum" | "relative_momentum" | "dual_momentum" | "volatility_targeting" | "leveraged_rotation";
+            name: "buy_hold" | "equal_weight" | "fixed_allocation" | "sma" | "ema" | "absolute_momentum" | "relative_momentum" | "dual_momentum" | "volatility_targeting" | "portfolio_volatility_targeting" | "leveraged_rotation";
             /** Params */
             params?: {
                 [key: string]: number | null;
@@ -1066,7 +1075,7 @@ export interface components {
             periods: components["schemas"]["Periods"];
             /** Space */
             space?: {
-                [key: string]: (number | string | boolean | null)[];
+                [key: string]: (number | string | boolean | null)[] | components["schemas"]["RangeSpec"];
             };
             /**
              * Protocol

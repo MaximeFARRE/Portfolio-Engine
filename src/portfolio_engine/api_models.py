@@ -8,7 +8,9 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstra
 
 from portfolio_engine.strategy_lab.optimization import METHODS
 from portfolio_engine.strategy_lab.strategies import FREQUENCIES, PARAMETERS, STRATEGIES, strategy_parameters
-from portfolio_engine.strategy_lab.strategy_optimization import CONSTRAINT_METRICS, DIRECTIONS, _parameters, _periods, allocation_grid
+from portfolio_engine.strategy_lab.strategy_optimization import (
+    CONSTRAINT_METRICS, DIRECTIONS, _expand_range, _parameters, _periods, allocation_grid,
+)
 
 MAX_ASSETS = 20
 MAX_DAYS = 25 * 366
@@ -208,11 +210,27 @@ class SearchOptions(Input):
     annualization: Annualization = 252
 
 
+class RangeSpec(Input):
+    min: Number
+    max: Number
+    step: Positive | None = None
+
+    @model_validator(mode="after")
+    def ordered_bounds(self):
+        if self.min >= self.max:
+            raise ValueError("Range requires min < max")
+        if self.step is not None and self.step > self.max - self.min:
+            raise ValueError("Range step cannot exceed max - min")
+        return self
+
+
+SpaceValue = Annotated[list[Scalar], Field(min_length=1, max_length=MAX_TRIALS)] | RangeSpec
+
+
 class Study(Input):
     base_config: StudyBase
     periods: Periods
-    space: Annotated[dict[Name, Annotated[list[Scalar], Field(min_length=1, max_length=MAX_TRIALS)]],
-                     Field(max_length=12)] = Field(default_factory=dict)
+    space: Annotated[dict[Name, SpaceValue], Field(max_length=12)] = Field(default_factory=dict)
     protocol: Name = "default"
     allocation: AllocationGrid | None = None
     profiles: Annotated[dict[Name, RiskProfile], Field(max_length=8)] | None = None
@@ -314,7 +332,28 @@ _PARAMETER_DEFAULTS = {key: value for family in PARAMETERS.values() for key, val
 
 
 def _check_choice_types(space):
-    for path, choices in space.items():
+    for path, spec in space.items():
+        if isinstance(spec, RangeSpec):
+            if path in _CHOICES:
+                raise ValueError(f"Range is not supported for {path}")
+            bounds = [spec.min, spec.max, *([spec.step] if spec.step is not None else [])]
+            if path.startswith("strategy.params."):
+                key = path.rsplit(".", 1)[-1]
+                if key not in _PARAMETER_DEFAULTS:
+                    raise ValueError(f"Unknown strategy parameter: {key}")
+                default = _PARAMETER_DEFAULTS[key]
+                if default is None or type(default) is int:
+                    valid = all(type(v) is int for v in bounds)
+                else:
+                    valid = all(type(v) in (int, float) for v in bounds)
+            elif path == "allocation_optimizer.lookback":
+                valid = all(type(v) is int for v in bounds) and 3 <= spec.min and spec.max <= MAX_DAYS
+            else:
+                valid = all(type(v) in (int, float) for v in bounds) and 0 <= spec.min and spec.max <= 1
+            if not valid:
+                raise ValueError(f"Invalid range for {path}")
+            continue
+        choices = spec
         if path in _CHOICES:
             valid = all(choice in _CHOICES[path] for choice in choices)
         elif path.startswith("strategy.params."):
@@ -352,14 +391,22 @@ def _check_study(config: SearchConfig | ValidateConfig):
     else:
         if config.profiles:
             raise ValueError("Profiles require an allocation search")
-        trials = options.n_trials or prod(len(choices) for choices in config.space.values())
+        if options.n_trials is not None:
+            trials = options.n_trials
+        else:
+            counts = [
+                len(_expand_range(spec.payload(), limit=MAX_TRIALS)) if isinstance(spec, RangeSpec) else len(spec)
+                for spec in config.space.values()
+            ]
+            trials = prod(counts)
         max_trials = MAX_TRIALS
     if trials > max_trials:
         raise ValueError(f"Study exceeds {max_trials} trials")
     periods = config.periods
     _periods(periods.payload())
     if not config.allocation:
-        _parameters(config.base_config.payload(), config.space)
+        space_payload = {k: (v.payload() if isinstance(v, RangeSpec) else v) for k, v in config.space.items()}
+        _parameters(config.base_config.payload(), space_payload)
     _check_choice_types(config.space)
     days = _days(periods.research[0], periods.test[1], config.base_config.warmup_start)
     if options.method == "auto":

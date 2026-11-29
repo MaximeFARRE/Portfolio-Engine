@@ -23,6 +23,9 @@ _FAMILIES = {
     "volatility_targeting": ("Scale the first asset to a target annual volatility.",
                              {"window": 20, "annualization": 252, "target_volatility": .1,
                               "max_allocation": 1.0}, False),
+    "portfolio_volatility_targeting": ("Scale the initial multi-asset allocation to a target annual volatility.",
+                                       {"window": 20, "annualization": 252, "target_volatility": .1,
+                                        "max_allocation": 1.0}, False),
     "leveraged_rotation": ("Switch between x1 and x2 instruments using x1 momentum.", _TREND, False),
 }
 STRATEGIES = {name: spec[0] for name, spec in _FAMILIES.items()}
@@ -49,7 +52,7 @@ def strategy_parameters(name, params):
     window = params.get("window", 20)
     if isinstance(window, bool) or not isinstance(window, int) or window < 1:
         raise ValueError("window must be a positive integer")
-    if name == "volatility_targeting" and window < 2:
+    if name in {"volatility_targeting", "portfolio_volatility_targeting"} and window < 2:
         raise ValueError("Volatility window must be at least two returns")
     absolute_window = params.get("absolute_window")
     if absolute_window is None:
@@ -60,7 +63,7 @@ def strategy_parameters(name, params):
     allocation = float(params.get("allocation", 1.0))
     if not math.isfinite(threshold) or not math.isfinite(allocation) or not 0 <= allocation <= 1:
         raise ValueError("Invalid threshold or allocation")
-    if name == "volatility_targeting":
+    if name in {"volatility_targeting", "portfolio_volatility_targeting"}:
         ann = params["annualization"]
         if type(ann) is not int or not 1 <= ann <= 366:
             raise ValueError("annualization must be an integer between 1 and 366")
@@ -141,6 +144,19 @@ def generate_targets(
         indicator = fd.volatility(levels[assets[0]], window, annualization=annualization)
         vol_target = float(params.get("target_volatility", 0.10))
         max_allocation = float(params.get("max_allocation", 1.0))
+    elif name == "portfolio_volatility_targeting":
+        annualization = params.get("annualization", 252)
+        vol_target = float(params.get("target_volatility", 0.10))
+        max_allocation = float(params.get("max_allocation", 1.0))
+        raw_sleeve = {a: float(initial_weights[a]) for a in assets}
+        if any(not math.isfinite(v) or v < 0 for v in raw_sleeve.values()):
+            raise ValueError("Initial weights must be finite and non-negative")
+        sleeve_sum = sum(raw_sleeve.values())
+        if sleeve_sum <= 0:
+            raise ValueError("portfolio_volatility_targeting requires positive initial weights")
+        sleeve = {a: v / sleeve_sum for a, v in raw_sleeve.items()}
+        sleeve_returns = levels.pct_change(fill_method=None).mul(pd.Series(sleeve), axis=1).sum(axis=1, min_count=len(assets))
+        indicator = sleeve_returns.rolling(window, min_periods=window).std(ddof=1) * math.sqrt(annualization)
     else:
         indicator = None
 
@@ -181,6 +197,9 @@ def generate_targets(
                     weights[best] = allocation
             elif name == "volatility_targeting":
                 weights[assets[0]] = min(vol_target / value, max_allocation) if value > 0 else 0.0
+            elif name == "portfolio_volatility_targeting":
+                scale = min(vol_target / value, max_allocation) if value > 0 else 0.0
+                weights = {a: sleeve[a] * scale for a in assets}
             elif name == "leveraged_rotation":
                 weights[assets[1] if value.iloc[0] > threshold else assets[0]] = allocation
         if any(not math.isfinite(v) or v < 0 for v in weights.values()) or sum(weights.values()) > 1 + 1e-10:

@@ -309,6 +309,18 @@ export function BuilderForm({
             />
           </label>
           <label>
+            Calendrier
+            <select
+              value={form.config.calendar_policy}
+              onChange={(e) =>
+                patchConfig({ calendar_policy: e.target.value as Backtest["calendar_policy"] })
+              }
+            >
+              <option value="strict">Strict (séances identiques)</option>
+              <option value="intersection">Intersection (séances communes)</option>
+            </select>
+          </label>
+          <label>
             Frais par transaction (%)
             <PercentInput
               value={form.config.fee_rate}

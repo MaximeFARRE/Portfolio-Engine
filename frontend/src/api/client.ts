@@ -88,3 +88,8 @@ export const runValidation = (name: string, config: ValidateConfig) =>
 
 export const openFinal = (id: string) =>
   request<Experiment>(`/api/v1/experiments/${encodeURIComponent(id)}/final`, { body: {} });
+
+export const freezeProfiles = (id: string, selections: Record<string, number>) =>
+  request<Experiment>(`/api/v1/experiments/${encodeURIComponent(id)}/profiles`, {
+    body: { selections },
+  });
