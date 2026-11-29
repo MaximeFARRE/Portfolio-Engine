@@ -1,5 +1,7 @@
 # Portfolio Engine V2
 
+![Python](https://img.shields.io/badge/Python-3.12%2B-blue) ![React](https://img.shields.io/badge/React-19-61dafb) ![Version](https://img.shields.io/badge/version-0.2.0-green)
+
 Moteur local de recherche quantitative. Le Strategy Lab simule des allocations long-only, calcule les performances, optimise les poids et les paramètres, et conserve les expériences dans SQLite. Financial Data Engine fournit les séries et les indicateurs de signal.
 
 Pour un parcours compact destiné aux agents, voir [Utilisation par un agent](docs/agent.md) : découverte des données, vérification du registre, lancement et consultation filtrée sans relancer les calculs.
@@ -134,11 +136,11 @@ Après une modification du contrat API, démarrer l’API et exécuter `npm run 
 
 Les parcours navigateur utilisent `npm run test:e2e` depuis `frontend`, après `npx playwright install chromium`. Ils démarrent une API sur des données synthétiques et un registre temporaire, sur les ports 8000 et 5173.
 
-Le design utilise des fonds vert-noir, des surfaces bordées, une échelle d’espacement de 4 px et une typographie sans empattement complétée par une monospace pour les repères. Le vert distingue le portefeuille, le bleu le benchmark et le rouge le drawdown ; les courbes utilisent les séries base 100 et les poids fournis par l’API. Les écrans sont regroupés par fonctionnalité dans `frontend/src/features` et partagent les composants de `frontend/src/components`.
+Le design utilise des fonds vert-noir, des surfaces bordées, une échelle d’espacement de 4 px et une typographie sans empattement complétée par une monospace pour les repères. Le vert distingue le portefeuille, le bleu le benchmark et le rouge le drawdown ; les courbes utilisent les séries base 100 et les poids fournis par l’API. Les écrans sont regroupés par fonctionnalité dans `frontend/src/modules` et partagent les composants de `frontend/src/ui`.
 
 Le bouton « Nouvelle stratégie » ouvre le Strategy Builder. Il recherche les séries enregistrées dans Financial Data Engine et propose les familles et paramètres exposés par l’API. Dans le formulaire, les poids et les frais sont saisis en pourcentage ; l’API conserve des fractions (`1` représente 100 %). Les indices nécessitent l’autorisation explicite des proxies ; les stratégies actives nécessitent l’acceptation de l’hypothèse de disponibilité. La validité et la couverture des données restent contrôlées au lancement par le moteur.
 
-L’enregistrement conserve le signal et, pour les nouveaux brouillons, la configuration complète du backtest. Modifier une stratégie enregistrée crée une version liée ; la duplication crée un nouveau brouillon. Les anciens brouillons restent modifiables, mais leurs actifs et dates n’avaient pas été enregistrés. Le lancement effectue une requête synchrone : l’interface indique que le calcul est en cours jusqu’à la réponse. Le graphique Plotly est chargé à la demande à l’ouverture d’un résultat.
+L’enregistrement conserve le signal et, pour les nouveaux brouillons, la configuration complète du backtest. Modifier une stratégie enregistrée crée une version liée ; la duplication crée un nouveau brouillon. Les anciens brouillons restent modifiables, mais leurs actifs et dates n’avaient pas été enregistrés. Le lancement effectue une requête synchrone : l’interface indique que le calcul est en cours jusqu’à la réponse. Les graphiques de séries utilisent Lightweight Charts.
 
 L’écran d’analyse compare jusqu’à 12 backtests enregistrés, sans relancer les calculs. Il utilise les rendements, statistiques et transactions enregistrés ; la trésorerie est rapportée à la NAV dans le backend. La corrélation de Pearson exige la même devise et des séances et rendements observés identiques ; aucune intersection ni donnée manquante n’est remplie. En cas d’incompatibilité, les superpositions sont désactivées. Les résultats restent descriptifs : dates, frais, provenance et benchmarks doivent être vérifiés.
 
@@ -150,7 +152,7 @@ Le mode historique réoptimise sur une fenêtre glissante, exécute les décisio
 
 ## Strategy Optimizer
 
-Le Strategy Optimizer reprend une stratégie enregistrée ou une configuration simple et explore des valeurs discrètes par grille ou avec Optuna. Les objectifs, contraintes et périodes sont contrôlés par le moteur. La recherche lancée depuis l’interface laisse toujours le test final fermé ; son ouverture reste soumise au protocole existant. Une recherche enregistrée, y compris depuis la CLI, est consultable sans relance.
+Le Strategy Optimizer reprend une stratégie enregistrée ou une configuration simple et explore des valeurs discrètes par grille ou des plages de paramètres avec Optuna. Les objectifs, contraintes et périodes sont contrôlés par le moteur. La recherche lancée depuis l’interface laisse toujours le test final fermé ; son ouverture reste soumise au protocole existant. Une recherche enregistrée, y compris depuis la CLI, est consultable sans relance.
 
 Les nouvelles recherches conservent les courbes base 100 et les allocations des essais sur les périodes de recherche et de validation. Les anciennes recherches qui ne contiennent pas ces séries restent consultables, mais ne peuvent pas afficher ces graphiques. Les courbes augmentent la taille des résultats enregistrés, particulièrement pour les grandes grilles. La carte à deux paramètres n’affiche une case que si elle correspond à un seul essai admissible ; la vue à un paramètre utilise la médiane calculée par le moteur.
 
