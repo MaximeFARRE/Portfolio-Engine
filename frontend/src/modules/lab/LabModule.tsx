@@ -7,11 +7,12 @@ import {
   FlaskConical,
   Layers3,
   Pencil,
+  Play,
   Plus,
   RefreshCw,
   Search,
 } from "lucide-react";
-import { getExperiment, listExperiments, type Experiment } from "../../api/client";
+import { getExperiment, listExperiments, runSavedStrategy, type Experiment } from "../../api/client";
 import type { ModuleProps } from "../../shell/registry";
 import { navigate as go } from "../../shell/router";
 import { formatDate, object } from "../../ui/data";
@@ -19,11 +20,26 @@ import { DownloadExperiment } from "../../ui/DownloadExperiment";
 import { useAsync } from "../../ui/useAsync";
 import { AnalyticsView } from "./AnalyticsView";
 import { BuilderForm } from "./BuilderForm";
+import { BenchmarkComparison } from "./BenchmarkComparison";
+
+function strategySummary(item: Experiment) {
+  const strategy = object(item.config);
+  const backtest = object(object(item.result).backtest_config);
+  const weights = object(backtest.initial_weights);
+  const allocation = Object.entries(weights).map(([asset, weight]) =>
+    `${typeof weight === "number" ? `${(weight * 100).toLocaleString("fr-FR")} % ` : ""}${asset}`,
+  ).join(" · ");
+  const params = Object.entries(object(strategy.params)).map(([key, value]) => `${key} : ${String(value)}`).join(" · ");
+  const weightLabel = strategy.name === "fixed_allocation" ? "Allocation cible" : "Poids initiaux";
+  return [typeof strategy.name === "string" ? strategy.name : "", allocation ? `${weightLabel} : ${allocation}` : "", params].filter(Boolean).join(" · ");
+}
 
 export function LabModule({ id }: ModuleProps) {
   const [builder, setBuilder] = useState<{ draft: Experiment | null; duplicate: boolean } | null>(null);
   const [libraryOpen, setLibraryOpen] = useState(true);
-  const [libraryKind, setLibraryKind] = useState<"backtest" | "strategy">("backtest");
+  const [libraryKind, setLibraryKind] = useState<"backtest" | "strategy">(id ? "backtest" : "strategy");
+  const [running, setRunning] = useState(false);
+  const [runError, setRunError] = useState("");
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState(id);
   const [compareIds, setCompareIds] = useState<string[]>([]);
@@ -37,16 +53,17 @@ export function LabModule({ id }: ModuleProps) {
   }, [id, selected]);
 
   const listState = useAsync(
-    (signal) => listExperiments(query, libraryKind, signal),
+    (signal) => listExperiments(libraryKind === "strategy" ? "" : query, libraryKind, signal),
     [query, libraryKind, refresh],
     { debounceMs: query ? 200 : 0 },
   );
-  const items = listState.data ?? [];
+  const items = (listState.data ?? []).filter((item) => libraryKind !== "strategy" ||
+    `${item.name} ${strategySummary(item)}`.toLocaleLowerCase().includes(query.toLocaleLowerCase().trim()));
+  const firstId = items[0]?.id;
 
   useEffect(() => {
-    const first = listState.data?.[0]?.id;
-    if (!selected && first) setSelected(first);
-  }, [listState.data, selected]);
+    if (!selected && firstId) setSelected(firstId);
+  }, [firstId, selected]);
 
   useEffect(() => {
     if (!selected) {
@@ -85,7 +102,8 @@ export function LabModule({ id }: ModuleProps) {
         duplicate={builder.duplicate}
         onClose={() => setBuilder(null)}
         onSaved={(record, openResult) => {
-          cache.current.set(record.id, record);
+          if (openResult) cache.current.set(record.id, record);
+          else cache.current.delete(record.id);
           setRefresh((n) => n + 1);
           if (openResult) {
             setLibraryKind("backtest");
@@ -138,7 +156,7 @@ export function LabModule({ id }: ModuleProps) {
               <div>
                 <span className="kicker">BIBLIOTHÈQUE</span>
                 <h2>
-                  Expériences <span className="badge">{items.length}</span>
+                  Bibliothèque <span className="badge">{items.length}</span>
                 </h2>
               </div>
               <button
@@ -165,14 +183,14 @@ export function LabModule({ id }: ModuleProps) {
               <button
                 type="button"
                 className={libraryKind === "backtest" ? "active" : ""}
-                onClick={() => setLibraryKind("backtest")}
+                onClick={() => { setLibraryKind("backtest"); setSelected(""); go("experiences", true); }}
               >
                 Backtests
               </button>
               <button
                 type="button"
                 className={libraryKind === "strategy" ? "active" : ""}
-                onClick={() => setLibraryKind("strategy")}
+                onClick={() => { setLibraryKind("strategy"); setSelected(""); go("experiences", true); }}
               >
                 Stratégies
               </button>
@@ -210,7 +228,7 @@ export function LabModule({ id }: ModuleProps) {
                     <span style={{ minWidth: 0 }}>
                       <strong>{item.name}</strong>
                       <small>
-                        {item.kind} · {formatDate(item.created_at)}
+                        {libraryKind === "strategy" ? strategySummary(item) : formatDate(item.created_at)}
                       </small>
                     </span>
                     <ChevronRight size={14} />
@@ -223,7 +241,7 @@ export function LabModule({ id }: ModuleProps) {
                 </p>
               )}
             </div>
-            <p className="helper">Jusqu’à 100 résultats · Recherche sur tout le registre.</p>
+            <p className="helper">Jusqu’à 100 résultats{libraryKind === "strategy" ? " · Recherche parmi les stratégies affichées." : " · Recherche sur tout le registre."}</p>
           </section>
         ) : (
           <div>
@@ -270,6 +288,7 @@ export function LabModule({ id }: ModuleProps) {
           ) : (
             <>
               <section className="panel">
+                {runError && <div className="alert error" role="alert">{runError}</div>}
                 <div className="panel-head">
                   <div>
                     <span className="kicker">EXPÉRIENCE · {detail.id}</span>
@@ -290,6 +309,18 @@ export function LabModule({ id }: ModuleProps) {
 
                 {detail.kind === "strategy" && (
                   <div className="row">
+                    <button type="button" className="btn primary" disabled={running} onClick={() => {
+                      setRunning(true);
+                      setRunError("");
+                      void runSavedStrategy(detail.id).then((record) => {
+                        cache.current.set(record.id, record);
+                        setLibraryKind("backtest");
+                        setSelected(record.id);
+                        setRefresh((n) => n + 1);
+                        go(`experiences/${record.id}`, true);
+                      }).catch((err: unknown) => setRunError(err instanceof Error ? err.message : "Erreur de backtest"))
+                        .finally(() => setRunning(false));
+                    }}><Play size={14} /> {running ? "Backtest en cours…" : "Lancer le backtest"}</button>
                     <button
                       type="button"
                       className="btn"
@@ -311,13 +342,11 @@ export function LabModule({ id }: ModuleProps) {
               {detail.kind === "backtest" ? (
                 <AnalyticsView key={detail.id} primary={detail} compareIds={compareIds} />
               ) : (
-                <section className="panel empty">
-                  <Layers3 size={22} />
-                  <h2>Expérience enregistrée</h2>
-                  <p>
-                    La visualisation détaillée est disponible pour les backtests (type actuel : « {detail.kind} »).
-                  </p>
-                </section>
+                <div className="stack"><section className="panel">
+                  <h2>Composition et paramètres</h2>
+                  <p>{strategySummary(detail) || "Composition non renseignée."}</p>
+                  <p className="helper">Le backtest utilise la période commune disponible des actifs et du benchmark, avec les paramètres enregistrés.</p>
+                </section><BenchmarkComparison key={detail.id} strategy={detail} /></div>
               )}
             </>
           )}

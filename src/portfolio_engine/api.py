@@ -14,9 +14,10 @@ import uvicorn
 
 from portfolio_engine import data
 from portfolio_engine.api_models import (
-    Identifier, Input, IsoDate, Name, Optimizer, RunRequest, StrategyDraft, StrategySpec, check_workload,
+    BacktestConfig, Identifier, Input, IsoDate, Name, Optimizer, RunRequest, StrategyDraft, StrategySpec, check_workload,
 )
-from portfolio_engine.strategy_lab.analytics import recorded_comparison
+from portfolio_engine.strategy_lab.analytics import analyze, recorded_comparison
+from portfolio_engine.strategy_lab.backtest import run_backtest
 from portfolio_engine.strategy_lab.optimization import METHODS
 from portfolio_engine.strategy_lab.runs import KINDS, ExperimentStore, ProtocolConflict, json_ready
 from portfolio_engine.strategy_lab.strategies import STRATEGIES, describe_strategy
@@ -89,6 +90,26 @@ class RecordedAnalytics(BaseModel):
     correlation: dict[str, dict[str, float | None]] | None
     comparison_warning: str | None
     provenance_warning: str | None
+
+
+class BenchmarkSelection(Input):
+    equity_percent: Literal[0, 30, 50, 80, 100]
+
+
+class BenchmarkLine(BaseModel):
+    name: str
+    base_100: dict[str, float]
+    metrics: dict[str, float | None]
+
+
+class StrategyBenchmarkComparison(BaseModel):
+    strategy: BenchmarkLine
+    benchmark: BenchmarkLine
+    first: str
+    last: str
+    sessions: int
+    exclusions: dict[str, list[str]] | None
+    warnings: list[str]
 
 
 class Comparison(BaseModel):
@@ -177,8 +198,9 @@ def create_app(store: ExperimentStore | None = None) -> FastAPI:
 
     @api.get("/series", tags=["Data"])
     def search_series(q: QueryText = "", limit: Limit = 50,
-                      offset: Annotated[int, Query(ge=0)] = 0) -> SeriesPage:
-        matches = data.search(q)
+                      offset: Annotated[int, Query(ge=0)] = 0,
+                      assets_only: bool = False) -> SeriesPage:
+        matches = data.search_series(q, assets_only=assets_only)
         page = json_ready(matches.iloc[offset:offset + limit])
         return {"items": list(page.values()), "next_offset": offset + limit if offset + limit < len(matches) else None}
 
@@ -214,6 +236,87 @@ def create_app(store: ExperimentStore | None = None) -> FastAPI:
         version = save_draft(draft, name=draft.name or parent["name"], parent_id=identifier)
         return _record_response(version, False)
 
+    @api.post("/strategies/{identifier}/backtest", status_code=201,
+              response_model_exclude_unset=True, tags=["Strategies"])
+    def backtest_strategy(identifier: Identifier) -> Experiment:
+        with calculation_slot():
+            strategy = registry.get(identifier)
+            if strategy["kind"] != "strategy":
+                raise HTTPException(404, "Strategy draft not found")
+            saved = strategy.get("result", {}).get("backtest_config")
+            if not saved:
+                raise ValueError("Cette stratégie ne contient pas de configuration de backtest ; modifiez-la pour sélectionner ses actifs.")
+            assets = list(saved["initial_weights"])
+            if saved.get("benchmark") and saved["benchmark"] not in assets:
+                assets.append(saved["benchmark"])
+            inspection = data.inspect_market(assets, saved["currency"], allow_index_proxy=saved.get("allow_index_proxy", False))
+            for item in inspection["items"]:
+                coverage = item.get("coverage") or {}
+                if not item["metadata_compatible"] or not coverage.get("first_data_date") or not coverage.get("last_data_date"):
+                    raise ValueError(f"Données indisponibles pour {item['series_id']}: {item.get('reason') or 'couverture inconnue'}")
+            start = max(item["coverage"]["first_data_date"][:10] for item in inspection["items"])
+            end = min(item["coverage"]["last_data_date"][:10] for item in inspection["items"])
+            config = BacktestConfig.model_validate({**saved, "start": start, "end": end, "warmup_start": None})
+            check_workload(config)
+            record = registry.run("backtest", config.payload(), name=strategy["name"], parent_id=identifier)
+        return record
+
+    @api.post("/strategies/{identifier}/benchmark", tags=["Strategies"])
+    def compare_strategy_benchmark(identifier: Identifier, choice: BenchmarkSelection) -> StrategyBenchmarkComparison:
+        with calculation_slot():
+            record = registry.get(identifier)
+            if record["kind"] != "strategy":
+                raise HTTPException(404, "Strategy draft not found")
+            saved = record.get("result", {}).get("backtest_config")
+            if not saved:
+                raise ValueError("Cette stratégie ne contient pas de configuration de backtest.")
+            if saved["currency"] != "USD":
+                raise ValueError("Ces exemples utilisent des séries en USD ; la stratégie doit être en USD.")
+            equity = choice.equity_percent / 100
+            weights = {key: value for key, value in {
+                "MSCI_WORLD_NET_USD": equity, "YAHOO_AGG": 1 - equity,
+            }.items() if value > 0}
+            original_assets = list(saved["initial_weights"])
+            if saved.get("benchmark") and saved["benchmark"] not in original_assets:
+                original_assets.append(saved["benchmark"])
+            # The example explicitly opts into the MSCI index proxy. It does not
+            # override the strategy's own opt-in for any of its original assets.
+            checks = [data.inspect_market(original_assets, saved["currency"],
+                                          allow_index_proxy=saved.get("allow_index_proxy", False)),
+                      data.inspect_market(list(weights), "USD", allow_index_proxy=True)]
+            items = [item for report in checks for item in report["items"]]
+            for item in items:
+                coverage = item.get("coverage") or {}
+                if not item["metadata_compatible"] or not coverage.get("first_data_date") or not coverage.get("last_data_date"):
+                    raise ValueError(f"Données indisponibles pour {item['series_id']}: {item.get('reason') or 'couverture inconnue'}")
+            start = max(item["coverage"]["first_data_date"][:10] for item in items)
+            end = min(item["coverage"]["last_data_date"][:10] for item in items)
+            strategy_config = BacktestConfig.model_validate({**saved, "start": start, "end": end,
+                                                              "warmup_start": None, "calendar_policy": "intersection"})
+            benchmark_config = BacktestConfig.model_validate({
+                "initial_weights": weights, "currency": "USD", "start": start, "end": end,
+                "initial_cash": saved.get("initial_cash", 1_000_000), "fee_rate": saved.get("fee_rate", 0),
+                "allow_index_proxy": True, "calendar_policy": "intersection",
+                "rebalance": "yearly" if len(weights) > 1 else None,
+            })
+            for config in (strategy_config, benchmark_config):
+                check_workload(config, max_backtest_days=50 * 366)
+            ids = list(dict.fromkeys([*original_assets, *weights]))
+            inputs = data.load_market_inputs(ids, start, end, "USD", allow_index_proxy=True,
+                                             expected_sessions=saved.get("expected_sessions"),
+                                             calendar_policy="intersection")
+            strategy = run_backtest(**strategy_config.payload(), _inputs=inputs)
+            benchmark = run_backtest(**benchmark_config.payload(), _inputs=inputs)
+            first, last = strategy.nav.index[[0, -1]]
+            reports = [analyze(strategy), analyze(benchmark)]
+            warning = [info["data_quality"]["warning"] for info in inputs.series.values()
+                       if info.get("data_quality", {}).get("warning")]
+            return json_ready({"strategy": {"name": record["name"], "base_100": reports[0].base_100, "metrics": reports[0].metrics},
+                               "benchmark": {"name": f"{choice.equity_percent} % MSCI World / {100 - choice.equity_percent} % obligations US", "base_100": reports[1].base_100, "metrics": reports[1].metrics},
+                               "first": first.date().isoformat(), "last": last.date().isoformat(),
+                               "sessions": len(strategy.nav), "exclusions": inputs.calendar_exclusions,
+                               "warnings": warning})
+
     @api.post("/runs", status_code=201, response_model_exclude_unset=True, tags=["Calculations"])
     def run(request: RunRequest, details: bool = False) -> Experiment:
         check_workload(request.config)
@@ -224,7 +327,11 @@ def create_app(store: ExperimentStore | None = None) -> FastAPI:
     @api.get("/experiments", response_model_exclude_unset=True, tags=["Experiments"])
     def list_experiments(kind: Kind | None = None, q: QueryText | None = None,
                          since: IsoDate | None = None, limit: Limit = 50) -> list[Experiment]:
-        return registry.list(kind=kind, query=q, since=since, limit=limit)
+        records = registry.list(kind=kind, query=q, since=since, limit=limit)
+        if kind == "strategy":
+            for record in records:
+                record["result"] = registry.get(record["id"])["result"]
+        return records
 
     @api.post("/experiments/compare", response_model_exclude_unset=True, tags=["Experiments"])
     def compare_experiments(request: ComparisonRequest) -> Comparison:

@@ -310,14 +310,14 @@ RunRequest = Annotated[BacktestRequest | AnalyticsRequest | OptimizationRequest 
                        Field(discriminator="kind")]
 
 
-def _days(start, end, warmup=None):
+def _days(start, end, warmup=None, *, max_days=MAX_DAYS):
     first, last = date.fromisoformat(start), date.fromisoformat(end)
     before = date.fromisoformat(warmup) if warmup else first
     if not before <= first <= last:
         raise ValueError("Dates must be ordered: warmup, start and end")
     days = (last - before).days + 1
-    if days > MAX_DAYS:
-        raise ValueError(f"Date range exceeds {MAX_DAYS} calendar days")
+    if days > max_days:
+        raise ValueError(f"Date range exceeds {max_days} calendar days")
     return days
 
 
@@ -435,7 +435,7 @@ def _check_study(config: SearchConfig | ValidateConfig):
         raise ValueError("Study exceeds the local rolling optimization budget")
 
 
-def check_workload(config):
+def check_workload(config, *, max_backtest_days=MAX_DAYS):
     if isinstance(config, Study):
         _check_study(config)
     elif isinstance(config, AnalyticsConfig):
@@ -443,4 +443,5 @@ def check_workload(config):
         if sum(_days(run.start, run.end, run.warmup_start) for run in runs) > 40_000:
             raise ValueError("Comparison exceeds the local simulation budget")
     else:
-        _days(config.start, config.end, getattr(config, "warmup_start", None))
+        _days(config.start, config.end, getattr(config, "warmup_start", None),
+              max_days=max_backtest_days if isinstance(config, BacktestConfig) else MAX_DAYS)

@@ -7,6 +7,8 @@ warnings and errors. Synchronization returns a result for each attempted series.
 from dataclasses import dataclass
 from datetime import date
 from hashlib import sha256
+import re
+import unicodedata
 
 import numpy as np
 import pandas as pd
@@ -30,10 +32,12 @@ __all__ = [
     "get",
     "get_prices",
     "health",
+    "is_selectable_asset",
     "metadata",
     "register_catalog",
     "search",
     "search_catalog",
+    "search_series",
     "status",
     "refresh",
     "sync_vintage",
@@ -191,6 +195,101 @@ def inspect_market(assets, currency, *, allow_index_proxy=False):
                        "adjustment": info.get("adjustment"), "field": field,
                        "quality_note": (info.get("metadata") or {}).get("quality"), "coverage": status})
     return {"items": output, "note": "Metadata qualification only; observed coverage and calendars are not verified. Quality and coverage describe the full stored history."}
+
+
+_SEARCH_ALIASES: dict[str, tuple[str, ...]] = {
+    "sp500": ("sp 500", "sp500", "spy"),
+    "nasdaq": ("nasdaq", "qqq"),
+    "or": ("gold", "gld", "iau", "sgld"),
+    "gold": ("gold", "gld", "iau", "sgld"),
+    "obligation": ("bond", "treasury", "govt"),
+    "obligations": ("bond", "treasury", "govt"),
+    "monde": ("world", "acwi", "global"),
+    "emergent": ("emerging",),
+    "emergents": ("emerging",),
+    "immobilier": ("real estate",),
+    "cash": ("overnight", "0 3 month", "0 1 year", "xeon", "sgov"),
+    "tresorerie": ("overnight", "0 3 month", "0 1 year", "xeon", "sgov"),
+    "tech": ("technology", "qqq"),
+    "technologie": ("technology", "qqq"),
+}
+
+
+def _normalize_text(value: object) -> str:
+    if not isinstance(value, str):
+        return ""
+    text = unicodedata.normalize("NFKD", value).encode("ascii", "ignore").decode("ascii").lower()
+    text = text.replace("&", "")
+    return re.sub(r"[^a-z0-9]+", " ", text).strip()
+
+
+def is_selectable_asset(row) -> bool:
+    """Return True when a catalog series can be selected as a portfolio asset or index."""
+    value_kind = row.get("value_kind")
+    return value_kind == "index level" or (row.get("kind") == "market" and value_kind in {"price", "fund NAV"})
+
+
+def _match_rank(norm_query: str, compact_query: str, tokens: list[str], name: str, series_id: str) -> int | None:
+    norm_name = _normalize_text(name)
+    norm_id = _normalize_text(series_id)
+    compact_name = norm_name.replace(" ", "")
+    compact_id = norm_id.replace(" ", "")
+    haystack = f"{norm_name} {norm_id}"
+    compact_haystack = f"{compact_name} {compact_id}"
+
+    for token in tokens:
+        variants = _SEARCH_ALIASES.get(token)
+        if variants is not None:
+            if not any(v in haystack or v.replace(" ", "") in compact_haystack for v in variants):
+                return None
+        elif token not in haystack and (len(token) < 3 or token not in compact_haystack):
+            return None
+
+    if norm_query in (norm_name, norm_id) or (len(compact_query) >= 3 and compact_query in (compact_name, compact_id)):
+        return 0
+    if norm_name.startswith(norm_query) or (len(compact_query) >= 3 and compact_name.startswith(compact_query)):
+        return 1
+    if norm_query in norm_name or (len(compact_query) >= 3 and compact_query in compact_name):
+        return 2
+    name_words = set(norm_name.split())
+    if all(
+        any(v in norm_name or v.replace(" ", "") in compact_name for v in _SEARCH_ALIASES[t])
+        if t in _SEARCH_ALIASES
+        else (t in name_words or t in norm_name or (len(t) >= 3 and t in compact_name))
+        for t in tokens
+    ):
+        return 3
+    return 4
+
+
+def search_series(query: str = "", *, assets_only: bool = False) -> pd.DataFrame:
+    """Search catalog series by human name, identifier, or common aliases, ranked by relevance."""
+    catalog = search("")
+    if assets_only and not catalog.empty:
+        mask = catalog.apply(is_selectable_asset, axis=1)
+        catalog = catalog.loc[mask]
+
+    norm_query = _normalize_text(query)
+    if not norm_query or catalog.empty:
+        if assets_only and not catalog.empty:
+            return catalog.assign(_sort=catalog["name"].fillna("").str.lower()).sort_values(
+                ["_sort", "series_id"]
+            ).drop(columns=["_sort"])
+        return catalog
+
+    compact_query = norm_query.replace(" ", "")
+    tokens = norm_query.split()
+    if compact_query in _SEARCH_ALIASES:
+        tokens = [compact_query]
+
+    scored: list[tuple[int, str, str, int]] = []
+    for pos, (_, row) in enumerate(catalog.iterrows()):
+        rank = _match_rank(norm_query, compact_query, tokens, row.get("name", ""), row.get("series_id", ""))
+        if rank is not None:
+            scored.append((rank, str(row.get("name") or "").lower(), str(row.get("series_id") or ""), pos))
+
+    scored.sort(key=lambda item: (item[0], item[1], item[2]))
+    return catalog.iloc[[item[3] for item in scored]]
 
 
 def load_market_inputs(assets, start, end, currency, benchmark=None, allow_index_proxy=False,

@@ -8,6 +8,7 @@ export type Backtest = components["schemas"]["BacktestConfig"];
 export type Strategy = components["schemas"]["StrategySpec"];
 export type Draft = components["schemas"]["StrategyDraft"];
 export type RecordedAnalytics = components["schemas"]["RecordedAnalytics"];
+export type StrategyBenchmarkComparison = components["schemas"]["StrategyBenchmarkComparison"];
 export type Optimizer = components["schemas"]["SingleOptimization"]["method"];
 export type SingleOptimization = components["schemas"]["SingleOptimization"];
 export type HistoricalOptimization = components["schemas"]["HistoricalOptimization"];
@@ -59,9 +60,9 @@ export const getFamilies = (signal?: AbortSignal) =>
 export const getOptimizers = (signal?: AbortSignal) =>
   request<Optimizer[]>("/api/v1/optimizers", { signal });
 
-export const searchSeries = (query: string, offset = 0, signal?: AbortSignal) =>
+export const searchSeries = (query: string, offset = 0, signal?: AbortSignal, assetsOnly = true) =>
   request<SeriesPage>(
-    `/api/v1/series?q=${encodeURIComponent(query)}&limit=50&offset=${offset}`,
+    `/api/v1/series?q=${encodeURIComponent(query)}&limit=50&offset=${offset}${assetsOnly ? "&assets_only=true" : ""}`,
     { signal },
   );
 
@@ -73,6 +74,14 @@ export const saveStrategy = (draft: Draft, parent?: string) =>
 
 export const runBacktest = (name: string, config: Backtest) =>
   request<Experiment>("/api/v1/runs?details=true", { body: { kind: "backtest", name, config } });
+
+export const runSavedStrategy = (id: string) =>
+  request<Experiment>(`/api/v1/strategies/${encodeURIComponent(id)}/backtest`, { body: {} });
+
+export const compareStrategyBenchmark = (id: string, equityPercent: 0 | 30 | 50 | 80 | 100) =>
+  request<StrategyBenchmarkComparison>(`/api/v1/strategies/${encodeURIComponent(id)}/benchmark`, {
+    body: { equity_percent: equityPercent },
+  });
 
 export const recordedAnalytics = (ids: string[], signal?: AbortSignal) =>
   request<RecordedAnalytics>("/api/v1/experiments/analytics", { body: { ids }, signal });

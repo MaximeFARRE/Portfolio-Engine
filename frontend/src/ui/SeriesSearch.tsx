@@ -7,7 +7,7 @@ export function SeriesSearch({
   selected,
   onSelect,
   label = "Rechercher un actif",
-  placeholder = "Rechercher un nom ou identifiant",
+  placeholder = "Ex. S&P 500, Gold, Or, Nasdaq, Treasury…",
   idleEmpty = false,
 }: {
   selected: string[];
@@ -80,10 +80,9 @@ export function SeriesSearch({
               }}
             >
               <span>
-                <strong>{s.series_id}</strong>
+                <strong>{s.name || s.series_id}</strong>
                 <small>
-                  {isAsset(s) ? "Actif / indice" : "Indicateur · non sélectionnable"} · {s.name} ·{" "}
-                  {s.currency ?? "devise inconnue"} · {s.frequency ?? "fréquence inconnue"}
+                  {s.series_id} · {s.currency ?? "devise inconnue"} · {s.frequency ?? "fréquence inconnue"}
                 </small>
               </span>
               <Plus size={15} />

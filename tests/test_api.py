@@ -60,6 +60,15 @@ def test_data_discovery_and_openapi(client, tmp_path, monkeypatch):
     assert client.get(f"{API}/series/ABSENT").status_code == 404
     assert client.get(f"{API}/series?limit=101").status_code == 422
 
+    fd.register_price_series("YAHOO_GLD", "SPDR Gold Shares", "GLD", "USD")
+    fd.register_price_series("YAHOO_QQQ", "Invesco QQQ Trust", "QQQ", "USD")
+    fd.register_price_series("SSGA_SPY_NAV", "SPDR S&P 500 ETF Trust", "SPY", "USD")
+    fd.register_series("MACRO_CPI", "US CPI", "fred", "CPI", "M", "index")
+    assert [entry["series_id"] for entry in client.get(f"{API}/series", params={"q": "or", "assets_only": True}).json()["items"]] == ["YAHOO_GLD"]
+    assert [entry["series_id"] for entry in client.get(f"{API}/series", params={"q": "nasdaq", "assets_only": True}).json()["items"]] == ["YAHOO_QQQ"]
+    assert [entry["series_id"] for entry in client.get(f"{API}/series", params={"q": "sp500", "assets_only": True}).json()["items"]] == ["SSGA_SPY_NAV"]
+    assert "MACRO_CPI" not in [entry["series_id"] for entry in client.get(f"{API}/series", params={"assets_only": True}).json()["items"]]
+
     families = {family["name"]: family for family in client.get(f"{API}/strategy-families").json()}
     assert families["sma"]["parameters"]["window"] == 20
     assert "min_cvar" in client.get(f"{API}/optimizers").json()
@@ -115,6 +124,51 @@ def test_immutable_strategy_versions_and_registry_lifecycle(client):
     assert client.delete(f"{API}/experiments/{draft['id']}").status_code == 204
     assert client.get(f"{API}/experiments/{draft['id']}").status_code == 404
     assert client.get(f"{API}/experiments/{version['id']}").json()["parent_id"] == draft["id"]
+
+
+def test_saved_strategy_backtest_uses_common_coverage(client, prices, monkeypatch):
+    monkeypatch.setattr(data, "inspect_market", lambda assets, currency, **kwargs: {"items": [
+        {"series_id": name, "metadata_compatible": True,
+         "coverage": {"first_data_date": "2024-01-01", "last_data_date": "2024-06-28"}}
+        for name in assets
+    ]})
+    spec = {"name": "buy_hold"}
+    config = {**BACKTEST, "strategy": spec, "start": "2024-02-01", "end": "2024-03-01"}
+    saved = client.post(f"{API}/strategies", json={"name": "Allocation", "config": spec, "backtest": config}).json()
+    listed = client.get(f"{API}/experiments?kind=strategy").json()
+    assert listed[0]["result"]["backtest_config"]["initial_weights"] == {"Z": 1, "A": 0}
+    response = client.post(f"{API}/strategies/{saved['id']}/backtest", json={})
+    assert response.status_code == 201, response.text
+    result = response.json()
+    assert result["config"]["start"] == "2024-01-01"
+    assert result["config"]["end"] == "2024-06-28"
+    assert result["parent_id"] == saved["id"]
+    assert result["result"]["metadata"]["coverage"]["first"] == "2024-01-01"
+
+
+def test_strategy_benchmark_uses_same_sessions_and_compounds_allocations(client, market_prices, monkeypatch):
+    dates = pd.bdate_range("2024-01-02", periods=5)
+    market_prices(pd.DataFrame({"Z": [100, 110, 120, 110, 120],
+                                "MSCI_WORLD_NET_USD": [100, 105, 110, 115, 120],
+                                "YAHOO_AGG": [100, 100, 100, 100, 100]}, index=dates))
+    monkeypatch.setattr(data, "inspect_market", lambda assets, currency, **kwargs: {"items": [
+        {"series_id": name, "metadata_compatible": True,
+         "coverage": {"first_data_date": "2024-01-02", "last_data_date": "2024-01-08"}}
+        for name in assets
+    ]})
+    spec = {"name": "buy_hold"}
+    config = {"initial_weights": {"Z": 1}, "currency": "USD", "start": "2024-01-02",
+              "end": "2024-01-08", "strategy": spec}
+    saved = client.post(f"{API}/strategies", json={"name": "Test", "config": spec, "backtest": config}).json()
+    response = client.post(f"{API}/strategies/{saved['id']}/benchmark", json={"equity_percent": 80})
+    assert response.status_code == 200, response.text
+    report = response.json()
+    assert report["first"] == "2024-01-02" and report["last"] == "2024-01-08"
+    assert report["sessions"] == 5
+    assert list(report["strategy"]["base_100"].values())[-1] == pytest.approx(120)
+    assert list(report["benchmark"]["base_100"].values())[-1] == pytest.approx(116)
+    assert report["benchmark"]["metrics"]["total_return"] == pytest.approx(.16)
+    assert client.post(f"{API}/strategies/{saved['id']}/benchmark", json={"equity_percent": 60}).status_code == 422
 
 
 def test_backtest_python_cli_and_http_match(client, registry, prices, tmp_path, monkeypatch, capsys):

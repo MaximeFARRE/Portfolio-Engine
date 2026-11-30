@@ -106,6 +106,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/strategies/{identifier}/backtest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Backtest Strategy */
+        post: operations["backtest_strategy_api_v1_strategies__identifier__backtest_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/strategies/{identifier}/benchmark": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Compare Strategy Benchmark */
+        post: operations["compare_strategy_benchmark_api_v1_strategies__identifier__benchmark_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/runs": {
         parameters: {
             query?: never;
@@ -369,6 +403,27 @@ export interface components {
              */
             kind: "backtest";
             config: components["schemas"]["BacktestConfig"];
+        };
+        /** BenchmarkLine */
+        BenchmarkLine: {
+            /** Name */
+            name: string;
+            /** Base 100 */
+            base_100: {
+                [key: string]: number;
+            };
+            /** Metrics */
+            metrics: {
+                [key: string]: number | null;
+            };
+        };
+        /** BenchmarkSelection */
+        BenchmarkSelection: {
+            /**
+             * Equity Percent
+             * @enum {integer}
+             */
+            equity_percent: 0 | 30 | 50 | 80 | 100;
         };
         /** Bootstrap */
         Bootstrap: {
@@ -968,6 +1023,23 @@ export interface components {
             /** Frontier Size */
             frontier_size?: number | null;
         };
+        /** StrategyBenchmarkComparison */
+        StrategyBenchmarkComparison: {
+            strategy: components["schemas"]["BenchmarkLine"];
+            benchmark: components["schemas"]["BenchmarkLine"];
+            /** First */
+            first: string;
+            /** Last */
+            last: string;
+            /** Sessions */
+            sessions: number;
+            /** Exclusions */
+            exclusions: {
+                [key: string]: string[];
+            } | null;
+            /** Warnings */
+            warnings: string[];
+        };
         /** StrategyDraft */
         StrategyDraft: {
             config: components["schemas"]["StrategySpec"];
@@ -1178,6 +1250,7 @@ export interface operations {
                 q?: string;
                 limit?: number;
                 offset?: number;
+                assets_only?: boolean;
             };
             header?: never;
             path?: never;
@@ -1529,6 +1602,144 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Experiment"];
+                };
+            };
+            /** @description Unknown series or experiment */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Final test protocol conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid input or local workload limit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local calculation already running */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local storage unavailable or busy */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    backtest_strategy_api_v1_strategies__identifier__backtest_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                identifier: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Experiment"];
+                };
+            };
+            /** @description Unknown series or experiment */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Final test protocol conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid input or local workload limit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local calculation already running */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local storage unavailable or busy */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    compare_strategy_benchmark_api_v1_strategies__identifier__benchmark_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                identifier: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BenchmarkSelection"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StrategyBenchmarkComparison"];
                 };
             };
             /** @description Unknown series or experiment */
