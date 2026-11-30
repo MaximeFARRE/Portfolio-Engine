@@ -1,18 +1,28 @@
 import { series } from "./data";
 
+export const CHART_THEME = {
+  text: "#929aa6",
+  grid: "rgba(38, 43, 51, 0.75)",
+  border: "#262b33",
+  borderStrong: "#373e4a",
+  crosshair: "#ff9800",
+  cash: "#6c7582",
+  heatEmpty: "rgba(24, 27, 33, 0.65)",
+} as const;
+
 export const PALETTE = [
-  "#4fd6a0",
-  "#7ca8ff",
-  "#e6b86a",
-  "#c496e7",
-  "#ef7c87",
-  "#73ccd4",
-  "#b6d776",
-  "#d493b3",
-  "#8ea8a4",
-  "#e0cb94",
-  "#b5a4df",
-  "#db9b79",
+  "#ff9800",
+  "#4da3ff",
+  "#ffd54f",
+  "#ff5c5c",
+  "#b388ff",
+  "#26c6da",
+  "#ff8a65",
+  "#90a4ae",
+  "#f48fb1",
+  "#dce775",
+  "#80cbc4",
+  "#bcaaa4",
 ];
 
 export type TimeSeriesLine = {

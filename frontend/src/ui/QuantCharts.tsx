@@ -1,17 +1,17 @@
-import { PALETTE } from "./charts";
+import { CHART_THEME, PALETTE } from "./charts";
 import { number } from "./data";
 
 function heatColor(value: number | null, min: number, max: number, diverging: boolean): string {
-  if (value === null || !Number.isFinite(value)) return "rgba(22, 34, 39, 0.5)";
+  if (value === null || !Number.isFinite(value)) return CHART_THEME.heatEmpty;
   if (diverging) {
     const scale = Math.max(Math.abs(min), Math.abs(max), 1e-9);
     const t = Math.max(-1, Math.min(1, value / scale));
-    if (t >= 0) return `rgba(79, 214, 160, ${(0.12 + 0.58 * t).toFixed(2)})`;
-    return `rgba(239, 124, 135, ${(0.12 + 0.58 * -t).toFixed(2)})`;
+    if (t >= 0) return `rgba(77, 163, 255, ${(0.14 + 0.56 * t).toFixed(2)})`;
+    return `rgba(255, 77, 79, ${(0.14 + 0.56 * -t).toFixed(2)})`;
   }
   const span = max - min || 1;
   const t = Math.max(0, Math.min(1, (value - min) / span));
-  return `rgba(79, 214, 160, ${(0.1 + 0.6 * t).toFixed(2)})`;
+  return `rgba(255, 152, 0, ${(0.12 + 0.58 * t).toFixed(2)})`;
 }
 
 export function Heatmap({
@@ -109,13 +109,13 @@ export function BarChart({
       <svg viewBox={`0 0 ${W} ${H}`} className="svg-chart" role="img" aria-label="Graphique en barres">
         {[min, (min + max) / 2, max].map((tick, i) => (
           <g key={i}>
-            <line x1={pad.l} x2={W - pad.r} y1={yOf(tick)} y2={yOf(tick)} stroke="#23333a" strokeWidth={1} />
-            <text x={pad.l - 6} y={yOf(tick) + 4} textAnchor="end" fill="#8ea3aa" fontSize="10" fontFamily="monospace">
+            <line x1={pad.l} x2={W - pad.r} y1={yOf(tick)} y2={yOf(tick)} stroke={CHART_THEME.border} strokeWidth={1} />
+            <text x={pad.l - 6} y={yOf(tick) + 4} textAnchor="end" fill={CHART_THEME.text} fontSize="10" fontFamily="monospace">
               {number(tick, percent)}
             </text>
           </g>
         ))}
-        <line x1={pad.l} x2={W - pad.r} y1={zeroY} y2={zeroY} stroke="#314750" strokeWidth={1.2} />
+        <line x1={pad.l} x2={W - pad.r} y1={zeroY} y2={zeroY} stroke={CHART_THEME.borderStrong} strokeWidth={1.2} />
         {categories.map((cat, ci) => {
           const cx = pad.l + groupW * ci + groupW / 2;
           const totalW = barW * series.length;
@@ -145,7 +145,7 @@ export function BarChart({
                 x={cx}
                 y={H - 12}
                 textAnchor="middle"
-                fill="#8ea3aa"
+                fill={CHART_THEME.text}
                 fontSize="10"
                 fontFamily="monospace"
               >
@@ -208,24 +208,24 @@ export function ScatterChart({
       <svg viewBox={`0 0 ${W} ${H}`} className="svg-chart" role="img" aria-label="Nuage de points">
         {[minY, (minY + maxY) / 2, maxY].map((t, i) => (
           <g key={i}>
-            <line x1={pad.l} x2={W - pad.r} y1={yOf(t)} y2={yOf(t)} stroke="#23333a" />
-            <text x={pad.l - 6} y={yOf(t) + 4} textAnchor="end" fill="#8ea3aa" fontSize="10" fontFamily="monospace">
+            <line x1={pad.l} x2={W - pad.r} y1={yOf(t)} y2={yOf(t)} stroke={CHART_THEME.border} />
+            <text x={pad.l - 6} y={yOf(t) + 4} textAnchor="end" fill={CHART_THEME.text} fontSize="10" fontFamily="monospace">
               {number(t, yPercent)}
             </text>
           </g>
         ))}
         {[minX, (minX + maxX) / 2, maxX].map((t, i) => (
-          <text key={i} x={xOf(t)} y={H - 20} textAnchor="middle" fill="#8ea3aa" fontSize="10" fontFamily="monospace">
+          <text key={i} x={xOf(t)} y={H - 20} textAnchor="middle" fill={CHART_THEME.text} fontSize="10" fontFamily="monospace">
             {number(t, xPercent)}
           </text>
         ))}
         {xLabel && (
-          <text x={pad.l + plotW / 2} y={H - 4} textAnchor="middle" fill="#8ea3aa" fontSize="10">
+          <text x={pad.l + plotW / 2} y={H - 4} textAnchor="middle" fill={CHART_THEME.text} fontSize="10">
             {xLabel}
           </text>
         )}
         {yLabel && (
-          <text x={12} y={pad.t + plotH / 2} textAnchor="middle" fill="#8ea3aa" fontSize="10" transform={`rotate(-90 12 ${pad.t + plotH / 2})`}>
+          <text x={12} y={pad.t + plotH / 2} textAnchor="middle" fill={CHART_THEME.text} fontSize="10" transform={`rotate(-90 12 ${pad.t + plotH / 2})`}>
             {yLabel}
           </text>
         )}
@@ -308,8 +308,8 @@ export function AreaStackChart({
       <svg viewBox={`0 0 ${W} ${H}`} className="svg-chart" role="img" aria-label="Allocations empilées">
         {[0, 0.5, 1].map((t) => (
           <g key={t}>
-            <line x1={pad.l} x2={W - pad.r} y1={yOf(t)} y2={yOf(t)} stroke="#23333a" />
-            <text x={pad.l - 6} y={yOf(t) + 4} textAnchor="end" fill="#8ea3aa" fontSize="10" fontFamily="monospace">
+            <line x1={pad.l} x2={W - pad.r} y1={yOf(t)} y2={yOf(t)} stroke={CHART_THEME.border} />
+            <text x={pad.l - 6} y={yOf(t) + 4} textAnchor="end" fill={CHART_THEME.text} fontSize="10" fontFamily="monospace">
               {Math.round(t * 100)}%
             </text>
           </g>
@@ -320,7 +320,7 @@ export function AreaStackChart({
           </polygon>
         ))}
         {tickIdx.map((k, i) => (
-          <text key={i} x={xOf(k)} y={H - 8} textAnchor={i === 0 ? "start" : i === 2 ? "end" : "middle"} fill="#8ea3aa" fontSize="10" fontFamily="monospace">
+          <text key={i} x={xOf(k)} y={H - 8} textAnchor={i === 0 ? "start" : i === 2 ? "end" : "middle"} fill={CHART_THEME.text} fontSize="10" fontFamily="monospace">
             {dates[indices[k]]?.slice(0, 10)}
           </text>
         ))}
@@ -367,8 +367,8 @@ export function HistogramChart({
           const y = pad.t + plotH - (c / maxCount) * plotH;
           return (
             <g key={i}>
-              <line x1={pad.l} x2={W - pad.r} y1={y} y2={y} stroke="#23333a" />
-              <text x={pad.l - 6} y={y + 4} textAnchor="end" fill="#8ea3aa" fontSize="10" fontFamily="monospace">{c}</text>
+              <line x1={pad.l} x2={W - pad.r} y1={y} y2={y} stroke={CHART_THEME.border} />
+              <text x={pad.l - 6} y={y + 4} textAnchor="end" fill={CHART_THEME.text} fontSize="10" fontFamily="monospace">{c}</text>
             </g>
           );
         })}
@@ -389,7 +389,7 @@ export function HistogramChart({
             x={pad.l + (i / 2) * plotW}
             y={H - 8}
             textAnchor={i === 0 ? "start" : i === 2 ? "end" : "middle"}
-            fill="#8ea3aa"
+            fill={CHART_THEME.text}
             fontSize="10"
             fontFamily="monospace"
           >
@@ -436,8 +436,8 @@ export function IndexedLineChart({
       <svg viewBox={`0 0 ${W} ${H}`} className="svg-chart" role="img" aria-label="Quantiles de richesse">
         {[min, (min + max) / 2, max].map((t, i) => (
           <g key={i}>
-            <line x1={pad.l} x2={W - pad.r} y1={yOf(t)} y2={yOf(t)} stroke="#23333a" />
-            <text x={pad.l - 6} y={yOf(t) + 4} textAnchor="end" fill="#8ea3aa" fontSize="10" fontFamily="monospace">
+            <line x1={pad.l} x2={W - pad.r} y1={yOf(t)} y2={yOf(t)} stroke={CHART_THEME.border} />
+            <text x={pad.l - 6} y={yOf(t) + 4} textAnchor="end" fill={CHART_THEME.text} fontSize="10" fontFamily="monospace">
               {number(t)}
             </text>
           </g>

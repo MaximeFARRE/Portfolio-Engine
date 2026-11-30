@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { getExperiment, recordedAnalytics, type Experiment } from "../../api/client";
-import { nonNull, PALETTE, toLine } from "../../ui/charts";
+import { CHART_THEME, nonNull, PALETTE, toLine } from "../../ui/charts";
 import { isPercentMetric, number, object, series } from "../../ui/data";
 import { DataTable } from "../../ui/DataTable";
 import { KpiStrip } from "../../ui/KpiStrip";
@@ -170,7 +170,7 @@ export function AnalyticsView({
   if (series(cashObj).length && weightDates.every((d) => typeof cashObj[d] === "number")) {
     layers.push({
       name: "Trésorerie",
-      color: "#5f7470",
+      color: CHART_THEME.cash,
       values: weightDates.map((d) => cashObj[d] as number),
     });
   }

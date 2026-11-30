@@ -8,7 +8,7 @@ import {
   type ISeriesApi,
   type Time,
 } from "lightweight-charts";
-import { PALETTE, type TimeSeriesLine } from "./charts";
+import { CHART_THEME, PALETTE, type TimeSeriesLine } from "./charts";
 import { number } from "./data";
 
 function normalizePoints(points: [string, number][]): { time: Time; value: number }[] {
@@ -55,26 +55,26 @@ export function TimeSeriesChart({
       height,
       layout: {
         background: { type: ColorType.Solid, color: "transparent" },
-        textColor: "#8ea3aa",
+        textColor: CHART_THEME.text,
         fontFamily: "IBM Plex Mono, ui-monospace, monospace",
         fontSize: 11,
         attributionLogo: false,
       },
       grid: {
-        vertLines: { color: "rgba(35, 51, 58, 0.55)" },
-        horzLines: { color: "rgba(35, 51, 58, 0.55)" },
+        vertLines: { color: CHART_THEME.grid },
+        horzLines: { color: CHART_THEME.grid },
       },
       rightPriceScale: {
-        borderColor: "#23333a",
+        borderColor: CHART_THEME.border,
         mode: log ? PriceScaleMode.Logarithmic : PriceScaleMode.Normal,
       },
       timeScale: {
-        borderColor: "#23333a",
+        borderColor: CHART_THEME.border,
         timeVisible: false,
       },
       crosshair: {
-        vertLine: { color: "#4fd6a0", width: 1, style: LineStyle.Dashed },
-        horzLine: { color: "#4fd6a0", width: 1, style: LineStyle.Dashed },
+        vertLine: { color: CHART_THEME.crosshair, width: 1, style: LineStyle.Dashed },
+        horzLine: { color: CHART_THEME.crosshair, width: 1, style: LineStyle.Dashed },
       },
     });
 
