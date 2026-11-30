@@ -14,13 +14,16 @@ import uvicorn
 
 from portfolio_engine import data
 from portfolio_engine.api_models import (
-    BacktestConfig, Identifier, Input, IsoDate, Name, Optimizer, RunRequest, StrategyDraft, StrategySpec, check_workload,
+    BacktestConfig, CoverageRequest, Identifier, Input, IsoDate, Name, OptimizeCompareRequest,
+    Optimizer, RunRequest, StrategyDraft, StrategyRobustnessRequest, StrategySpec, check_workload,
 )
 from portfolio_engine.strategy_lab.analytics import analyze, recorded_comparison
 from portfolio_engine.strategy_lab.backtest import run_backtest
-from portfolio_engine.strategy_lab.optimization import METHODS
+from portfolio_engine.strategy_lab.optimization import METHODS, compare_optimizations
+from portfolio_engine.strategy_lab.periods import auto_train_test_split, common_coverage
 from portfolio_engine.strategy_lab.runs import KINDS, ExperimentStore, ProtocolConflict, json_ready
 from portfolio_engine.strategy_lab.strategies import STRATEGIES, describe_strategy
+from portfolio_engine.strategy_lab.validation import strategy_robustness
 
 Kind = Literal[*KINDS]
 JsonObject = dict[str, JsonValue]
@@ -110,6 +113,118 @@ class StrategyBenchmarkComparison(BaseModel):
     sessions: int
     exclusions: dict[str, list[str]] | None
     warnings: list[str]
+
+
+class CoverageResponse(BaseModel):
+    assets: list[str]
+    currency: str
+    first: str
+    last: str
+    train: list[str]
+    test: list[str]
+    train_ratio: float
+
+
+class FrontierPoint(BaseModel):
+    weights: dict[str, float]
+    expected_return: float
+    volatility: float
+
+
+class OptimizePeriods(BaseModel):
+    train: list[str]
+    test: list[str]
+    train_sessions: int
+    test_sessions: int
+
+
+class OptimizeMethodResult(BaseModel):
+    method: Optimizer
+    status: Literal["ok", "error"]
+    error: str | None = None
+    weights: dict[str, float] | None = None
+    expected_return: float | None = None
+    volatility: float | None = None
+    risk_contributions: dict[str, float] | None = None
+    test_metrics: dict[str, float | None] | None = None
+    test_base_100: dict[str, float] | None = None
+    test_drawdown: dict[str, float] | None = None
+    strategy_spec: JsonObject
+
+
+class OptimizeCompareResponse(BaseModel):
+    assets: list[str]
+    currency: str
+    rebalance: Literal["monthly", "quarterly", "yearly"] | None
+    fee_rate: float
+    initial_cash: float
+    allow_index_proxy: bool
+    calendar_policy: Literal["strict", "intersection"]
+    periods: OptimizePeriods
+    results: list[OptimizeMethodResult]
+    frontier: list[FrontierPoint] | None = None
+    warnings: list[str]
+
+
+class RobustnessPeriod(BaseModel):
+    first: str
+    last: str
+    sessions: int
+
+
+class WalkForwardWindow(BaseModel):
+    index: int
+    train_period: list[str]
+    test_period: list[str]
+    sessions: int
+    metrics: dict[str, float | None] | None = None
+    base_100: dict[str, float] | None = None
+    drawdown: dict[str, float] | None = None
+    error: str | None = None
+
+
+class WalkForwardSummary(BaseModel):
+    window_count: int
+    completed_windows: int
+    positive_windows: int
+    positive_ratio: float | None = None
+    mean_cagr: float | None = None
+    median_cagr: float | None = None
+    min_cagr: float | None = None
+    max_cagr: float | None = None
+    mean_sharpe: float | None = None
+    median_sharpe: float | None = None
+    min_sharpe: float | None = None
+    max_sharpe: float | None = None
+    worst_drawdown: float | None = None
+
+
+class BootstrapResult(BaseModel):
+    reason: str | None = None
+    wealth_quantiles: dict[str, dict[str, float]] | None = None
+    terminal_returns: list[float] | None = None
+    block_size: int | None = None
+    simulations: int | None = None
+    seed: int | None = None
+    assumption: str | None = None
+
+
+class SensitivityRow(BaseModel):
+    fee_rate: float
+    frequency: str | None = None
+    metrics: dict[str, float | None] | None = None
+    error: str | None = None
+
+
+class StrategyRobustnessResponse(BaseModel):
+    period: RobustnessPeriod
+    full_metrics: dict[str, float | None]
+    walk_forward: list[WalkForwardWindow]
+    walk_forward_summary: WalkForwardSummary
+    bootstrap: BootstrapResult
+    sensitivity: list[SensitivityRow]
+    warnings: list[str]
+    limitations: list[str]
 
 
 class Comparison(BaseModel):
@@ -316,6 +431,41 @@ def create_app(store: ExperimentStore | None = None) -> FastAPI:
                                "first": first.date().isoformat(), "last": last.date().isoformat(),
                                "sessions": len(strategy.nav), "exclusions": inputs.calendar_exclusions,
                                "warnings": warning})
+
+    @api.post("/series/coverage", tags=["Data"])
+    def series_coverage(request: CoverageRequest) -> CoverageResponse:
+        cov = common_coverage(
+            request.assets,
+            currency=request.currency,
+            allow_index_proxy=request.allow_index_proxy,
+        )
+        split = auto_train_test_split(cov["first"], cov["last"], train_ratio=float(request.train_ratio))
+        return {**cov, **split}
+
+    @api.post("/optimize/compare", tags=["Calculations"])
+    def optimize_compare(request: OptimizeCompareRequest) -> OptimizeCompareResponse:
+        with calculation_slot():
+            payload = request.payload()
+            if payload.get("methods") is None:
+                payload.pop("methods", None)
+            result = compare_optimizations(**payload)
+        return json_ready(result)
+
+    @api.post("/strategies/{identifier}/robustness", tags=["Strategies"])
+    def strategy_robustness_diagnostic(
+        identifier: Identifier,
+        options: StrategyRobustnessRequest | None = None,
+    ) -> StrategyRobustnessResponse:
+        with calculation_slot():
+            record = registry.get(identifier)
+            if record["kind"] != "strategy":
+                raise HTTPException(404, "Strategy draft not found")
+            saved = record.get("result", {}).get("backtest_config")
+            if not saved:
+                raise ValueError("Cette stratégie ne contient pas de configuration de backtest.")
+            params = options.payload() if options is not None else {}
+            result = strategy_robustness(saved, **params)
+        return json_ready(result)
 
     @api.post("/runs", status_code=201, response_model_exclude_unset=True, tags=["Calculations"])
     def run(request: RunRequest, details: bool = False) -> Experiment:

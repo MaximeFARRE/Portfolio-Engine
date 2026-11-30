@@ -435,6 +435,62 @@ def _check_study(config: SearchConfig | ValidateConfig):
         raise ValueError("Study exceeds the local rolling optimization budget")
 
 
+class StrategyRobustnessRequest(Input):
+    risk_free: RiskFree = 0.0
+    annualization: Annualization = 252
+    bootstrap_blocks: Annotated[int, Field(ge=2, le=126)] = 10
+    bootstrap_simulations: Annotated[int, Field(ge=2, le=500)] = 200
+    bootstrap_seed: Annotated[int, Field(ge=0, le=2**31 - 1)] = 0
+
+
+class CoverageRequest(Input):
+    assets: Annotated[list[Name], Field(min_length=1, max_length=MAX_ASSETS)]
+    currency: Annotated[str, StringConstraints(pattern=r"^[A-Z]{3}$")] | None = None
+    allow_index_proxy: bool = False
+    train_ratio: Annotated[Number, Field(ge=0.1, le=0.9)] = 0.70
+
+
+class OptimizeCompareRequest(Input):
+    assets: Assets
+    currency: Annotated[str, StringConstraints(pattern=r"^[A-Z]{3}$")] | None = None
+    methods: Annotated[list[Optimizer], Field(min_length=1, max_length=len(METHODS))] | None = None
+    train_start: IsoDate | None = None
+    train_end: IsoDate | None = None
+    test_start: IsoDate | None = None
+    test_end: IsoDate | None = None
+    train_ratio: Annotated[Number, Field(ge=0.1, le=0.9)] = 0.70
+    rebalance: Rebalance | None = "quarterly"
+    fee_rate: Fee = 0.0
+    initial_cash: Positive = 1_000_000.0
+    allow_index_proxy: bool = False
+    calendar_policy: Literal["strict", "intersection"] = "intersection"
+    min_weights: Fraction | Weights = 0.0
+    max_weights: Fraction | Weights = 1.0
+    exposure_factors: Factors | None = None
+    min_exposure: Nonnegative | None = None
+    max_exposure: Nonnegative | None = None
+    risk_aversion: Positive = 1.0
+    risk_free: RiskFree = 0.0
+    annualization: Annualization = 252
+    cvar_confidence: Annotated[Number, Field(gt=0, lt=1)] = 0.95
+    frontier_size: Annotated[int, Field(ge=2, le=32)] | None = 15
+
+    @model_validator(mode="after")
+    def check_dates(self):
+        explicit = (self.train_start, self.train_end, self.test_start, self.test_end)
+        if any(explicit) and not all(explicit):
+            raise ValueError("Provide all four train/test dates or omit all of them")
+        if all(explicit):
+            if self.train_start >= self.train_end:
+                raise ValueError("train_start must be before train_end")
+            if self.train_end >= self.test_start:
+                raise ValueError("test_start must be strictly after train_end")
+            if self.test_start >= self.test_end:
+                raise ValueError("test_start must be before test_end")
+            _days(self.train_start, self.test_end, max_days=50 * 366)
+        return self
+
+
 def check_workload(config, *, max_backtest_days=MAX_DAYS):
     if isinstance(config, Study):
         _check_study(config)

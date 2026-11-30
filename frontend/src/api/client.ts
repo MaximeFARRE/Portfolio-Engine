@@ -16,6 +16,15 @@ export type SearchConfig = components["schemas"]["SearchConfig"];
 export type StudyBase = components["schemas"]["StudyBase"];
 export type MetricConstraint = components["schemas"]["MetricConstraint"];
 export type ValidateConfig = components["schemas"]["ValidateConfig"];
+export type CoverageRequest = components["schemas"]["CoverageRequest"];
+export type CoverageResponse = components["schemas"]["CoverageResponse"];
+export type OptimizeCompareRequest = components["schemas"]["OptimizeCompareRequest"];
+export type OptimizeCompareResponse = components["schemas"]["OptimizeCompareResponse"];
+export type OptimizeMethodResult = components["schemas"]["OptimizeMethodResult"];
+export type StrategyRobustnessRequest = components["schemas"]["StrategyRobustnessRequest"];
+export type StrategyRobustnessResponse = components["schemas"]["StrategyRobustnessResponse"];
+export type WalkForwardWindow = components["schemas"]["WalkForwardWindow"];
+export type WalkForwardSummary = components["schemas"]["WalkForwardSummary"];
 
 async function request<T>(
   path: string,
@@ -101,4 +110,20 @@ export const openFinal = (id: string) =>
 export const freezeProfiles = (id: string, selections: Record<string, number>) =>
   request<Experiment>(`/api/v1/experiments/${encodeURIComponent(id)}/profiles`, {
     body: { selections },
+  });
+
+export const getSeriesCoverage = (payload: CoverageRequest, signal?: AbortSignal) =>
+  request<CoverageResponse>("/api/v1/series/coverage", { body: payload, signal });
+
+export const compareOptimizations = (payload: OptimizeCompareRequest, signal?: AbortSignal) =>
+  request<OptimizeCompareResponse>("/api/v1/optimize/compare", { body: payload, signal });
+
+export const getStrategyRobustness = (
+  id: string,
+  payload: Partial<StrategyRobustnessRequest> = {},
+  signal?: AbortSignal,
+) =>
+  request<StrategyRobustnessResponse>(`/api/v1/strategies/${encodeURIComponent(id)}/robustness`, {
+    body: payload,
+    signal,
   });
