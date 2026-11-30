@@ -314,8 +314,9 @@ def create_app(store: ExperimentStore | None = None) -> FastAPI:
     @api.get("/series", tags=["Data"])
     def search_series(q: QueryText = "", limit: Limit = 50,
                       offset: Annotated[int, Query(ge=0)] = 0,
-                      assets_only: bool = False) -> SeriesPage:
-        matches = data.search_series(q, assets_only=assets_only)
+                      assets_only: bool = False,
+                      allow_index_proxy: bool = False) -> SeriesPage:
+        matches = data.search_series(q, assets_only=assets_only, allow_index_proxy=allow_index_proxy)
         page = json_ready(matches.iloc[offset:offset + limit])
         return {"items": list(page.values()), "next_offset": offset + limit if offset + limit < len(matches) else None}
 

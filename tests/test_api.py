@@ -51,7 +51,7 @@ def test_data_discovery_and_openapi(client, tmp_path, monkeypatch):
     assert client.get(f"{API}/series").status_code == 503
     fd.init()
     for name in ("Z_TEST", "A_TEST"):
-        fd.register_price_series(name, "Test security", name, "USD")
+        fd.register_price_series(name, "Test security", name, "USD", metadata={})
     page = client.get(f"{API}/series", params={"q": "test", "limit": 1}).json()
     assert [entry["series_id"] for entry in page["items"]] == ["A_TEST"]
     assert page["next_offset"] == 1
@@ -60,14 +60,21 @@ def test_data_discovery_and_openapi(client, tmp_path, monkeypatch):
     assert client.get(f"{API}/series/ABSENT").status_code == 404
     assert client.get(f"{API}/series?limit=101").status_code == 422
 
-    fd.register_price_series("YAHOO_GLD", "SPDR Gold Shares", "GLD", "USD")
-    fd.register_price_series("YAHOO_QQQ", "Invesco QQQ Trust", "QQQ", "USD")
-    fd.register_price_series("SSGA_SPY_NAV", "SPDR S&P 500 ETF Trust", "SPY", "USD")
-    fd.register_series("MACRO_CPI", "US CPI", "fred", "CPI", "M", "index")
+    tr_meta = {"adjusted_close": "split and dividend adjusted"}
+    fd.register_price_series("YAHOO_GLD", "SPDR Gold Shares", "GLD", "USD", metadata=tr_meta)
+    fd.register_price_series("YAHOO_QQQ", "Invesco QQQ Trust", "QQQ", "USD", metadata=tr_meta)
+    fd.register_price_series("SSGA_SPY_NAV", "SPDR S&P 500 ETF Trust", "SPY", "USD", metadata=tr_meta)
+    fd.register_series("MACRO_CPI", "US CPI", "fred", "CPI", "M", "index", metadata={})
     assert [entry["series_id"] for entry in client.get(f"{API}/series", params={"q": "or", "assets_only": True}).json()["items"]] == ["YAHOO_GLD"]
     assert [entry["series_id"] for entry in client.get(f"{API}/series", params={"q": "nasdaq", "assets_only": True}).json()["items"]] == ["YAHOO_QQQ"]
     assert [entry["series_id"] for entry in client.get(f"{API}/series", params={"q": "sp500", "assets_only": True}).json()["items"]] == ["SSGA_SPY_NAV"]
-    assert "MACRO_CPI" not in [entry["series_id"] for entry in client.get(f"{API}/series", params={"assets_only": True}).json()["items"]]
+    selectable_ids = [entry["series_id"] for entry in client.get(f"{API}/series", params={"assets_only": True}).json()["items"]]
+    assert "MACRO_CPI" not in selectable_ids
+    assert "Z_TEST" not in selectable_ids
+    assert "A_TEST" not in selectable_ids
+    assert data.is_selectable_asset({"series_id": "IDX", "kind": "macro", "value_kind": "index level", "frequency": "D", "currency": "USD", "adjustment": "net total return"}, allow_index_proxy=False) is False
+    assert data.is_selectable_asset({"series_id": "IDX", "kind": "macro", "value_kind": "index level", "frequency": "D", "currency": "USD", "adjustment": "net total return"}, allow_index_proxy=True) is True
+    assert data.is_selectable_asset({"series_id": "IDX_PRICE", "kind": "macro", "value_kind": "index level", "frequency": "D", "currency": "USD", "adjustment": "price return"}, allow_index_proxy=True) is False
 
     families = {family["name"]: family for family in client.get(f"{API}/strategy-families").json()}
     assert families["sma"]["parameters"]["window"] == 20

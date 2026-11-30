@@ -1666,6 +1666,7 @@ export interface operations {
                 limit?: number;
                 offset?: number;
                 assets_only?: boolean;
+                allow_index_proxy?: boolean;
             };
             header?: never;
             path?: never;

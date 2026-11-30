@@ -1,17 +1,18 @@
 import { useEffect, useState } from "react";
 import { Plus, Search } from "lucide-react";
 import { searchSeries, type SeriesInfo } from "../api/client";
-import { isAsset } from "./PercentInput";
 
 export function SeriesSearch({
   selected,
   onSelect,
+  allowIndexProxy = false,
   label = "Rechercher un actif",
   placeholder = "Ex. S&P 500, Gold, Or, Nasdaq, Treasury…",
   idleEmpty = false,
 }: {
   selected: string[];
   onSelect: (id: string) => void;
+  allowIndexProxy?: boolean;
   label?: string;
   placeholder?: string;
   idleEmpty?: boolean;
@@ -29,7 +30,7 @@ export function SeriesSearch({
     }
     const controller = new AbortController();
     const timer = setTimeout(() => {
-      searchSeries(query, 0, controller.signal)
+      searchSeries(query, 0, controller.signal, true, allowIndexProxy)
         .then((page) => {
           if (!controller.signal.aborted) {
             setItems(page.items);
@@ -47,7 +48,7 @@ export function SeriesSearch({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [query, idleEmpty]);
+  }, [query, idleEmpty, allowIndexProxy]);
 
   return (
     <div className="stack" style={{ gap: 8 }}>
@@ -70,7 +71,7 @@ export function SeriesSearch({
             <button
               key={s.series_id}
               type="button"
-              disabled={!isAsset(s) || selected.includes(s.series_id)}
+              disabled={selected.includes(s.series_id)}
               onClick={() => {
                 onSelect(s.series_id);
                 if (idleEmpty) {
@@ -92,7 +93,7 @@ export function SeriesSearch({
             <button
               type="button"
               onClick={() =>
-                void searchSeries(query, offset)
+                void searchSeries(query, offset, undefined, true, allowIndexProxy)
                   .then((page) => {
                     setItems((prev) => [...prev, ...page.items]);
                     setOffset(page.next_offset);

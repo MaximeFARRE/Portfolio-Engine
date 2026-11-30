@@ -185,6 +185,7 @@ export function AutoOptimizeForm({
         <SeriesSearch
           label="Ajouter un actif"
           selected={form.assets}
+          allowIndexProxy={form.allowIndexProxy}
           onSelect={(id) => addAsset(id)}
         />
 

@@ -69,9 +69,15 @@ export const getFamilies = (signal?: AbortSignal) =>
 export const getOptimizers = (signal?: AbortSignal) =>
   request<Optimizer[]>("/api/v1/optimizers", { signal });
 
-export const searchSeries = (query: string, offset = 0, signal?: AbortSignal, assetsOnly = true) =>
+export const searchSeries = (
+  query: string,
+  offset = 0,
+  signal?: AbortSignal,
+  assetsOnly = true,
+  allowIndexProxy = false,
+) =>
   request<SeriesPage>(
-    `/api/v1/series?q=${encodeURIComponent(query)}&limit=50&offset=${offset}${assetsOnly ? "&assets_only=true" : ""}`,
+    `/api/v1/series?q=${encodeURIComponent(query)}&limit=50&offset=${offset}${assetsOnly ? "&assets_only=true" : ""}${allowIndexProxy ? "&allow_index_proxy=true" : ""}`,
     { signal },
   );
 

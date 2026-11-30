@@ -223,10 +223,16 @@ def _normalize_text(value: object) -> str:
     return re.sub(r"[^a-z0-9]+", " ", text).strip()
 
 
-def is_selectable_asset(row) -> bool:
-    """Return True when a catalog series can be selected as a portfolio asset or index."""
-    value_kind = row.get("value_kind")
-    return value_kind == "index level" or (row.get("kind") == "market" and value_kind in {"price", "fund NAV"})
+def is_selectable_asset(row, *, allow_index_proxy: bool = False) -> bool:
+    """Return True only when a catalog series passes the engine's market qualification rules."""
+    currency = row.get("currency")
+    if not isinstance(currency, str) or not currency.strip():
+        return False
+    try:
+        _market_field(str(row.get("series_id") or ""), row, currency, allow_index_proxy)
+    except ValueError:
+        return False
+    return True
 
 
 def _match_rank(norm_query: str, compact_query: str, tokens: list[str], name: str, series_id: str) -> int | None:
@@ -262,11 +268,12 @@ def _match_rank(norm_query: str, compact_query: str, tokens: list[str], name: st
     return 4
 
 
-def search_series(query: str = "", *, assets_only: bool = False) -> pd.DataFrame:
+def search_series(query: str = "", *, assets_only: bool = False,
+                  allow_index_proxy: bool = False) -> pd.DataFrame:
     """Search catalog series by human name, identifier, or common aliases, ranked by relevance."""
     catalog = search("")
     if assets_only and not catalog.empty:
-        mask = catalog.apply(is_selectable_asset, axis=1)
+        mask = catalog.apply(lambda row: is_selectable_asset(row, allow_index_proxy=allow_index_proxy), axis=1)
         catalog = catalog.loc[mask]
 
     norm_query = _normalize_text(query)
