@@ -112,10 +112,16 @@ export const freezeProfiles = (id: string, selections: Record<string, number>) =
     body: { selections },
   });
 
-export const getSeriesCoverage = (payload: CoverageRequest, signal?: AbortSignal) =>
+export const getSeriesCoverage = (
+  payload: Partial<CoverageRequest> & { assets: string[] },
+  signal?: AbortSignal,
+) =>
   request<CoverageResponse>("/api/v1/series/coverage", { body: payload, signal });
 
-export const compareOptimizations = (payload: OptimizeCompareRequest, signal?: AbortSignal) =>
+export const compareOptimizations = (
+  payload: Partial<OptimizeCompareRequest> & { assets: string[] },
+  signal?: AbortSignal,
+) =>
   request<OptimizeCompareResponse>("/api/v1/optimize/compare", { body: payload, signal });
 
 export const getStrategyRobustness = (
