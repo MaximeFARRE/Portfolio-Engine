@@ -109,8 +109,11 @@ Les endpoints métier sont sous `/api/v1`.
 | Endpoint | Usage |
 |---|---|
 | `GET /series`, `GET /series/{series_id}` | Recherche des séries enregistrées et métadonnées. `q`, `limit`, `offset` pour la recherche. |
+| `POST /series/coverage` | Couverture commune disponible, devise détectée et découpage Train / Test automatique (70 / 30). |
 | `GET /strategy-families`, `GET /optimizers` | Familles, paramètres par défaut, cadences et méthodes d’allocation. |
+| `POST /optimize/compare` | Compare les 8 méthodes Skfolio sur Train et les évalue hors échantillon sur Test. |
 | `POST /strategies`, `POST /strategies/{id}/versions` | Brouillons immuables. Corps `{"name":"Mon signal","config":{"name":"sma","params":{"window":35}}}`. Réutiliser la configuration dans le champ `strategy` d’un backtest. |
+| `POST /strategies/{id}/backtest`, `/benchmark`, `/robustness` | Backtest, comparaison benchmark et diagnostic robustesse / walk-forward en lecture seule sur la couverture commune. |
 | `POST /runs` | `kind` vaut `backtest`, `analytics`, `optimize`, `strategy-search` ou `validate`. `config` utilise le JSON de la CLI. |
 | `GET /experiments`, `GET /experiments/{id}`, `DELETE /experiments/{id}` | Liste filtrable, consultation et suppression. Les stratégies sont listées avec `kind=strategy`. |
 | `POST /experiments/compare`, `POST /experiments/{id}/rerun`, `POST /experiments/{id}/final` | Comparaison, relance contrôlée et ouverture du candidat d’une validation enregistrée. |
