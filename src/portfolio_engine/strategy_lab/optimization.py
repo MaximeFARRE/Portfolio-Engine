@@ -14,7 +14,9 @@ from skfolio.optimization import (EqualWeighted, HierarchicalRiskParity, Maximum
                                   MeanRisk, ObjectiveFunction, RiskBudgeting)
 
 from portfolio_engine import data
+from portfolio_engine.strategy_lab.analytics import analyze
 from portfolio_engine.strategy_lab.backtest import run_backtest
+from portfolio_engine.strategy_lab.periods import common_coverage, split_sessions_train_test
 
 
 METHODS = ("equal_weight", "min_variance", "markowitz", "max_sharpe", "risk_parity", "hrp", "max_diversification", "min_cvar")
@@ -267,3 +269,183 @@ def historical_backtest(assets: list[str], start: str, end: str, *, currency: st
                                                "frequency": frequency, "options": options},
                               "warning": "Exploratory optimization; historical availability and revisions are unverified."})
     return backtest
+
+
+def compare_optimizations(
+    assets: list[str],
+    *,
+    currency: str | None = None,
+    methods: tuple[str, ...] | list[str] = METHODS,
+    train_start: str | None = None,
+    train_end: str | None = None,
+    test_start: str | None = None,
+    test_end: str | None = None,
+    train_ratio: float = 0.70,
+    rebalance: str | None = "quarterly",
+    fee_rate: float = 0.0,
+    initial_cash: float = 1_000_000.0,
+    allow_index_proxy: bool = False,
+    calendar_policy: str = "intersection",
+    min_weights=0.0,
+    max_weights=1.0,
+    exposure_factors: Mapping[str, float] | None = None,
+    min_exposure: float | None = None,
+    max_exposure: float | None = None,
+    risk_aversion: float = 1.0,
+    risk_free: float = 0.0,
+    annualization: int = 252,
+    cvar_confidence: float = 0.95,
+    frontier_size: int | None = 15,
+    _inputs: data.MarketInputs | None = None,
+) -> dict:
+    """Fit allocation optimizers on a training window and evaluate out-of-sample on a disjoint test window."""
+    if len(assets) < 2 or len(set(assets)) != len(assets):
+        raise ValueError("At least two distinct assets are required")
+    selected_methods = list(dict.fromkeys(methods))
+    if not selected_methods or any(m not in METHODS for m in selected_methods):
+        raise ValueError("Invalid optimization method list")
+    if rebalance not in (None, "monthly", "quarterly", "yearly"):
+        raise ValueError("Unsupported rebalance frequency")
+
+    explicit_dates = (train_start, train_end, test_start, test_end)
+    if any(explicit_dates) and not all(explicit_dates):
+        raise ValueError("Provide all four train/test dates or omit all of them for automatic splitting")
+
+    if _inputs is not None:
+        inputs = _inputs
+        resolved_currency = currency or next(
+            (info.get("currency") for info in inputs.series.values() if info.get("currency")), "USD"
+        )
+        if not all(explicit_dates):
+            split = split_sessions_train_test(inputs.levels.index, train_ratio=train_ratio)
+            train_start, train_end = split["train"]
+            test_start, test_end = split["test"]
+    else:
+        if all(explicit_dates):
+            resolved_currency = currency or common_coverage(
+                assets, allow_index_proxy=allow_index_proxy
+            )["currency"]
+            if pd.Timestamp(train_start) >= pd.Timestamp(train_end):
+                raise ValueError("train_start must be before train_end")
+            if pd.Timestamp(train_end) >= pd.Timestamp(test_start):
+                raise ValueError("test_start must be strictly after train_end")
+            if pd.Timestamp(test_start) >= pd.Timestamp(test_end):
+                raise ValueError("test_start must be before test_end")
+            inputs = data.load_market_inputs(
+                assets, train_start, test_end, resolved_currency,
+                allow_index_proxy=allow_index_proxy, calendar_policy=calendar_policy,
+            )
+        else:
+            cov = common_coverage(assets, currency=currency, allow_index_proxy=allow_index_proxy)
+            resolved_currency = cov["currency"]
+            inputs = data.load_market_inputs(
+                assets, cov["first"], cov["last"], resolved_currency,
+                allow_index_proxy=allow_index_proxy, calendar_policy=calendar_policy,
+            )
+            split = split_sessions_train_test(inputs.levels.index, train_ratio=train_ratio)
+            train_start, train_end = split["train"]
+            test_start, test_end = split["test"]
+
+    train_levels = inputs.window(train_start, train_end)[assets]
+    test_levels = inputs.window(test_start, test_end)[assets]
+    if train_levels.index[-1] >= test_levels.index[0]:
+        raise ValueError("Train and test periods must be strictly disjoint with no overlap")
+    train_returns = train_levels.pct_change(fill_method=None).iloc[1:]
+    if len(train_returns) < 3:
+        raise ValueError("Training period requires at least three return observations")
+    if len(test_levels) < 2:
+        raise ValueError("Test period requires at least two sessions")
+
+    strategy_spec = (
+        {"name": "fixed_allocation", "frequency": rebalance, "availability_lag": 1}
+        if rebalance is not None
+        else {"name": "buy_hold", "frequency": "monthly", "availability_lag": 1}
+    )
+
+    results = []
+    frontier = None
+    base_opt_kwargs = dict(
+        min_weights=min_weights,
+        max_weights=max_weights,
+        exposure_factors=exposure_factors,
+        min_exposure=min_exposure,
+        max_exposure=max_exposure,
+        risk_aversion=risk_aversion,
+        risk_free=risk_free,
+        annualization=annualization,
+        cvar_confidence=cvar_confidence,
+    )
+    if "min_variance" in selected_methods and frontier_size is not None:
+        try:
+            frontier_opt = optimize_returns(
+                train_returns, "min_variance", frontier_size=frontier_size, **base_opt_kwargs
+            )
+            frontier = frontier_opt.metadata.get("frontier")
+        except (ValueError, ArithmeticError, RuntimeError):
+            frontier = None
+
+    for method in selected_methods:
+        try:
+            opt = optimize_returns(train_returns, method, **base_opt_kwargs)
+            bt = run_backtest(
+                opt.weights, test_start, test_end,
+                currency=resolved_currency,
+                strategy=strategy_spec,
+                fee_rate=fee_rate,
+                initial_cash=initial_cash,
+                allow_index_proxy=allow_index_proxy,
+                calendar_policy=calendar_policy,
+                _inputs=inputs,
+            )
+            analysis = analyze(bt, risk_free=risk_free, annualization=annualization)
+            results.append({
+                "method": method,
+                "status": "ok",
+                "error": None,
+                "weights": opt.weights,
+                "expected_return": opt.expected_return,
+                "volatility": opt.volatility,
+                "risk_contributions": opt.risk_contributions,
+                "test_metrics": analysis.metrics,
+                "test_base_100": analysis.base_100,
+                "test_drawdown": analysis.drawdown,
+                "strategy_spec": strategy_spec,
+            })
+        except (ValueError, ArithmeticError, RuntimeError) as exc:
+            results.append({
+                "method": method,
+                "status": "error",
+                "error": str(exc),
+                "weights": None,
+                "expected_return": None,
+                "volatility": None,
+                "risk_contributions": None,
+                "test_metrics": None,
+                "test_base_100": None,
+                "test_drawdown": None,
+                "strategy_spec": strategy_spec,
+            })
+
+    warnings_list = [
+        info["data_quality"]["warning"]
+        for info in inputs.series.values()
+        if isinstance(info, dict) and info.get("data_quality", {}).get("warning")
+    ]
+    return {
+        "assets": list(assets),
+        "currency": resolved_currency,
+        "rebalance": rebalance,
+        "fee_rate": float(fee_rate),
+        "initial_cash": float(initial_cash),
+        "allow_index_proxy": bool(allow_index_proxy),
+        "calendar_policy": calendar_policy,
+        "periods": {
+            "train": [train_levels.index[0].date().isoformat(), train_levels.index[-1].date().isoformat()],
+            "test": [test_levels.index[0].date().isoformat(), test_levels.index[-1].date().isoformat()],
+            "train_sessions": len(train_levels),
+            "test_sessions": len(test_levels),
+        },
+        "results": results,
+        "frontier": frontier,
+        "warnings": warnings_list,
+    }

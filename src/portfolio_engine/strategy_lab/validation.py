@@ -7,7 +7,9 @@ import ffn
 import numpy as np
 import pandas as pd
 
+from portfolio_engine import data
 from portfolio_engine.strategy_lab.analytics import analyze
+from portfolio_engine.strategy_lab.periods import auto_walk_forward_windows, common_coverage
 from portfolio_engine.strategy_lab.strategy_optimization import (
     _candidate, _development_inputs, _periods, _research_protocol,
     _run_candidate, search_strategies,
@@ -253,3 +255,177 @@ def validate_strategy(base_config, space, periods, *, search=None, walk_forward=
     if bootstrap is not None:
         report["validation_bootstrap"] = evaluate(selected, splits["validation"], include_bootstrap=True)
     return report
+
+
+def _summary_stat(values: list[float], fn):
+    return float(fn(values)) if values else None
+
+
+def strategy_robustness(
+    backtest_config: dict,
+    *,
+    risk_free: float = 0.0,
+    annualization: int = 252,
+    bootstrap_blocks: int = 10,
+    bootstrap_simulations: int = 200,
+    bootstrap_seed: int = 0,
+    fee_rates: list[float] | None = None,
+    frequencies: list[str | None] | None = None,
+    _inputs: data.MarketInputs | None = None,
+) -> dict:
+    """Compute read-only walk-forward, bootstrap and sensitivity diagnostics for a saved strategy.
+
+    This diagnostic is purely descriptive (display and export only). It never
+    modifies the strategy, never registers a protocol, and never feeds an optimizer.
+    """
+    if not isinstance(backtest_config, dict) or not backtest_config.get("initial_weights"):
+        raise ValueError("La stratégie ne contient pas de configuration de backtest valide")
+    base = {k: v for k, v in backtest_config.items() if k not in {"start", "end", "warmup_start"}}
+    assets = list(base["initial_weights"])
+    if base.get("benchmark") and base["benchmark"] not in assets:
+        assets.append(base["benchmark"])
+
+    if _inputs is not None:
+        inputs = _inputs
+        first = inputs.levels.index[0].date().isoformat()
+        last = inputs.levels.index[-1].date().isoformat()
+    else:
+        cov = common_coverage(
+            assets,
+            currency=base.get("currency"),
+            allow_index_proxy=bool(base.get("allow_index_proxy", False)),
+        )
+        base["currency"] = cov["currency"]
+        first, last = cov["first"], cov["last"]
+        inputs = data.load_market_inputs(
+            assets,
+            first,
+            last,
+            base["currency"],
+            benchmark=base.get("benchmark"),
+            allow_index_proxy=bool(base.get("allow_index_proxy", False)),
+            expected_sessions=base.get("expected_sessions"),
+            calendar_policy=base.get("calendar_policy", "intersection"),
+        )
+        first = inputs.levels.index[0].date().isoformat()
+        last = inputs.levels.index[-1].date().isoformat()
+
+    full_bt = _run_candidate(base, first, last, inputs)
+    full_analysis = analyze(full_bt, risk_free=risk_free, annualization=annualization)
+
+    windows_spec = auto_walk_forward_windows(inputs.levels.index)
+    walk_forward = []
+    for spec in windows_spec:
+        tr_start = spec["train"][0]
+        te_start, te_end = spec["test"]
+        window_cfg = {**base, "warmup_start": tr_start}
+        try:
+            bt = _run_candidate(window_cfg, te_start, te_end, inputs)
+            analysis = analyze(bt, risk_free=risk_free, annualization=annualization)
+            walk_forward.append({
+                "index": spec["index"],
+                "train_period": spec["train"],
+                "test_period": spec["test"],
+                "sessions": spec["sessions"],
+                "metrics": analysis.metrics,
+                "base_100": analysis.base_100,
+                "drawdown": analysis.drawdown,
+                "error": None,
+            })
+        except (ValueError, TypeError, KeyError, RuntimeError, ArithmeticError) as exc:
+            walk_forward.append({
+                "index": spec["index"],
+                "train_period": spec["train"],
+                "test_period": spec["test"],
+                "sessions": spec["sessions"],
+                "metrics": None,
+                "base_100": None,
+                "drawdown": None,
+                "error": f"{type(exc).__name__}: {exc}",
+            })
+
+    completed = [w for w in walk_forward if w["metrics"] is not None]
+    cagrs = [w["metrics"]["cagr"] for w in completed if w["metrics"].get("cagr") is not None]
+    sharpes = [w["metrics"]["sharpe"] for w in completed if w["metrics"].get("sharpe") is not None]
+    drawdowns = [w["metrics"]["max_drawdown"] for w in completed if w["metrics"].get("max_drawdown") is not None]
+    positive = sum(1 for c in cagrs if c > 0)
+    wf_summary = {
+        "window_count": len(walk_forward),
+        "completed_windows": len(completed),
+        "positive_windows": positive,
+        "positive_ratio": (positive / len(cagrs)) if cagrs else None,
+        "mean_cagr": _summary_stat(cagrs, np.mean),
+        "median_cagr": _summary_stat(cagrs, np.median),
+        "min_cagr": _summary_stat(cagrs, min),
+        "max_cagr": _summary_stat(cagrs, max),
+        "mean_sharpe": _summary_stat(sharpes, np.mean),
+        "median_sharpe": _summary_stat(sharpes, np.median),
+        "min_sharpe": _summary_stat(sharpes, min),
+        "max_sharpe": _summary_stat(sharpes, max),
+        "worst_drawdown": _summary_stat(drawdowns, min),
+    }
+
+    bootstrap = bootstrap_paths(
+        full_analysis.returns.iloc[1:],
+        block_size=bootstrap_blocks,
+        simulations=bootstrap_simulations,
+        seed=bootstrap_seed,
+    )
+
+    fees = fee_rates if fee_rates is not None else [0.0, 0.001, 0.0025]
+    strategy_obj = base.get("strategy")
+    if base.get("allocation_optimizer") is not None:
+        freq_path = "allocation_optimizer.frequency"
+        default_freqs = ["monthly", "quarterly", "yearly"]
+    elif isinstance(strategy_obj, dict) and strategy_obj.get("name") == "buy_hold":
+        freq_path = None
+        default_freqs = [None]
+    elif isinstance(strategy_obj, dict):
+        freq_path = "strategy.frequency"
+        default_freqs = ["monthly", "quarterly", "yearly"]
+    else:
+        freq_path = "rebalance"
+        default_freqs = ["monthly", "quarterly", "yearly"]
+    freqs = frequencies if frequencies is not None else default_freqs
+
+    sensitivity = []
+    for fee, freq in product(fees, freqs):
+        overrides = {"fee_rate": float(fee)}
+        if freq_path is not None and freq is not None:
+            overrides[freq_path] = freq
+        cfg = _candidate(base, overrides)
+        try:
+            bt = _run_candidate(cfg, first, last, inputs)
+            analysis = analyze(bt, risk_free=risk_free, annualization=annualization)
+            sensitivity.append({
+                "fee_rate": float(fee),
+                "frequency": freq,
+                "metrics": analysis.metrics,
+                "error": None,
+            })
+        except (ValueError, TypeError, KeyError, RuntimeError, ArithmeticError) as exc:
+            sensitivity.append({
+                "fee_rate": float(fee),
+                "frequency": freq,
+                "metrics": None,
+                "error": f"{type(exc).__name__}: {exc}",
+            })
+
+    warnings_list = [
+        info["data_quality"]["warning"]
+        for info in inputs.series.values()
+        if isinstance(info, dict) and info.get("data_quality", {}).get("warning")
+    ]
+    return {
+        "period": {"first": first, "last": last, "sessions": len(inputs.levels)},
+        "full_metrics": full_analysis.metrics,
+        "walk_forward": walk_forward,
+        "walk_forward_summary": wf_summary,
+        "bootstrap": bootstrap,
+        "sensitivity": sensitivity,
+        "warnings": warnings_list,
+        "limitations": [
+            "Diagnostic en lecture seule : les résultats walk-forward ne sont jamais utilisés pour optimiser la stratégie.",
+            "Chaque fenêtre walk-forward démarre avec un capital neuf (base 100) ; les observations antérieures servent uniquement au préchauffage.",
+        ],
+    }
