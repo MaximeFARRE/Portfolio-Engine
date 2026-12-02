@@ -24,6 +24,15 @@ from portfolio_engine.strategy_lab.periods import auto_train_test_split, common_
 from portfolio_engine.strategy_lab.runs import KINDS, ExperimentStore, ProtocolConflict, json_ready
 from portfolio_engine.strategy_lab.strategies import STRATEGIES, describe_strategy
 from portfolio_engine.strategy_lab.validation import strategy_robustness
+from portfolio_engine.terminal import get_catalog, get_indicator_detail, get_view
+from portfolio_engine.terminal.calc import PERIOD_ORDER
+from portfolio_engine.terminal.contracts import (
+    GeoMode,
+    IndicatorDetailResponse,
+    Period,
+    TerminalCatalogResponse,
+    TerminalViewResponse,
+)
 
 Kind = Literal[*KINDS]
 JsonObject = dict[str, JsonValue]
@@ -528,6 +537,44 @@ def create_app(store: ExperimentStore | None = None) -> FastAPI:
     def delete_experiment(identifier: Identifier) -> Response:
         registry.delete(identifier)
         return Response(status_code=204)
+
+    @api.get("/terminal/catalog", tags=["Terminal"])
+    def terminal_catalog() -> TerminalCatalogResponse:
+        return get_catalog()
+
+    @api.get("/terminal/view", tags=["Terminal"])
+    def terminal_view(
+        tab: Literal["overview", "markets", "economics"],
+        subtab: str | None = None,
+        period: Period | None = None,
+        geo_mode: GeoMode = "focus",
+        regions: str | None = None,
+        panel_periods: str | None = None,
+    ) -> TerminalViewResponse:
+        region_list = [r.strip() for r in regions.split(",") if r.strip()] if regions else None
+        overrides: dict[str, Period] = {}
+        if panel_periods:
+            for item in panel_periods.split(","):
+                if ":" not in item:
+                    continue
+                pid, raw_p = item.split(":", 1)
+                pid, raw_p = pid.strip(), raw_p.strip()
+                if pid and raw_p in PERIOD_ORDER:
+                    overrides[pid] = raw_p  # type: ignore[assignment]
+                elif pid and raw_p:
+                    raise ValueError(f"Invalid panel period {raw_p!r}")
+        return get_view(
+            tab,
+            subtab=subtab,
+            period=period,
+            geo_mode=geo_mode,
+            regions=region_list,
+            panel_periods=overrides or None,
+        )
+
+    @api.get("/terminal/indicators/{indicator_id}", tags=["Terminal"])
+    def terminal_indicator(indicator_id: Name, period: Period = "MAX") -> IndicatorDetailResponse:
+        return get_indicator_detail(indicator_id, period=period)
 
     app.include_router(api, responses={
         code: {"description": description, "model": ErrorResponse}

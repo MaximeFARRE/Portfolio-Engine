@@ -29,11 +29,15 @@ export function TimeSeriesChart({
   height = 310,
   percent = false,
   log = false,
+  referenceLine,
+  suffix,
 }: {
   series: TimeSeriesLine[];
   height?: number;
   percent?: boolean;
   log?: boolean;
+  referenceLine?: number;
+  suffix?: string;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState<{ date: string; values: Record<string, number> } | null>(null);
@@ -89,11 +93,25 @@ export function TimeSeriesChart({
               type: "custom",
               formatter: (v: number) => `${(v * 100).toFixed(1)}%`,
             }
-          : { type: "price", precision: 2, minMove: 0.01 },
+          : suffix
+            ? {
+                type: "custom",
+                formatter: (v: number) => `${v.toFixed(suffix.includes("pb") || suffix.includes("/100") ? 0 : 2)}${suffix}`,
+              }
+            : { type: "price", precision: 2, minMove: 0.01 },
         lastValueVisible: validLines.length <= 4,
         priceLineVisible: false,
       });
       api.setData(line.data);
+      if (referenceLine !== undefined && handles.length === 0) {
+        api.createPriceLine({
+          price: referenceLine,
+          color: "rgba(255, 77, 79, 0.55)",
+          lineWidth: 1,
+          lineStyle: LineStyle.Dashed,
+          axisLabelVisible: true,
+        });
+      }
       handles.push({ name: line.name, api });
     }
 
@@ -125,7 +143,7 @@ export function TimeSeriesChart({
       chart.remove();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lines, height, percent, log]);
+  }, [lines, height, percent, log, referenceLine, suffix]);
 
   if (!validLines.length) return <p className="helper">Données indisponibles.</p>;
 
@@ -138,7 +156,11 @@ export function TimeSeriesChart({
             <span className="legend-dot" style={{ background: line.color }} />
             <span>{line.name}</span>
             {hover && hover.values[line.name] !== undefined && (
-              <strong style={{ color: "var(--text)" }}>{number(hover.values[line.name], percent)}</strong>
+              <strong style={{ color: "var(--text)" }}>
+                {suffix
+                  ? `${hover.values[line.name].toFixed(suffix.includes("pb") || suffix.includes("/100") ? 0 : 2)}${suffix}`
+                  : number(hover.values[line.name], percent)}
+              </strong>
             )}
           </span>
         ))}

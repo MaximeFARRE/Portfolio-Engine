@@ -1,0 +1,195 @@
+"""Terminal tab/subtab registry, catalog builder, view dispatcher, and indicator inspector."""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from portfolio_engine.terminal import calc
+from portfolio_engine.terminal.contracts import (
+    CatalogIndicator,
+    GeoMode,
+    IndicatorDetailResponse,
+    Period,
+    PeriodOption,
+    RegionOption,
+    SubtabSpec,
+    TabSpec,
+    TerminalCatalogResponse,
+    TerminalViewResponse,
+)
+from portfolio_engine.terminal.indicators import INDICATOR_SPECS, resolve_indicator
+from portfolio_engine.terminal.views.fixed_income import build_fixed_income_panels
+from portfolio_engine.terminal.views.overview import build_overview_panels
+
+_FI_REGIONS = [
+    RegionOption(code="US", label="États-Unis", currency="USD"),
+    RegionOption(code="EA", label="Zone Euro", currency="EUR"),
+]
+
+TABS: tuple[TabSpec, ...] = (
+    TabSpec(
+        id="overview",
+        label="Overview",
+        description="Vue d'ensemble des marchés, de la macroéconomie, des risques et du cycle.",
+        subtabs=[],
+    ),
+    TabSpec(
+        id="markets",
+        label="Markets",
+        description="Analyse détaillée par classe d'actifs, régions, secteurs, facteurs et risque.",
+        subtabs=[
+            SubtabSpec(id="fixed_income", label="Fixed Income", implemented=True, supports_geo=True, regions=_FI_REGIONS),
+            SubtabSpec(id="equities", label="Equities", implemented=False),
+            SubtabSpec(id="sectors", label="Sectors", implemented=False),
+            SubtabSpec(id="factors", label="Factors", implemented=False),
+            SubtabSpec(id="commodities", label="Commodities", implemented=False),
+            SubtabSpec(id="currencies", label="Currencies", implemented=False),
+            SubtabSpec(id="risk", label="Risk & Sentiment", implemented=False),
+        ],
+    ),
+    TabSpec(
+        id="economics",
+        label="Economics",
+        description="Environnement macroéconomique mondial, politique monétaire, dette et cycles.",
+        subtabs=[
+            SubtabSpec(id="growth", label="Growth", implemented=False),
+            SubtabSpec(id="inflation", label="Inflation", implemented=False),
+            SubtabSpec(id="employment", label="Employment", implemented=False),
+            SubtabSpec(id="monetary", label="Monetary & Liquidity", implemented=False),
+            SubtabSpec(id="debt", label="Debt & Fiscal", implemented=False),
+            SubtabSpec(id="cycles", label="Economic Cycles", implemented=False),
+        ],
+    ),
+)
+
+_TABS_BY_ID = {tab.id: tab for tab in TABS}
+
+
+def get_catalog() -> TerminalCatalogResponse:
+    """Return full navigation structure, periods, and searchable indicator index."""
+    return TerminalCatalogResponse(
+        tabs=list(TABS),
+        periods=[PeriodOption(id=p, label=calc.PERIOD_LABELS[p]) for p in calc.PERIOD_ORDER],
+        indicators=[
+            CatalogIndicator(
+                id=spec.id,
+                name=spec.name,
+                tab=spec.tab,
+                subtab=spec.subtab,
+                category=spec.category,
+                currency=spec.currency,
+                unit=spec.unit,
+                custom=spec.custom,
+                keywords=list(spec.keywords),
+            )
+            for spec in INDICATOR_SPECS
+        ],
+    )
+
+
+def get_view(
+    tab: Literal["overview", "markets", "economics"],
+    *,
+    subtab: str | None = None,
+    period: Period | None = None,
+    geo_mode: GeoMode = "focus",
+    regions: list[str] | None = None,
+    panel_periods: dict[str, Period] | None = None,
+) -> TerminalViewResponse:
+    """Build and return the typed panels for one Terminal view."""
+    spec = _TABS_BY_ID.get(tab)
+    if spec is None:
+        raise KeyError(f"Unknown terminal tab: {tab}")
+
+    if tab == "overview":
+        panels, warnings = build_overview_panels(period=period, panel_periods=panel_periods)
+        return TerminalViewResponse(
+            tab="overview",
+            subtab=None,
+            title="Global Market & Macro Overview",
+            subtitle="Synthèse temps réel des données locales Financial Data Engine — devises natives",
+            period=period,
+            geo_mode="focus",
+            regions=[],
+            available_regions=[],
+            implemented=True,
+            panels=panels,
+            warnings=warnings,
+        )
+
+    active_sub = None
+    if subtab:
+        active_sub = next((s for s in spec.subtabs if s.id == subtab), None)
+        if active_sub is None:
+            raise KeyError(f"Unknown subtab {subtab!r} for tab {tab!r}")
+    else:
+        active_sub = next((s for s in spec.subtabs if s.implemented), spec.subtabs[0])
+
+    if tab == "markets" and active_sub.id == "fixed_income":
+        eff_regions = regions or (["US", "EA"] if geo_mode == "compare" else ["US"])
+        panels, warnings = build_fixed_income_panels(
+            period=period,
+            geo_mode=geo_mode,
+            regions=eff_regions,
+            panel_periods=panel_periods,
+        )
+        return TerminalViewResponse(
+            tab="markets",
+            subtab="fixed_income",
+            title="Fixed Income — Taux, Courbes & Crédit",
+            subtitle="Courbes souveraines US & Zone Euro, spreads, taux réels TIPS, crédit IG/HY et monétaire",
+            period=period,
+            geo_mode=geo_mode,
+            regions=eff_regions,
+            available_regions=list(active_sub.regions),
+            implemented=True,
+            panels=panels,
+            warnings=warnings,
+        )
+
+    return TerminalViewResponse(
+        tab=tab,
+        subtab=active_sub.id,
+        title=f"{spec.label} — {active_sub.label}",
+        subtitle="Sous-onglet prêt dans le catalogue — branchement déclaratif Python à venir.",
+        period=period,
+        geo_mode=geo_mode,
+        regions=[],
+        available_regions=list(active_sub.regions),
+        implemented=False,
+        panels=[],
+        warnings=[],
+    )
+
+
+def get_indicator_detail(indicator_id: str, *, period: Period = "MAX") -> IndicatorDetailResponse:
+    """Return full history, statistics, provenance, and composite breakdown for one indicator."""
+    resolved = resolve_indicator(indicator_id)
+    if resolved is None:
+        raise KeyError(f"Unknown or unavailable indicator: {indicator_id}")
+    window = calc.slice_period(resolved.values, period)
+    last_val = float(resolved.values.iloc[-1])
+    return IndicatorDetailResponse(
+        id=resolved.id,
+        name=resolved.name,
+        tab=resolved.tab,
+        subtab=resolved.subtab,
+        category=resolved.category,
+        custom=resolved.custom,
+        definition=resolved.definition,
+        interpretation=resolved.interpretation,
+        currency=resolved.currency,
+        unit=resolved.unit,
+        frequency=resolved.frequency,
+        provider=resolved.provider,
+        source_series=list(resolved.source_series),
+        last_date=resolved.values.index[-1].date().isoformat(),
+        last_value=round(last_val, 4),
+        last_formatted=calc.format_value(last_val, resolved.format_kind),
+        period=period,
+        y_suffix=resolved.y_suffix,
+        stats=calc.summary_stats(resolved.values),
+        points=calc.downsample_points(window, max_points=750),
+        components=list(resolved.components),
+        health_warnings=list(resolved.health_warnings),
+    )

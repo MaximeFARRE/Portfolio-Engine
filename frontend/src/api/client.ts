@@ -25,6 +25,13 @@ export type StrategyRobustnessRequest = components["schemas"]["StrategyRobustnes
 export type StrategyRobustnessResponse = components["schemas"]["StrategyRobustnessResponse"];
 export type WalkForwardWindow = components["schemas"]["WalkForwardWindow"];
 export type WalkForwardSummary = components["schemas"]["WalkForwardSummary"];
+export type TerminalCatalog = components["schemas"]["TerminalCatalogResponse"];
+export type TerminalView = components["schemas"]["TerminalViewResponse"];
+export type TerminalPanel = components["schemas"]["TerminalPanel"];
+export type IndicatorDetail = components["schemas"]["IndicatorDetailResponse"];
+export type CatalogIndicator = components["schemas"]["CatalogIndicator"];
+export type TerminalPeriod = TerminalPanel["effective_period"];
+export type TerminalGeoMode = TerminalView["geo_mode"];
 
 async function request<T>(
   path: string,
@@ -139,3 +146,39 @@ export const getStrategyRobustness = (
     body: payload,
     signal,
   });
+
+export const getTerminalCatalog = (signal?: AbortSignal) =>
+  request<TerminalCatalog>("/api/v1/terminal/catalog", { signal });
+
+export const getTerminalView = (
+  params: {
+    tab: "overview" | "markets" | "economics";
+    subtab?: string;
+    period?: TerminalPeriod;
+    geoMode?: TerminalGeoMode;
+    regions?: string[];
+    panelPeriods?: Record<string, TerminalPeriod>;
+  },
+  signal?: AbortSignal,
+) => {
+  const qs = new URLSearchParams({ tab: params.tab });
+  if (params.subtab) qs.set("subtab", params.subtab);
+  if (params.period) qs.set("period", params.period);
+  if (params.geoMode) qs.set("geo_mode", params.geoMode);
+  if (params.regions?.length) qs.set("regions", params.regions.join(","));
+  const overrides = Object.entries(params.panelPeriods ?? {});
+  if (overrides.length) {
+    qs.set("panel_periods", overrides.map(([id, p]) => `${id}:${p}`).join(","));
+  }
+  return request<TerminalView>(`/api/v1/terminal/view?${qs.toString()}`, { signal });
+};
+
+export const getTerminalIndicator = (
+  indicatorId: string,
+  period: TerminalPeriod = "MAX",
+  signal?: AbortSignal,
+) =>
+  request<IndicatorDetail>(
+    `/api/v1/terminal/indicators/${encodeURIComponent(indicatorId)}?period=${encodeURIComponent(period)}`,
+    { signal },
+  );

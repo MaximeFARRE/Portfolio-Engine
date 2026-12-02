@@ -328,6 +328,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/terminal/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Terminal Catalog */
+        get: operations["terminal_catalog_api_v1_terminal_catalog_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/terminal/view": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Terminal View */
+        get: operations["terminal_view_api_v1_terminal_view_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/terminal/indicators/{indicator_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Terminal Indicator */
+        get: operations["terminal_indicator_api_v1_terminal_indicators__indicator_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -515,6 +566,33 @@ export interface components {
             /** Assumption */
             assumption?: string | null;
         };
+        /** CatalogIndicator */
+        CatalogIndicator: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Tab
+             * @enum {string}
+             */
+            tab: "overview" | "markets" | "economics";
+            /** Subtab */
+            subtab?: string | null;
+            /** Category */
+            category: string;
+            /** Currency */
+            currency?: string | null;
+            /** Unit */
+            unit?: string | null;
+            /**
+             * Custom
+             * @default false
+             */
+            custom: boolean;
+            /** Keywords */
+            keywords?: string[];
+        };
         /** ClassBounds */
         ClassBounds: {
             /**
@@ -632,6 +710,28 @@ export interface components {
             /** Volatility */
             volatility: number;
         };
+        /** HeatmapColumn */
+        HeatmapColumn: {
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+        };
+        /** HeatmapRow */
+        HeatmapRow: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Currency */
+            currency?: string | null;
+            /** Indicator Id */
+            indicator_id?: string | null;
+            /** Cells */
+            cells: {
+                [key: string]: number | null;
+            };
+        };
         /** HistoricalOptimization */
         HistoricalOptimization: {
             /**
@@ -739,7 +839,130 @@ export interface components {
             /** End */
             end: string;
         };
+        /** IndicatorComponent */
+        IndicatorComponent: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Series Id */
+            series_id: string;
+            /** Value */
+            value?: number | null;
+            /** Formatted */
+            formatted: string;
+            /** Percentile */
+            percentile?: number | null;
+            /** Weight */
+            weight?: number | null;
+            /** Date */
+            date?: string | null;
+            /** Currency */
+            currency?: string | null;
+        };
+        /** IndicatorDetailResponse */
+        IndicatorDetailResponse: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Tab
+             * @enum {string}
+             */
+            tab: "overview" | "markets" | "economics";
+            /** Subtab */
+            subtab?: string | null;
+            /** Category */
+            category: string;
+            /**
+             * Custom
+             * @default false
+             */
+            custom: boolean;
+            /** Definition */
+            definition: string;
+            /** Interpretation */
+            interpretation: string;
+            /** Currency */
+            currency?: string | null;
+            /** Unit */
+            unit?: string | null;
+            /** Frequency */
+            frequency?: string | null;
+            /** Provider */
+            provider?: string | null;
+            /** Source Series */
+            source_series?: string[];
+            /** Last Date */
+            last_date?: string | null;
+            /** Last Value */
+            last_value?: number | null;
+            /** Last Formatted */
+            last_formatted: string;
+            /**
+             * Period
+             * @default MAX
+             * @enum {string}
+             */
+            period: "1W" | "1M" | "3M" | "6M" | "YTD" | "1Y" | "3Y" | "5Y" | "10Y" | "20Y" | "MAX";
+            /** Y Suffix */
+            y_suffix?: string | null;
+            /** Stats */
+            stats?: {
+                [key: string]: number | null;
+            };
+            /** Points */
+            points?: [
+                string,
+                number
+            ][];
+            /** Components */
+            components?: components["schemas"]["IndicatorComponent"][];
+            /** Health Warnings */
+            health_warnings?: string[];
+        };
         JsonValue: unknown;
+        /** KpiItem */
+        KpiItem: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Value */
+            value?: number | null;
+            /** Formatted */
+            formatted: string;
+            /** Delta */
+            delta?: number | null;
+            /** Delta Formatted */
+            delta_formatted?: string | null;
+            /**
+             * Delta Tone
+             * @default neutral
+             * @enum {string}
+             */
+            delta_tone: "positive" | "negative" | "neutral";
+            /** Delta Label */
+            delta_label?: string | null;
+            /** Currency */
+            currency?: string | null;
+            /** Unit */
+            unit?: string | null;
+            /** Date */
+            date?: string | null;
+            /** Frequency */
+            frequency?: string | null;
+            /**
+             * Custom
+             * @default false
+             */
+            custom: boolean;
+            /** Indicator Id */
+            indicator_id?: string | null;
+            /** Percentile */
+            percentile?: number | null;
+        };
         /** MetricConstraint */
         MetricConstraint: {
             /**
@@ -943,6 +1166,16 @@ export interface components {
             /** Test Sessions */
             test_sessions: number;
         };
+        /** PeriodOption */
+        PeriodOption: {
+            /**
+             * Id
+             * @enum {string}
+             */
+            id: "1W" | "1M" | "3M" | "6M" | "YTD" | "1Y" | "3Y" | "5Y" | "10Y" | "20Y" | "MAX";
+            /** Label */
+            label: string;
+        };
         /** Periods */
         Periods: {
             /** Research */
@@ -986,6 +1219,49 @@ export interface components {
             comparison_warning: string | null;
             /** Provenance Warning */
             provenance_warning: string | null;
+        };
+        /** RegimeData */
+        RegimeData: {
+            /** Current Quadrant */
+            current_quadrant: string;
+            /** Label */
+            label: string;
+            /** Description */
+            description: string;
+            /** Growth Label */
+            growth_label: string;
+            /** Inflation Label */
+            inflation_label: string;
+            /** Growth Value */
+            growth_value: number;
+            /** Inflation Value */
+            inflation_value: number;
+            /** As Of */
+            as_of: string;
+            /** Trajectory */
+            trajectory?: components["schemas"]["RegimePoint"][];
+            /** Indicator Id */
+            indicator_id?: string | null;
+        };
+        /** RegimePoint */
+        RegimePoint: {
+            /** Date */
+            date: string;
+            /** Growth */
+            growth: number;
+            /** Inflation */
+            inflation: number;
+            /** Quadrant */
+            quadrant: string;
+        };
+        /** RegionOption */
+        RegionOption: {
+            /** Code */
+            code: string;
+            /** Label */
+            label: string;
+            /** Currency */
+            currency: string;
         };
         /** Replay */
         Replay: {
@@ -1246,6 +1522,29 @@ export interface components {
                 [key: string]: components["schemas"]["JsonValue"];
             } | null;
         };
+        /** SeriesLine */
+        SeriesLine: {
+            /** Name */
+            name: string;
+            /** Points */
+            points: [
+                string,
+                number
+            ][];
+            /** Color */
+            color?: string | null;
+            /**
+             * Dashed
+             * @default false
+             */
+            dashed: boolean;
+            /** Currency */
+            currency?: string | null;
+            /** Unit */
+            unit?: string | null;
+            /** Indicator Id */
+            indicator_id?: string | null;
+        };
         /** SeriesPage */
         SeriesPage: {
             /** Items */
@@ -1502,6 +1801,175 @@ export interface components {
             rebalance?: ("monthly" | "quarterly" | "yearly") | null;
             allocation_optimizer?: components["schemas"]["RollingAllocation"] | null;
         };
+        /** SubtabSpec */
+        SubtabSpec: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /**
+             * Implemented
+             * @default false
+             */
+            implemented: boolean;
+            /**
+             * Supports Geo
+             * @default false
+             */
+            supports_geo: boolean;
+            /** Regions */
+            regions?: components["schemas"]["RegionOption"][];
+        };
+        /** TabSpec */
+        TabSpec: {
+            /**
+             * Id
+             * @enum {string}
+             */
+            id: "overview" | "markets" | "economics";
+            /** Label */
+            label: string;
+            /** Description */
+            description: string;
+            /** Subtabs */
+            subtabs?: components["schemas"]["SubtabSpec"][];
+        };
+        /** TableColumn */
+        TableColumn: {
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /**
+             * Align
+             * @default right
+             * @enum {string}
+             */
+            align: "left" | "right";
+            /**
+             * Kind
+             * @default number
+             * @enum {string}
+             */
+            kind: "text" | "number" | "percent" | "bps" | "delta_percent" | "delta_bps" | "percentile" | "badge";
+        };
+        /** TableRow */
+        TableRow: {
+            /** Id */
+            id: string;
+            /** Indicator Id */
+            indicator_id?: string | null;
+            /** Cells */
+            cells: {
+                [key: string]: string | number | null;
+            };
+        };
+        /** TerminalCatalogResponse */
+        TerminalCatalogResponse: {
+            /** Tabs */
+            tabs: components["schemas"]["TabSpec"][];
+            /** Periods */
+            periods: components["schemas"]["PeriodOption"][];
+            /** Indicators */
+            indicators: components["schemas"]["CatalogIndicator"][];
+        };
+        /** TerminalPanel */
+        TerminalPanel: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+            /** Subtitle */
+            subtitle?: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "kpi_strip" | "timeseries" | "yield_curve" | "heatmap" | "table" | "regime";
+            /**
+             * Span
+             * @default 12
+             * @enum {integer}
+             */
+            span: 4 | 6 | 8 | 12;
+            /**
+             * Default Period
+             * @default 1Y
+             * @enum {string}
+             */
+            default_period: "1W" | "1M" | "3M" | "6M" | "YTD" | "1Y" | "3Y" | "5Y" | "10Y" | "20Y" | "MAX";
+            /**
+             * Effective Period
+             * @default 1Y
+             * @enum {string}
+             */
+            effective_period: "1W" | "1M" | "3M" | "6M" | "YTD" | "1Y" | "3Y" | "5Y" | "10Y" | "20Y" | "MAX";
+            /** Currency */
+            currency?: string | null;
+            /** Unit */
+            unit?: string | null;
+            /**
+             * Custom
+             * @default false
+             */
+            custom: boolean;
+            /** Indicator Id */
+            indicator_id?: string | null;
+            /** Reference Line */
+            reference_line?: number | null;
+            /** Y Suffix */
+            y_suffix?: string | null;
+            /** Kpis */
+            kpis?: components["schemas"]["KpiItem"][];
+            /** Series */
+            series?: components["schemas"]["SeriesLine"][];
+            /** Curves */
+            curves?: components["schemas"]["YieldCurveLine"][];
+            /** Heatmap Columns */
+            heatmap_columns?: components["schemas"]["HeatmapColumn"][];
+            /** Heatmap Rows */
+            heatmap_rows?: components["schemas"]["HeatmapRow"][];
+            /** Table Columns */
+            table_columns?: components["schemas"]["TableColumn"][];
+            /** Table Rows */
+            table_rows?: components["schemas"]["TableRow"][];
+            regime?: components["schemas"]["RegimeData"] | null;
+        };
+        /** TerminalViewResponse */
+        TerminalViewResponse: {
+            /**
+             * Tab
+             * @enum {string}
+             */
+            tab: "overview" | "markets" | "economics";
+            /** Subtab */
+            subtab?: string | null;
+            /** Title */
+            title: string;
+            /** Subtitle */
+            subtitle: string;
+            /** Period */
+            period?: ("1W" | "1M" | "3M" | "6M" | "YTD" | "1Y" | "3Y" | "5Y" | "10Y" | "20Y" | "MAX") | null;
+            /**
+             * Geo Mode
+             * @default focus
+             * @enum {string}
+             */
+            geo_mode: "focus" | "compare";
+            /** Regions */
+            regions?: string[];
+            /** Available Regions */
+            available_regions?: components["schemas"]["RegionOption"][];
+            /**
+             * Implemented
+             * @default true
+             */
+            implemented: boolean;
+            /** Panels */
+            panels?: components["schemas"]["TerminalPanel"][];
+            /** Warnings */
+            warnings?: string[];
+        };
         /** ValidateConfig */
         ValidateConfig: {
             base_config: components["schemas"]["StudyBase"];
@@ -1649,6 +2117,27 @@ export interface components {
              * @default 1
              */
             max: number;
+        };
+        /** YieldCurveLine */
+        YieldCurveLine: {
+            /** Name */
+            name: string;
+            /** As Of */
+            as_of: string;
+            /** Points */
+            points: [
+                string,
+                number
+            ][];
+            /** Color */
+            color?: string | null;
+            /**
+             * Dashed
+             * @default false
+             */
+            dashed: boolean;
+            /** Currency */
+            currency?: string | null;
         };
     };
     responses: never;
@@ -2985,6 +3474,212 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Experiment"];
+                };
+            };
+            /** @description Unknown series or experiment */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Final test protocol conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid input or local workload limit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local calculation already running */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local storage unavailable or busy */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    terminal_catalog_api_v1_terminal_catalog_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TerminalCatalogResponse"];
+                };
+            };
+            /** @description Unknown series or experiment */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Final test protocol conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid input or local workload limit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local calculation already running */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local storage unavailable or busy */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    terminal_view_api_v1_terminal_view_get: {
+        parameters: {
+            query: {
+                tab: "overview" | "markets" | "economics";
+                subtab?: string | null;
+                period?: ("1W" | "1M" | "3M" | "6M" | "YTD" | "1Y" | "3Y" | "5Y" | "10Y" | "20Y" | "MAX") | null;
+                geo_mode?: "focus" | "compare";
+                regions?: string | null;
+                panel_periods?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TerminalViewResponse"];
+                };
+            };
+            /** @description Unknown series or experiment */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Final test protocol conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid input or local workload limit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local calculation already running */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local storage unavailable or busy */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    terminal_indicator_api_v1_terminal_indicators__indicator_id__get: {
+        parameters: {
+            query?: {
+                period?: "1W" | "1M" | "3M" | "6M" | "YTD" | "1Y" | "3Y" | "5Y" | "10Y" | "20Y" | "MAX";
+            };
+            header?: never;
+            path: {
+                indicator_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IndicatorDetailResponse"];
                 };
             };
             /** @description Unknown series or experiment */

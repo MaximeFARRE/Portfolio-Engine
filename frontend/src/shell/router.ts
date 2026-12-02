@@ -8,7 +8,7 @@ export type Route = {
 export function parseHash(hash: string): Route {
   const clean = hash.replace(/^#\/?/, "");
   const [section = "", id = ""] = clean.split("/");
-  return { section: section || "experiences", id };
+  return { section: section || "overview", id };
 }
 
 export function navigate(hash: string, replace = false) {
