@@ -160,3 +160,24 @@ def test_wave1_api_equities_sectors_factors():
         resp = client.get(f"/api/v1/terminal/indicators/{ind_id}")
         assert resp.status_code == 200
         assert len(resp.json()["points"]) > 20
+
+
+def test_wave2_api_commodities_currencies_risk():
+    client = TestClient(create_app(), base_url="http://127.0.0.1")
+
+    for subtab, expected_panel in (
+        ("commodities", "cmd_families_table"),
+        ("currencies", "fx_carry_table"),
+        ("risk", "risk_corr_matrix"),
+    ):
+        resp = client.get("/api/v1/terminal/view", params={"tab": "markets", "subtab": subtab})
+        assert resp.status_code == 200, f"Failed for {subtab}: {resp.text}"
+        body = resp.json()
+        assert body["implemented"] is True
+        ids = {p["id"] for p in body["panels"]}
+        assert expected_panel in ids
+
+    for ind_id in ("ratio_copper_gold", "ratio_gold_silver", "dollar_index", "vix_term_ratio", "put_call_equity", "cot_gold_pct"):
+        resp = client.get(f"/api/v1/terminal/indicators/{ind_id}")
+        assert resp.status_code == 200
+        assert len(resp.json()["points"]) > 20

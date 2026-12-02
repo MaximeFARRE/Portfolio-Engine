@@ -18,10 +18,13 @@ from portfolio_engine.terminal.contracts import (
     TerminalViewResponse,
 )
 from portfolio_engine.terminal.indicators import ALL_SPECS, resolve_indicator
+from portfolio_engine.terminal.views.commodities import build_commodities_panels
+from portfolio_engine.terminal.views.currencies import build_currencies_panels
 from portfolio_engine.terminal.views.equities import build_equities_panels
 from portfolio_engine.terminal.views.factors import build_factors_panels
 from portfolio_engine.terminal.views.fixed_income import build_fixed_income_panels
 from portfolio_engine.terminal.views.overview import build_overview_panels
+from portfolio_engine.terminal.views.risk import build_risk_panels
 from portfolio_engine.terminal.views.sectors import build_sectors_panels
 
 _FI_REGIONS = [
@@ -62,9 +65,9 @@ TABS: tuple[TabSpec, ...] = (
             SubtabSpec(id="sectors", label="Sectors", implemented=True, supports_geo=True, regions=_STYLE_REGIONS),
             SubtabSpec(id="factors", label="Factors", implemented=True, supports_geo=True, regions=_STYLE_REGIONS),
             SubtabSpec(id="fixed_income", label="Fixed Income", implemented=True, supports_geo=True, regions=_FI_REGIONS),
-            SubtabSpec(id="commodities", label="Commodities", implemented=False),
-            SubtabSpec(id="currencies", label="Currencies", implemented=False),
-            SubtabSpec(id="risk", label="Risk & Sentiment", implemented=False),
+            SubtabSpec(id="commodities", label="Commodities", implemented=True),
+            SubtabSpec(id="currencies", label="Currencies", implemented=True),
+            SubtabSpec(id="risk", label="Risk & Sentiment", implemented=True),
         ],
     ),
     TabSpec(
@@ -214,6 +217,51 @@ def get_view(
                 geo_mode=geo_mode,
                 regions=eff_regions,
                 available_regions=list(active_sub.regions),
+                implemented=True,
+                panels=panels,
+                warnings=warnings,
+            )
+        if active_sub.id == "commodities":
+            panels, warnings = build_commodities_panels(period=period, panel_periods=panel_periods)
+            return TerminalViewResponse(
+                tab="markets",
+                subtab="commodities",
+                title="Commodities — Matières Premières & Ratios Intermarchés",
+                subtitle="Métaux précieux & industriels, énergie, agriculture, ratios intermarchés et positionnement COT",
+                period=period,
+                geo_mode="focus",
+                regions=[],
+                available_regions=[],
+                implemented=True,
+                panels=panels,
+                warnings=warnings,
+            )
+        if active_sub.id == "currencies":
+            panels, warnings = build_currencies_panels(period=period, panel_periods=panel_periods)
+            return TerminalViewResponse(
+                tab="markets",
+                subtab="currencies",
+                title="Currencies — Devises, Portage & Positionnement",
+                subtitle="Dollar Index, paires majeures BCE, différentiels de taux directeurs BIS et futures COT",
+                period=period,
+                geo_mode="focus",
+                regions=[],
+                available_regions=[],
+                implemented=True,
+                panels=panels,
+                warnings=warnings,
+            )
+        if active_sub.id == "risk":
+            panels, warnings = build_risk_panels(period=period, panel_periods=panel_periods)
+            return TerminalViewResponse(
+                tab="markets",
+                subtab="risk",
+                title="Risk & Sentiment — Volatilité, Stress & Positionnement",
+                subtitle="Structure VIX, ratios Put/Call Cboe, Fear & Greed, COT cross-asset, corrélations et drawdowns",
+                period=period,
+                geo_mode="focus",
+                regions=[],
+                available_regions=[],
                 implemented=True,
                 panels=panels,
                 warnings=warnings,
