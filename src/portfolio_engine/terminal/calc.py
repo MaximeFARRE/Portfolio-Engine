@@ -449,3 +449,13 @@ def return_correlation_matrix(
             val = corr.loc[row_key, col_key] if (row_key in corr.index and col_key in corr.columns) else float("nan")
             out[row_key][col_key] = round(float(val), 2) if math.isfinite(val) else None
     return out
+
+
+def compute_sahm_indicator(unemployment_rate: pd.Series) -> pd.Series:
+    """Sahm Rule recession indicator (pp): 3M avg unemployment minus prior 12M min of 3M avg."""
+    u = unemployment_rate.dropna().resample("ME").last().dropna()
+    if len(u) < 15:
+        return pd.Series(dtype=float)
+    ma3 = u.rolling(3).mean()
+    min12 = ma3.rolling(12).min()
+    return (ma3 - min12).dropna()

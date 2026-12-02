@@ -96,7 +96,7 @@ def test_terminal_api_endpoints_and_pilot_views():
         assert "fi_yield_curve" in ids
         assert "fi_curve_spreads" in ids
 
-    unimpl = client.get("/api/v1/terminal/view", params={"tab": "economics", "subtab": "growth"})
+    unimpl = client.get("/api/v1/terminal/view", params={"tab": "economics", "subtab": "cycles"})
     assert unimpl.status_code == 200
     assert unimpl.json()["implemented"] is False
 
@@ -178,6 +178,35 @@ def test_wave2_api_commodities_currencies_risk():
         assert expected_panel in ids
 
     for ind_id in ("ratio_copper_gold", "ratio_gold_silver", "dollar_index", "vix_term_ratio", "put_call_equity", "cot_gold_pct"):
+        resp = client.get(f"/api/v1/terminal/indicators/{ind_id}")
+        assert resp.status_code == 200
+        assert len(resp.json()["points"]) > 20
+
+
+def test_wave3_sahm_and_economics_views():
+    dates = pd.date_range("2022-01-31", periods=18, freq="ME")
+    # Flat 4.0% for 15 months, then jumps to 4.5, 4.7, 4.9 -> 3M avg = 4.7, 12M min = 4.0 -> Sahm = +0.70 pp
+    u = pd.Series([4.0] * 15 + [4.5, 4.7, 4.9], index=dates)
+    sahm = calc.compute_sahm_indicator(u)
+    assert float(sahm.iloc[-1]) == pytest.approx(0.7, abs=1e-9)
+
+    client = TestClient(create_app(), base_url="http://127.0.0.1")
+    for params, expected_panel in (
+        ({"tab": "economics", "subtab": "growth", "geo_mode": "focus", "regions": "US"}, "gr_international_table"),
+        ({"tab": "economics", "subtab": "growth", "geo_mode": "compare", "regions": "US,EA,FR,DE"}, "gr_gdp_chart"),
+        ({"tab": "economics", "subtab": "inflation", "geo_mode": "focus", "regions": "US"}, "inf_trend_chart"),
+        ({"tab": "economics", "subtab": "inflation", "geo_mode": "focus", "regions": "EA"}, "inf_decomp_chart"),
+        ({"tab": "economics", "subtab": "inflation", "geo_mode": "compare", "regions": "US,EA,FR"}, "inf_intl_table"),
+        ({"tab": "economics", "subtab": "employment", "geo_mode": "focus", "regions": "US"}, "emp_sahm_chart"),
+        ({"tab": "economics", "subtab": "employment", "geo_mode": "compare", "regions": "US,EA,FR"}, "emp_unemp_chart"),
+    ):
+        resp = client.get("/api/v1/terminal/view", params=params)
+        assert resp.status_code == 200, f"Failed for {params}: {resp.text}"
+        body = resp.json()
+        assert body["implemented"] is True
+        assert expected_panel in {p["id"] for p in body["panels"]}
+
+    for ind_id in ("us_real_gdp_yoy", "us_core_pce_yoy", "us_cpi_6m_ann", "custom_sahm_us"):
         resp = client.get(f"/api/v1/terminal/indicators/{ind_id}")
         assert resp.status_code == 200
         assert len(resp.json()["points"]) > 20

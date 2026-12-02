@@ -20,9 +20,12 @@ from portfolio_engine.terminal.contracts import (
 from portfolio_engine.terminal.indicators import ALL_SPECS, resolve_indicator
 from portfolio_engine.terminal.views.commodities import build_commodities_panels
 from portfolio_engine.terminal.views.currencies import build_currencies_panels
+from portfolio_engine.terminal.views.employment import build_employment_panels
 from portfolio_engine.terminal.views.equities import build_equities_panels
 from portfolio_engine.terminal.views.factors import build_factors_panels
 from portfolio_engine.terminal.views.fixed_income import build_fixed_income_panels
+from portfolio_engine.terminal.views.growth import build_growth_panels
+from portfolio_engine.terminal.views.inflation import build_inflation_panels
 from portfolio_engine.terminal.views.overview import build_overview_panels
 from portfolio_engine.terminal.views.risk import build_risk_panels
 from portfolio_engine.terminal.views.sectors import build_sectors_panels
@@ -47,6 +50,22 @@ _STYLE_REGIONS = [
     RegionOption(code="WORLD", label="World", currency="USD"),
     RegionOption(code="US", label="USA", currency="USD"),
     RegionOption(code="EU", label="Europe", currency="EUR"),
+]
+
+_ECON_REGIONS = [
+    RegionOption(code="US", label="États-Unis", currency="USD"),
+    RegionOption(code="EA", label="Zone Euro", currency="EUR"),
+    RegionOption(code="FR", label="France", currency="EUR"),
+    RegionOption(code="DE", label="Allemagne", currency="EUR"),
+    RegionOption(code="IT", label="Italie", currency="EUR"),
+    RegionOption(code="ES", label="Espagne", currency="EUR"),
+]
+
+_GROWTH_REGIONS = [
+    *_ECON_REGIONS,
+    RegionOption(code="GB", label="Royaume-Uni", currency="GBP"),
+    RegionOption(code="JP", label="Japon", currency="JPY"),
+    RegionOption(code="CN", label="Chine", currency="CNY"),
 ]
 
 TABS: tuple[TabSpec, ...] = (
@@ -75,9 +94,9 @@ TABS: tuple[TabSpec, ...] = (
         label="Economics",
         description="Environnement macroéconomique mondial, politique monétaire, dette et cycles.",
         subtabs=[
-            SubtabSpec(id="growth", label="Growth", implemented=False),
-            SubtabSpec(id="inflation", label="Inflation", implemented=False),
-            SubtabSpec(id="employment", label="Employment", implemented=False),
+            SubtabSpec(id="growth", label="Growth", implemented=True, supports_geo=True, regions=_GROWTH_REGIONS),
+            SubtabSpec(id="inflation", label="Inflation", implemented=True, supports_geo=True, regions=_ECON_REGIONS),
+            SubtabSpec(id="employment", label="Employment", implemented=True, supports_geo=True, regions=_ECON_REGIONS),
             SubtabSpec(id="monetary", label="Monetary & Liquidity", implemented=False),
             SubtabSpec(id="debt", label="Debt & Fiscal", implemented=False),
             SubtabSpec(id="cycles", label="Economic Cycles", implemented=False),
@@ -262,6 +281,62 @@ def get_view(
                 geo_mode="focus",
                 regions=[],
                 available_regions=[],
+                implemented=True,
+                panels=panels,
+                warnings=warnings,
+            )
+
+    if tab == "economics":
+        if active_sub.id == "growth":
+            eff_regions = regions or (["US", "EA", "FR", "DE"] if geo_mode == "compare" else ["US"])
+            panels, warnings = build_growth_panels(
+                period=period, geo_mode=geo_mode, regions=eff_regions, panel_periods=panel_periods,
+            )
+            return TerminalViewResponse(
+                tab="economics",
+                subtab="growth",
+                title="Growth — Croissance Économique & Production",
+                subtitle="PIB réel, production industrielle mensuelle, structure macroéconomique et indicateur avancé",
+                period=period,
+                geo_mode=geo_mode,
+                regions=eff_regions,
+                available_regions=list(active_sub.regions),
+                implemented=True,
+                panels=panels,
+                warnings=warnings,
+            )
+        if active_sub.id == "inflation":
+            eff_regions = regions or (["US", "EA", "FR", "DE"] if geo_mode == "compare" else ["US"])
+            panels, warnings = build_inflation_panels(
+                period=period, geo_mode=geo_mode, regions=eff_regions, panel_periods=panel_periods,
+            )
+            return TerminalViewResponse(
+                tab="economics",
+                subtab="inflation",
+                title="Inflation — Prix, Tendances Récentes & Anticipations",
+                subtitle="CPI, PCE & HICP : comparaison YoY classique vs rythmes annualisés 3M/6M et breakevens",
+                period=period,
+                geo_mode=geo_mode,
+                regions=eff_regions,
+                available_regions=list(active_sub.regions),
+                implemented=True,
+                panels=panels,
+                warnings=warnings,
+            )
+        if active_sub.id == "employment":
+            eff_regions = regions or (["US", "EA", "FR", "DE"] if geo_mode == "compare" else ["US"])
+            panels, warnings = build_employment_panels(
+                period=period, geo_mode=geo_mode, regions=eff_regions, panel_periods=panel_periods,
+            )
+            return TerminalViewResponse(
+                tab="economics",
+                subtab="employment",
+                title="Employment — Marché du Travail & Règle de Sahm",
+                subtitle="Chômage mensuel US & Europe, créations d'emplois Nonfarm Payrolls et signal cyclique Sahm",
+                period=period,
+                geo_mode=geo_mode,
+                regions=eff_regions,
+                available_regions=list(active_sub.regions),
                 implemented=True,
                 panels=panels,
                 warnings=warnings,
