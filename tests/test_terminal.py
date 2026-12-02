@@ -96,9 +96,10 @@ def test_terminal_api_endpoints_and_pilot_views():
         assert "fi_yield_curve" in ids
         assert "fi_curve_spreads" in ids
 
-    unimpl = client.get("/api/v1/terminal/view", params={"tab": "economics", "subtab": "cycles"})
-    assert unimpl.status_code == 200
-    assert unimpl.json()["implemented"] is False
+    # All 13 subtabs across Markets (7) and Economics (6) are now implemented
+    all_subtabs = [sub for tab in body["tabs"] for sub in tab["subtabs"]]
+    assert len(all_subtabs) == 13
+    assert all(sub["implemented"] is True for sub in all_subtabs)
 
     bad_period = client.get("/api/v1/terminal/view", params={"tab": "overview", "panel_periods": "overview_cross_asset:NOPE"})
     assert bad_period.status_code == 422
@@ -210,3 +211,26 @@ def test_wave3_sahm_and_economics_views():
         resp = client.get(f"/api/v1/terminal/indicators/{ind_id}")
         assert resp.status_code == 200
         assert len(resp.json()["points"]) > 20
+
+
+def test_wave4_api_monetary_debt_cycles():
+    client = TestClient(create_app(), base_url="http://127.0.0.1")
+
+    for subtab, expected_panel in (
+        ("monetary", "mon_liquidity_chart"),
+        ("debt", "debt_private_bis_chart"),
+        ("cycles", "cyc_regime_assets"),
+    ):
+        resp = client.get("/api/v1/terminal/view", params={"tab": "economics", "subtab": subtab})
+        assert resp.status_code == 200, f"Failed for {subtab}: {resp.text}"
+        body = resp.json()
+        assert body["implemented"] is True
+        assert expected_panel in {p["id"] for p in body["panels"]}
+
+    for ind_id in ("custom_global_liquidity", "custom_recession_score", "us_m2_yoy", "us_public_debt", "bis_private_debt_us"):
+        resp = client.get(f"/api/v1/terminal/indicators/{ind_id}")
+        assert resp.status_code == 200
+        d = resp.json()
+        assert len(d["points"]) > 15
+        if ind_id.startswith("custom_"):
+            assert len(d["components"]) == 4

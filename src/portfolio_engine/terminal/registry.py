@@ -20,12 +20,15 @@ from portfolio_engine.terminal.contracts import (
 from portfolio_engine.terminal.indicators import ALL_SPECS, resolve_indicator
 from portfolio_engine.terminal.views.commodities import build_commodities_panels
 from portfolio_engine.terminal.views.currencies import build_currencies_panels
+from portfolio_engine.terminal.views.cycles import build_cycles_panels
+from portfolio_engine.terminal.views.debt import build_debt_panels
 from portfolio_engine.terminal.views.employment import build_employment_panels
 from portfolio_engine.terminal.views.equities import build_equities_panels
 from portfolio_engine.terminal.views.factors import build_factors_panels
 from portfolio_engine.terminal.views.fixed_income import build_fixed_income_panels
 from portfolio_engine.terminal.views.growth import build_growth_panels
 from portfolio_engine.terminal.views.inflation import build_inflation_panels
+from portfolio_engine.terminal.views.monetary import build_monetary_panels
 from portfolio_engine.terminal.views.overview import build_overview_panels
 from portfolio_engine.terminal.views.risk import build_risk_panels
 from portfolio_engine.terminal.views.sectors import build_sectors_panels
@@ -97,9 +100,9 @@ TABS: tuple[TabSpec, ...] = (
             SubtabSpec(id="growth", label="Growth", implemented=True, supports_geo=True, regions=_GROWTH_REGIONS),
             SubtabSpec(id="inflation", label="Inflation", implemented=True, supports_geo=True, regions=_ECON_REGIONS),
             SubtabSpec(id="employment", label="Employment", implemented=True, supports_geo=True, regions=_ECON_REGIONS),
-            SubtabSpec(id="monetary", label="Monetary & Liquidity", implemented=False),
-            SubtabSpec(id="debt", label="Debt & Fiscal", implemented=False),
-            SubtabSpec(id="cycles", label="Economic Cycles", implemented=False),
+            SubtabSpec(id="monetary", label="Monetary & Liquidity", implemented=True),
+            SubtabSpec(id="debt", label="Debt & Fiscal", implemented=True),
+            SubtabSpec(id="cycles", label="Economic Cycles", implemented=True),
         ],
     ),
 )
@@ -337,6 +340,51 @@ def get_view(
                 geo_mode=geo_mode,
                 regions=eff_regions,
                 available_regions=list(active_sub.regions),
+                implemented=True,
+                panels=panels,
+                warnings=warnings,
+            )
+        if active_sub.id == "monetary":
+            panels, warnings = build_monetary_panels(period=period, panel_periods=panel_periods)
+            return TerminalViewResponse(
+                tab="economics",
+                subtab="monetary",
+                title="Monetary & Liquidity — Banques Centrales, Masses Monétaires & Crédit",
+                subtitle="Taux directeurs mondiaux, bilans Fed/BCE, M1/M2/M3, crédit bancaire et liquidité globale",
+                period=period,
+                geo_mode="focus",
+                regions=[],
+                available_regions=[],
+                implemented=True,
+                panels=panels,
+                warnings=warnings,
+            )
+        if active_sub.id == "debt":
+            panels, warnings = build_debt_panels(period=period, panel_periods=panel_periods)
+            return TerminalViewResponse(
+                tab="economics",
+                subtab="debt",
+                title="Debt & Fiscal — Endettement Public & Privé (Long Terme)",
+                subtitle="Dette publique % PIB (World Bank), dette fédérale US (Treasury) et dette privée % PIB (BRI)",
+                period=period,
+                geo_mode="focus",
+                regions=[],
+                available_regions=[],
+                implemented=True,
+                panels=panels,
+                warnings=warnings,
+            )
+        if active_sub.id == "cycles":
+            panels, warnings = build_cycles_panels(period=period, panel_periods=panel_periods)
+            return TerminalViewResponse(
+                tab="economics",
+                subtab="cycles",
+                title="Economic Cycles — Régimes Macro, Récession & Classes d'Actifs",
+                subtitle="4 quadrants croissance/inflation, score de récession US, performances historiques par régime et synchronisation",
+                period=period,
+                geo_mode="focus",
+                regions=[],
+                available_regions=[],
                 implemented=True,
                 panels=panels,
                 warnings=warnings,
