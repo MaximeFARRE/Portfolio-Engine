@@ -236,6 +236,8 @@ def format_value(value: float | None, kind: str = "number") -> str:
         return f"{value:.0f} / 100"
     if kind == "fx":
         return f"{value:.4f}"
+    if kind == "multiple":
+        return f"{value:.1f}x"
     if kind == "price":
         return f"{value:,.0f}".replace(",", " ") if abs(value) >= 1000 else f"{value:.2f}"
     return f"{value:.2f}"
@@ -354,3 +356,96 @@ def compute_macro_regime_series(
         sort=True,
     ).dropna()
     return df
+
+
+# ---------------------------------------------------------------------------
+# Equities, Sectors & Factors helpers (Wave 1)
+# ---------------------------------------------------------------------------
+
+
+def annualized_volatility(series: pd.Series, window: int = 63) -> float | None:
+    """Annualized volatility (%) from the latest `window` daily returns."""
+    clean = series.dropna()
+    rets = clean.pct_change().dropna().tail(window)
+    if len(rets) < max(15, window // 3):
+        return None
+    vol = float(rets.std(ddof=1) * math.sqrt(252.0) * 100.0)
+    return vol if math.isfinite(vol) else None
+
+
+def sma_series(series: pd.Series, window: int = 200) -> pd.Series:
+    """Simple moving average series."""
+    clean = series.dropna()
+    if len(clean) < window:
+        return pd.Series(dtype=float)
+    return clean.rolling(window).mean().dropna()
+
+
+def sma_distance(series: pd.Series, window: int = 200) -> float | None:
+    """Percentage distance of latest price from its `window`-day SMA."""
+    clean = series.dropna()
+    if len(clean) < window:
+        return None
+    ma = float(clean.tail(window).mean())
+    if ma <= 0:
+        return None
+    return (float(clean.iloc[-1]) / ma - 1.0) * 100.0
+
+
+def rolling_beta(asset: pd.Series, benchmark: pd.Series, window: int = 252) -> float | None:
+    """Realized beta of asset vs benchmark over the latest `window` common daily returns."""
+    df = pd.concat({"a": asset.dropna(), "b": benchmark.dropna()}, axis=1, sort=True).dropna()
+    rets = df.pct_change().dropna().tail(window)
+    if len(rets) < 40:
+        return None
+    var_b = float(rets["b"].var(ddof=1))
+    if var_b <= 0:
+        return None
+    cov = float(rets["a"].cov(rets["b"]))
+    beta = cov / var_b
+    return beta if math.isfinite(beta) else None
+
+
+def relative_strength(asset: pd.Series, benchmark: pd.Series, period: Period) -> pd.Series:
+    """Relative price ratio (asset / benchmark) rebased to 100 over `period`."""
+    df = pd.concat({"a": asset.dropna(), "b": benchmark.dropna()}, axis=1, sort=True).dropna()
+    if len(df) < 2:
+        return pd.Series(dtype=float)
+    ratio = (df["a"] / df["b"]).replace([float("inf"), float("-inf")], pd.NA).dropna()
+    return base_100(slice_period(ratio, period))
+
+
+def cumulate_daily_pct_returns(pct_returns: pd.Series, period: Period | None = None) -> pd.Series:
+    """Compound daily percentage returns (e.g. Ken French factors) into a base-100 wealth index."""
+    clean = pct_returns.dropna()
+    if clean.empty:
+        return pd.Series(dtype=float)
+    if period is not None:
+        clean = slice_period(clean, period)
+    if clean.empty:
+        return pd.Series(dtype=float)
+    wealth = (1.0 + clean / 100.0).cumprod() * 100.0
+    return wealth.dropna()
+
+
+def return_correlation_matrix(
+    series_map: dict[str, pd.Series],
+    *,
+    window: int = 252,
+) -> dict[str, dict[str, float | None]]:
+    """Pairwise correlation matrix of daily returns over the latest `window` common sessions."""
+    cleaned = {k: v.dropna() for k, v in series_map.items() if len(v.dropna()) >= 30}
+    if len(cleaned) < 2:
+        return {}
+    df = pd.concat(cleaned, axis=1, sort=True).ffill().dropna()
+    rets = df.pct_change().dropna().tail(window)
+    if len(rets) < 30:
+        return {}
+    corr = rets.corr()
+    out: dict[str, dict[str, float | None]] = {}
+    for row_key in cleaned:
+        out[row_key] = {}
+        for col_key in cleaned:
+            val = corr.loc[row_key, col_key] if (row_key in corr.index and col_key in corr.columns) else float("nan")
+            out[row_key][col_key] = round(float(val), 2) if math.isfinite(val) else None
+    return out

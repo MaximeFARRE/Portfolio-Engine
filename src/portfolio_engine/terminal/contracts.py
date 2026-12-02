@@ -156,6 +156,7 @@ class TerminalPanel(BaseModel):
     kpis: list[KpiItem] = Field(default_factory=list)
     series: list[SeriesLine] = Field(default_factory=list)
     curves: list[YieldCurveLine] = Field(default_factory=list)
+    heatmap_scale: Literal["return", "correlation"] = "return"
     heatmap_columns: list[HeatmapColumn] = Field(default_factory=list)
     heatmap_rows: list[HeatmapRow] = Field(default_factory=list)
     table_columns: list[TableColumn] = Field(default_factory=list)

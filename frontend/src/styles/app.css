@@ -1181,6 +1181,10 @@ details.panel > summary span {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+.term-span-4 .term-kpi-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 .term-kpi {
   text-align: left;
   background: var(--surface-2);

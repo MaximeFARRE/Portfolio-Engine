@@ -17,13 +17,33 @@ from portfolio_engine.terminal.contracts import (
     TerminalCatalogResponse,
     TerminalViewResponse,
 )
-from portfolio_engine.terminal.indicators import INDICATOR_SPECS, resolve_indicator
+from portfolio_engine.terminal.indicators import ALL_SPECS, resolve_indicator
+from portfolio_engine.terminal.views.equities import build_equities_panels
+from portfolio_engine.terminal.views.factors import build_factors_panels
 from portfolio_engine.terminal.views.fixed_income import build_fixed_income_panels
 from portfolio_engine.terminal.views.overview import build_overview_panels
+from portfolio_engine.terminal.views.sectors import build_sectors_panels
 
 _FI_REGIONS = [
     RegionOption(code="US", label="États-Unis", currency="USD"),
     RegionOption(code="EA", label="Zone Euro", currency="EUR"),
+]
+
+_EQ_REGIONS = [
+    RegionOption(code="WORLD", label="World", currency="USD"),
+    RegionOption(code="US", label="USA", currency="USD"),
+    RegionOption(code="EU", label="Europe", currency="USD"),
+    RegionOption(code="EMU", label="Zone Euro", currency="USD"),
+    RegionOption(code="JP", label="Japon", currency="USD"),
+    RegionOption(code="CN", label="Chine", currency="USD"),
+    RegionOption(code="EM", label="Émergents", currency="USD"),
+    RegionOption(code="FR", label="France", currency="EUR"),
+]
+
+_STYLE_REGIONS = [
+    RegionOption(code="WORLD", label="World", currency="USD"),
+    RegionOption(code="US", label="USA", currency="USD"),
+    RegionOption(code="EU", label="Europe", currency="EUR"),
 ]
 
 TABS: tuple[TabSpec, ...] = (
@@ -38,10 +58,10 @@ TABS: tuple[TabSpec, ...] = (
         label="Markets",
         description="Analyse détaillée par classe d'actifs, régions, secteurs, facteurs et risque.",
         subtabs=[
+            SubtabSpec(id="equities", label="Equities", implemented=True, supports_geo=True, regions=_EQ_REGIONS),
+            SubtabSpec(id="sectors", label="Sectors", implemented=True, supports_geo=True, regions=_STYLE_REGIONS),
+            SubtabSpec(id="factors", label="Factors", implemented=True, supports_geo=True, regions=_STYLE_REGIONS),
             SubtabSpec(id="fixed_income", label="Fixed Income", implemented=True, supports_geo=True, regions=_FI_REGIONS),
-            SubtabSpec(id="equities", label="Equities", implemented=False),
-            SubtabSpec(id="sectors", label="Sectors", implemented=False),
-            SubtabSpec(id="factors", label="Factors", implemented=False),
             SubtabSpec(id="commodities", label="Commodities", implemented=False),
             SubtabSpec(id="currencies", label="Currencies", implemented=False),
             SubtabSpec(id="risk", label="Risk & Sentiment", implemented=False),
@@ -82,7 +102,7 @@ def get_catalog() -> TerminalCatalogResponse:
                 custom=spec.custom,
                 keywords=list(spec.keywords),
             )
-            for spec in INDICATOR_SPECS
+            for spec in ALL_SPECS
         ],
     )
 
@@ -125,27 +145,79 @@ def get_view(
     else:
         active_sub = next((s for s in spec.subtabs if s.implemented), spec.subtabs[0])
 
-    if tab == "markets" and active_sub.id == "fixed_income":
-        eff_regions = regions or (["US", "EA"] if geo_mode == "compare" else ["US"])
-        panels, warnings = build_fixed_income_panels(
-            period=period,
-            geo_mode=geo_mode,
-            regions=eff_regions,
-            panel_periods=panel_periods,
-        )
-        return TerminalViewResponse(
-            tab="markets",
-            subtab="fixed_income",
-            title="Fixed Income — Taux, Courbes & Crédit",
-            subtitle="Courbes souveraines US & Zone Euro, spreads, taux réels TIPS, crédit IG/HY et monétaire",
-            period=period,
-            geo_mode=geo_mode,
-            regions=eff_regions,
-            available_regions=list(active_sub.regions),
-            implemented=True,
-            panels=panels,
-            warnings=warnings,
-        )
+    if tab == "markets":
+        if active_sub.id == "equities":
+            eff_regions = regions or (["WORLD", "US", "EU", "EM"] if geo_mode == "compare" else ["WORLD"])
+            panels, warnings = build_equities_panels(
+                period=period, geo_mode=geo_mode, regions=eff_regions, panel_periods=panel_periods,
+            )
+            return TerminalViewResponse(
+                tab="markets",
+                subtab="equities",
+                title="Equities — Marchés Actions, Tendance & Valorisation",
+                subtitle="Comparaison régionale Net Total Return, moyennes mobiles, risque et fondamentaux Damodaran",
+                period=period,
+                geo_mode=geo_mode,
+                regions=eff_regions,
+                available_regions=list(active_sub.regions),
+                implemented=True,
+                panels=panels,
+                warnings=warnings,
+            )
+        if active_sub.id == "sectors":
+            eff_regions = regions or (["WORLD", "US", "EU"] if geo_mode == "compare" else ["WORLD"])
+            panels, warnings = build_sectors_panels(
+                period=period, geo_mode=geo_mode, regions=eff_regions, panel_periods=panel_periods,
+            )
+            return TerminalViewResponse(
+                tab="markets",
+                subtab="sectors",
+                title="Sectors — Rotation Sectorielle GICS",
+                subtitle="11 secteurs MSCI Net Total Return, force relative, volatilité et matrice de corrélations",
+                period=period,
+                geo_mode=geo_mode,
+                regions=eff_regions,
+                available_regions=list(active_sub.regions),
+                implemented=True,
+                panels=panels,
+                warnings=warnings,
+            )
+        if active_sub.id == "factors":
+            eff_regions = regions or (["WORLD", "US", "EU"] if geo_mode == "compare" else ["WORLD"])
+            panels, warnings = build_factors_panels(
+                period=period, geo_mode=geo_mode, regions=eff_regions, panel_periods=panel_periods,
+            )
+            return TerminalViewResponse(
+                tab="markets",
+                subtab="factors",
+                title="Factors — Styles & Primes Factorielles",
+                subtitle="7 facteurs MSCI Net Total Return, ratios de rotation et primes long/short Ken French",
+                period=period,
+                geo_mode=geo_mode,
+                regions=eff_regions,
+                available_regions=list(active_sub.regions),
+                implemented=True,
+                panels=panels,
+                warnings=warnings,
+            )
+        if active_sub.id == "fixed_income":
+            eff_regions = regions or (["US", "EA"] if geo_mode == "compare" else ["US"])
+            panels, warnings = build_fixed_income_panels(
+                period=period, geo_mode=geo_mode, regions=eff_regions, panel_periods=panel_periods,
+            )
+            return TerminalViewResponse(
+                tab="markets",
+                subtab="fixed_income",
+                title="Fixed Income — Taux, Courbes & Crédit",
+                subtitle="Courbes souveraines US & Zone Euro, spreads, taux réels TIPS, crédit IG/HY et monétaire",
+                period=period,
+                geo_mode=geo_mode,
+                regions=eff_regions,
+                available_regions=list(active_sub.regions),
+                implemented=True,
+                panels=panels,
+                warnings=warnings,
+            )
 
     return TerminalViewResponse(
         tab=tab,

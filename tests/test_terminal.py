@@ -112,3 +112,51 @@ def test_terminal_api_endpoints_and_pilot_views():
 
     missing = client.get("/api/v1/terminal/indicators/does_not_exist")
     assert missing.status_code == 404
+
+
+def test_wave1_equity_sector_factor_calcs():
+    dates = pd.date_range("2024-01-02", periods=260, freq="B")
+    # Constant +0.1% daily return -> zero volatility, exact SMA distance > 0, beta = 1 vs itself
+    bench = pd.Series([100.0 * (1.001**i) for i in range(260)], index=dates)
+    assert calc.annualized_volatility(bench, 63) == pytest.approx(0.0, abs=1e-9)
+    assert calc.sma_distance(bench, 200) > 0.0
+
+    # Asset = 2x daily returns of noisy benchmark -> beta == 2.0
+    rng = np.random.default_rng(42)
+    r_b = rng.normal(0.0005, 0.01, 260)
+    b_ser = pd.Series(100.0 * np.cumprod(1.0 + r_b), index=dates)
+    a_ser = pd.Series(100.0 * np.cumprod(1.0 + 2.0 * r_b), index=dates)
+    assert calc.rolling_beta(a_ser, b_ser, 252) == pytest.approx(2.0, rel=1e-6)
+
+    # Ken French daily % return compounding
+    kf = pd.Series([1.0, -1.0, 2.0], index=dates[:3])
+    wealth = calc.cumulate_daily_pct_returns(kf)
+    assert float(wealth.iloc[-1]) == pytest.approx(100.0 * 1.01 * 0.99 * 1.02, rel=1e-9)
+
+    corr = calc.return_correlation_matrix({"A": a_ser, "B": b_ser}, window=252)
+    assert corr["A"]["B"] == pytest.approx(1.0, abs=1e-6)
+
+
+def test_wave1_api_equities_sectors_factors():
+    client = TestClient(create_app(), base_url="http://127.0.0.1")
+
+    for params, expected_panel in (
+        ({"tab": "markets", "subtab": "equities", "geo_mode": "focus", "regions": "WORLD"}, "eq_regional_table"),
+        ({"tab": "markets", "subtab": "equities", "geo_mode": "compare", "regions": "WORLD,US,EU,EM"}, "eq_price_trend"),
+        ({"tab": "markets", "subtab": "sectors", "geo_mode": "focus", "regions": "WORLD"}, "sec_corr_matrix"),
+        ({"tab": "markets", "subtab": "sectors", "geo_mode": "compare", "regions": "WORLD,US,EU"}, "sec_heatmap"),
+        ({"tab": "markets", "subtab": "factors", "geo_mode": "focus", "regions": "WORLD"}, "fac_kf_chart"),
+        ({"tab": "markets", "subtab": "factors", "geo_mode": "focus", "regions": "EU"}, "fac_heatmap"),
+        ({"tab": "markets", "subtab": "factors", "geo_mode": "compare", "regions": "WORLD,US,EU"}, "fac_heatmap"),
+    ):
+        resp = client.get("/api/v1/terminal/view", params=params)
+        assert resp.status_code == 200, f"Failed for {params}: {resp.text}"
+        body = resp.json()
+        assert body["implemented"] is True
+        ids = {p["id"] for p in body["panels"]}
+        assert expected_panel in ids
+
+    for ind_id in ("sp500_implied_pe", "sp500_implied_erp", "custom_equity_trend_world", "kf_dev_hml"):
+        resp = client.get(f"/api/v1/terminal/indicators/{ind_id}")
+        assert resp.status_code == 200
+        assert len(resp.json()["points"]) > 20

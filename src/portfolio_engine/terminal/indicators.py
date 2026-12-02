@@ -1198,7 +1198,10 @@ INDICATOR_SPECS: tuple[IndicatorSpec, ...] = (
     ),
 )
 
-SPECS_BY_ID: dict[str, IndicatorSpec] = {spec.id: spec for spec in INDICATOR_SPECS}
+from portfolio_engine.terminal.specs_equities import WAVE1_SPECS
+
+ALL_SPECS: tuple[IndicatorSpec, ...] = (*INDICATOR_SPECS, *WAVE1_SPECS)
+SPECS_BY_ID: dict[str, IndicatorSpec] = {spec.id: spec for spec in ALL_SPECS}
 
 
 def resolve_indicator(indicator_id: str) -> ResolvedIndicator | None:

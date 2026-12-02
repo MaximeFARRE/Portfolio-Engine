@@ -21,8 +21,15 @@ function shortDate(iso?: string | null): string {
   return d ? `${Number(d)} ${mLabel} ${y.slice(2)}` : `${mLabel} ${y.slice(2)}`;
 }
 
-function heatColor(value: number | null | undefined): string {
+function heatColor(value: number | null | undefined, scale: "return" | "correlation" = "return"): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return "rgba(24, 27, 33, 0.7)";
+  if (scale === "correlation") {
+    const clamped = Math.max(-1, Math.min(1, value));
+    const intensity = Math.min(0.65, 0.08 + Math.abs(clamped) * 0.52);
+    return clamped >= 0
+      ? `rgba(255, 152, 0, ${intensity.toFixed(2)})`
+      : `rgba(77, 163, 255, ${intensity.toFixed(2)})`;
+  }
   const clamped = Math.max(-25, Math.min(25, value));
   const intensity = Math.min(0.62, 0.1 + (Math.abs(clamped) / 25) * 0.52);
   return clamped >= 0
@@ -352,10 +359,15 @@ export function PanelRenderer({
           <div
             className="term-heatmap"
             style={{
-              gridTemplateColumns: `minmax(150px, 1.3fr) repeat(${(panel.heatmap_columns ?? []).length}, minmax(74px, 1fr))`,
+              gridTemplateColumns:
+                panel.heatmap_scale === "correlation"
+                  ? `minmax(125px, 1.2fr) repeat(${(panel.heatmap_columns ?? []).length}, minmax(46px, 1fr))`
+                  : `minmax(150px, 1.3fr) repeat(${(panel.heatmap_columns ?? []).length}, minmax(74px, 1fr))`,
             }}
           >
-            <div className="term-heat-head" style={{ textAlign: "left" }}>Secteur</div>
+            <div className="term-heat-head" style={{ textAlign: "left" }}>
+              {panel.heatmap_scale === "correlation" ? "Actif" : "Élément"}
+            </div>
             {(panel.heatmap_columns ?? []).map((col) => (
               <div key={col.key} className="term-heat-head">{col.label}</div>
             ))}
@@ -367,15 +379,18 @@ export function PanelRenderer({
                 </div>
                 {(panel.heatmap_columns ?? []).map((col) => {
                   const val = row.cells[col.key];
+                  const scale = panel.heatmap_scale ?? "return";
                   return (
                     <div
                       key={`${row.id}-${col.key}`}
                       className="term-heat-cell"
-                      style={{ background: heatColor(val) }}
+                      style={{ background: heatColor(val, scale) }}
                     >
                       {val === null || val === undefined
                         ? "—"
-                        : `${val > 0 ? "+" : ""}${val.toFixed(1)} %`}
+                        : scale === "correlation"
+                          ? val.toFixed(2)
+                          : `${val > 0 ? "+" : ""}${val.toFixed(1)} %`}
                     </div>
                   );
                 })}

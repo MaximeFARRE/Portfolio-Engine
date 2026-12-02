@@ -24,7 +24,7 @@ type ViewControls = {
 
 const INITIAL_SUBTAB: Record<TabId, string> = {
   overview: "",
-  markets: "fixed_income",
+  markets: "equities",
   economics: "growth",
 };
 
@@ -43,7 +43,7 @@ export function TerminalModule({
     subtab: id || INITIAL_SUBTAB[tab],
     period: undefined,
     geoMode: "focus",
-    regions: ["US"],
+    regions: [],
     panelPeriods: {},
   }));
 
@@ -53,7 +53,7 @@ export function TerminalModule({
     setControls((prev) =>
       prev.subtab === nextSub
         ? prev
-        : { ...prev, subtab: nextSub, period: undefined, panelPeriods: {} },
+        : { ...prev, subtab: nextSub, period: undefined, geoMode: "focus", regions: [], panelPeriods: {} },
     );
   }, [tab, id]);
 
@@ -109,19 +109,29 @@ export function TerminalModule({
   const hasOverrides = Boolean(controls.period) || Object.keys(controls.panelPeriods).length > 0;
 
   const selectSubtab = (subId: string) => {
-    setControls((prev) => ({ ...prev, subtab: subId, period: undefined, panelPeriods: {} }));
+    setControls((prev) => ({
+      ...prev,
+      subtab: subId,
+      period: undefined,
+      geoMode: "focus",
+      regions: [],
+      panelPeriods: {},
+    }));
     navigate(`${tab}/${subId}`);
   };
 
+  const activeRegions = controls.regions.length ? controls.regions : (view?.regions ?? []);
+
   const toggleRegion = (code: string) => {
     setControls((prev) => {
+      const current = prev.regions.length ? prev.regions : (view?.regions ?? []);
       if (prev.geoMode === "focus") {
         return { ...prev, regions: [code] };
       }
-      const exists = prev.regions.includes(code);
+      const exists = current.includes(code);
       const next = exists
-        ? prev.regions.filter((r) => r !== code)
-        : [...prev.regions, code];
+        ? current.filter((r) => r !== code)
+        : [...current, code];
       return { ...prev, regions: next.length ? next : [code] };
     });
   };
@@ -232,7 +242,7 @@ export function TerminalModule({
               </div>
               <div className="term-geo-regions">
                 {(activeSubtab.regions ?? []).map((reg) => {
-                  const selected = controls.regions.includes(reg.code);
+                  const selected = activeRegions.includes(reg.code);
                   return (
                     <button
                       key={reg.code}

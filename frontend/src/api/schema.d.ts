@@ -1925,6 +1925,12 @@ export interface components {
             series?: components["schemas"]["SeriesLine"][];
             /** Curves */
             curves?: components["schemas"]["YieldCurveLine"][];
+            /**
+             * Heatmap Scale
+             * @default return
+             * @enum {string}
+             */
+            heatmap_scale: "return" | "correlation";
             /** Heatmap Columns */
             heatmap_columns?: components["schemas"]["HeatmapColumn"][];
             /** Heatmap Rows */
