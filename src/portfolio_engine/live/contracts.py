@@ -4,6 +4,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from portfolio_engine.terminal.contracts import Period, TerminalPanel
+
 ManagementType = Literal["classic", "benchmarked", "profiled"]
 PortfolioStatus = Literal["active", "archived"]
 HoldingKind = Literal["fund", "sleeve"]
@@ -349,6 +351,60 @@ class ComparePortfoliosResponse(BaseModel):
     common_start: str | None = None
     common_end: str | None = None
     entries: list[ComparePortfolioEntry] = Field(default_factory=list)
+
+
+class SignalRuleInfo(BaseModel):
+    """Metadata describing one registered Python signal rule."""
+
+    id: str
+    name: str
+    description: str
+
+
+class SignalEvaluationResponse(BaseModel):
+    """Output of evaluating a portfolio's attached signal rule."""
+
+    rule_id: str
+    status_badge: str
+    summary: str
+    needs_rebalance: bool = False
+    proposed_holdings: list[HoldingTarget] = Field(default_factory=list)
+    evaluated_at: str
+
+
+class PortfolioSignalsResponse(BaseModel):
+    """Linked Terminal indicators, rule evaluation and pending rebalance proposals."""
+
+    portfolio_id: str
+    signal_rule_id: str | None = None
+    indicator_ids: list[str] = Field(default_factory=list)
+    available_rules: list[SignalRuleInfo] = Field(default_factory=list)
+    evaluation: SignalEvaluationResponse | None = None
+    panels: list[TerminalPanel] = Field(default_factory=list)
+    pending_proposals: list[RebalanceEventResponse] = Field(default_factory=list)
+
+
+class ProposalDecisionRequest(_StrictInput):
+    """Approve (optionally adjusting weights/date) or reject a proposed rebalance."""
+
+    action: Literal["approve", "reject"]
+    trade_date: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    holdings: list[HoldingTarget] | None = Field(default=None, min_length=1, max_length=60)
+    rationale: str | None = Field(default=None, max_length=1000)
+
+    @model_validator(mode="after")
+    def _validate(self) -> "ProposalDecisionRequest":
+        if self.holdings is not None:
+            _validate_holdings(self.holdings)
+        return self
+
+
+class EvaluateSignalsRequest(_StrictInput):
+    """Run a portfolio's signal rule and optionally persist a pending proposal."""
+
+    create_proposal: bool = True
+    trade_date: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    period: Period = "1Y"
 
 
 def _validate_holdings(holdings: list[HoldingTarget]) -> None:

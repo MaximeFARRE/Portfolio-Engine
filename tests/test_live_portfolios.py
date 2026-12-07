@@ -15,6 +15,7 @@ from portfolio_engine.live import (
     build_portfolio_composition,
     build_portfolio_detail,
     compare_portfolios,
+    evaluate_and_propose,
     refresh_portfolios,
 )
 from portfolio_engine.live.contracts import HoldingTarget
@@ -382,3 +383,63 @@ def test_compare_portfolios_and_capture_ratios(tmp_path):
     dyn_entry = cmp.entries[1]
     assert dyn_entry.metrics.up_capture == pytest.approx(1.5, rel=1e-4)
     assert dyn_entry.metrics.down_capture == pytest.approx(2.5, rel=1e-4)
+
+
+def test_signal_drift_proposal_and_approval_workflow(tmp_path):
+    """Drift rule proposes rebalance when drift exceeds threshold; approval enforces non-retroactivity."""
+    store = LiveStore(tmp_path / "live_sig.db")
+    p = store.create_portfolio(
+        CreatePortfolioRequest(
+            name="Stratégie Drift",
+            management_type="classic",
+            inception_date="2026-06-01",
+            signal_rule_id="drift_rebalance",
+            drift_threshold_bps=200.0,  # 2%
+            initial_holdings=[
+                HoldingTarget(id="ETF_A", kind="fund", weight=0.5),
+                HoldingTarget(id="ETF_B", kind="fund", weight=0.5),
+            ],
+        )
+    )
+
+    # ETF_A rallies +30%, ETF_B flat -> actual weight of ETF_A = 65 / 115 = 56.52% (+652 bps drift)
+    prices = {
+        "ETF_A": _series([("2026-06-01", 100.0), ("2026-06-02", 130.0)]),
+        "ETF_B": _series([("2026-06-01", 100.0), ("2026-06-02", 100.0)]),
+    }
+    refresh_portfolios(store, price_loader=_loader_from_map(prices))
+
+    sig = evaluate_and_propose(
+        store, p["id"], create_proposal=True, trade_date="2026-06-10", today=date(2026, 6, 10)
+    )
+    assert sig.evaluation is not None
+    assert sig.evaluation.needs_rebalance is True
+    assert len(sig.panels) >= 1
+    assert len(sig.pending_proposals) == 1
+    prop_id = sig.pending_proposals[0].id
+
+    # Retroactive approval must be rejected.
+    with pytest.raises(ValueError, match="Retroactive approval forbidden"):
+        store.decide_proposal(
+            p["id"], prop_id, action="approve", trade_date="2026-06-09", today=date(2026, 6, 10)
+        )
+
+    # Approving on today with adjusted weights executes cleanly.
+    approved = store.decide_proposal(
+        p["id"],
+        prop_id,
+        action="approve",
+        trade_date="2026-06-10",
+        holdings=[
+            HoldingTarget(id="ETF_A", kind="fund", weight=0.55),
+            HoldingTarget(id="ETF_B", kind="fund", weight=0.45),
+        ],
+        rationale="Validé avec légère surpondération A",
+        today=date(2026, 6, 10),
+    )
+    assert approved["status"] == "executed"
+    assert approved["holdings"][0]["weight"] == pytest.approx(0.55)
+
+    # Double decision on already-executed proposal must fail.
+    with pytest.raises(ValueError, match="already 'executed'"):
+        store.decide_proposal(p["id"], prop_id, action="reject", today=date(2026, 6, 10))

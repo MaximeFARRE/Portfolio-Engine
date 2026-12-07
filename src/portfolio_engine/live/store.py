@@ -304,6 +304,110 @@ class LiveStore:
             self._invalidate_from(conn, portfolio_id, req.trade_date)
         return self._get_rebalance(event_id)
 
+    def create_proposal(
+        self,
+        portfolio_id: str,
+        *,
+        trade_date: str,
+        holdings: list[HoldingTarget],
+        rationale: str | None = None,
+        source: str = "rule_proposal",
+    ) -> dict[str, Any]:
+        """Record a pending rebalance proposal awaiting human approval (never alters NAV)."""
+        portfolio = self.get_portfolio(portfolio_id)
+        if portfolio["status"] != "active":
+            raise ValueError("Cannot propose a rebalance on an archived portfolio")
+        self._validate_sleeves_exist_and_acyclic(portfolio_id, holdings)
+        event_id = uuid4().hex[:12]
+        now = _utc_now()
+        payload = [h.model_dump() for h in holdings]
+        with closing(self._connect()) as conn, conn:
+            conn.execute(
+                """
+                INSERT INTO rebalance_events (
+                    id, portfolio_id, trade_date, source, status,
+                    target_weights_json, rationale, created_at, executed_at
+                ) VALUES (?, ?, ?, ?, 'proposed', ?, ?, ?, NULL)
+                """,
+                (event_id, portfolio_id, trade_date, source, json.dumps(payload), rationale, now),
+            )
+        return self._get_rebalance(event_id)
+
+    def decide_proposal(
+        self,
+        portfolio_id: str,
+        event_id: str,
+        *,
+        action: str,
+        trade_date: str | None = None,
+        holdings: list[HoldingTarget] | None = None,
+        rationale: str | None = None,
+        today: date | None = None,
+    ) -> dict[str, Any]:
+        """Approve (with optional weight/date adjustments) or reject a pending proposal."""
+        self.get_portfolio(portfolio_id)
+        event = self._get_rebalance(event_id)
+        if event["portfolio_id"] != portfolio_id:
+            raise KeyError(f"Proposal {event_id!r} does not belong to portfolio {portfolio_id!r}")
+        if event["status"] != "proposed":
+            raise ValueError(f"Rebalance event {event_id!r} is already {event['status']!r}")
+
+        if action == "reject":
+            with closing(self._connect()) as conn, conn:
+                conn.execute(
+                    "UPDATE rebalance_events SET status = 'rejected', rationale = COALESCE(?, rationale) WHERE id = ?",
+                    (rationale, event_id),
+                )
+            return self._get_rebalance(event_id)
+
+        if action != "approve":
+            raise ValueError(f"Unsupported proposal action {action!r}")
+
+        effective_date_str = trade_date or event["trade_date"]
+        trade_day = date.fromisoformat(effective_date_str)
+        current_day = today or date.today()
+        if trade_day < current_day:
+            raise ValueError(
+                f"Retroactive approval forbidden: trade_date {effective_date_str} is before today ({current_day.isoformat()})"
+            )
+
+        executed = self.list_rebalances(portfolio_id, executed_only=True)
+        if executed:
+            last_trade = date.fromisoformat(executed[-1]["trade_date"])
+            if trade_day < last_trade:
+                raise ValueError(
+                    f"Approval trade_date {effective_date_str} precedes last executed rebalance ({last_trade.isoformat()})"
+                )
+
+        effective_holdings = (
+            holdings
+            if holdings is not None
+            else [HoldingTarget(**h) for h in event["holdings"]]
+        )
+        self._validate_sleeves_exist_and_acyclic(portfolio_id, effective_holdings)
+        now = _utc_now()
+        with closing(self._connect()) as conn, conn:
+            conn.execute(
+                """
+                UPDATE rebalance_events
+                SET status = 'executed',
+                    trade_date = ?,
+                    target_weights_json = ?,
+                    rationale = COALESCE(?, rationale),
+                    executed_at = ?
+                WHERE id = ?
+                """,
+                (
+                    effective_date_str,
+                    json.dumps([h.model_dump() for h in effective_holdings]),
+                    rationale,
+                    now,
+                    event_id,
+                ),
+            )
+            self._invalidate_from(conn, portfolio_id, effective_date_str)
+        return self._get_rebalance(event_id)
+
     def _invalidate_from(self, conn: sqlite3.Connection, portfolio_id: str, from_date: str) -> None:
         graph = self.dependency_graph()
         # Reverse edges: child -> parents
