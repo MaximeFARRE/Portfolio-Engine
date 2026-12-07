@@ -1,0 +1,142 @@
+- generic [ref=e3]:
+  - complementary [ref=e4]:
+    - generic [ref=e9]:
+      - strong [ref=e10]: PORTFOLIO
+      - generic [ref=e11]: ENGINE / V2
+    - generic [ref=e12]:
+      - generic [ref=e13]: STRATEGY LAB
+      - navigation "Navigation principale" [ref=e14]:
+        - link "Strategy Lab" [ref=e15] [cursor=pointer]:
+          - /url: "#experiences"
+        - link "Portfolio Optimizer" [ref=e19] [cursor=pointer]:
+          - /url: "#optimizer"
+        - link "Strategy Optimizer" [ref=e24] [cursor=pointer]:
+          - /url: "#strategy-search"
+        - link "Robustness Lab" [ref=e27] [cursor=pointer]:
+          - /url: "#robustness"
+    - generic [ref=e32]:
+      - generic [ref=e33]: API locale
+      - paragraph [ref=e35]: Espace de recherche local
+  - generic [ref=e36]:
+    - banner [ref=e37]:
+      - generic [ref=e38]:
+        - generic [ref=e39]: WORKSPACE
+        - generic [ref=e42]: Strategy Lab
+      - generic [ref=e43]: LOCAL WORKSPACE
+    - main [ref=e45]:
+      - generic [ref=e46]:
+        - generic [ref=e47]:
+          - generic [ref=e48]:
+            - generic [ref=e49]: STRATEGY LAB / RECHERCHE
+            - heading "Backtesting & Analytics" [level=1] [ref=e50]
+            - paragraph [ref=e51]: Explorez vos expériences enregistrées et analysez leurs performances.
+          - generic [ref=e52]:
+            - button "Nouvelle stratégie" [ref=e53] [cursor=pointer]
+            - button "Actualiser" [ref=e55] [cursor=pointer]
+        - generic [ref=e61]:
+          - generic [ref=e62]:
+            - generic [ref=e63]:
+              - generic [ref=e64]:
+                - generic [ref=e65]: BIBLIOTHÈQUE
+                - heading "Bibliothèque 1" [level=2] [ref=e86]:
+                  - text: Bibliothèque
+                  - generic [ref=e67]: "1"
+              - button "Replier la bibliothèque" [ref=e68] [cursor=pointer]
+            - generic [ref=e73]:
+              - generic [ref=e74]: Rechercher une expérience
+              - textbox "Rechercher une expérience" [ref=e75]
+            - generic [ref=e76]:
+              - button "Backtests" [ref=e77] [cursor=pointer]
+              - button "Stratégies" [ref=e78] [cursor=pointer]
+            - 'button "Benchmark validation buy_hold · Poids initiaux : 100 % MSCI_WORLD_NET_USD" [ref=e89] [cursor=pointer]':
+              - generic [ref=e90]:
+                - strong [ref=e91]: Benchmark validation
+                - generic [ref=e92]: "buy_hold · Poids initiaux : 100 % MSCI_WORLD_NET_USD"
+            - paragraph [ref=e79]: Jusqu’à 100 résultats · Recherche parmi les stratégies affichées.
+          - generic [ref=e80]:
+            - generic [ref=e81]:
+              - generic [ref=e95]:
+                - generic [ref=e96]:
+                  - generic [ref=e97]: EXPÉRIENCE · 61f17928b8e8411a9270e4a01c14e543
+                  - heading "Benchmark validation" [level=2] [ref=e98]
+                  - generic [ref=e99]:
+                    - generic [ref=e100]: strategy
+                    - generic [ref=e101]: Enregistrée le 29 nov. 2026
+                - generic [ref=e102]:
+                  - link "Lien vers cette expérience" [ref=e103] [cursor=pointer]:
+                    - /url: "#experiences/61f17928b8e8411a9270e4a01c14e543"
+                  - button "Télécharger les données JSON" [ref=e105] [cursor=pointer]
+              - generic [ref=e109]:
+                - button "Lancer le backtest" [ref=e110] [cursor=pointer]
+                - button "Modifier" [ref=e113] [cursor=pointer]
+                - button "Dupliquer" [ref=e117] [cursor=pointer]
+            - generic [ref=e121]:
+              - generic [ref=e122]:
+                - heading "Composition et paramètres" [level=2] [ref=e123]
+                - paragraph [ref=e124]: "buy_hold · Poids initiaux : 100 % MSCI_WORLD_NET_USD"
+                - paragraph [ref=e125]: Le backtest utilise la période commune disponible des actifs et du benchmark, avec les paramètres enregistrés.
+              - generic [ref=e126]:
+                - generic [ref=e128]:
+                  - generic [ref=e129]: BENCHMARK
+                  - heading "Comparer à un benchmark" [level=3] [ref=e130]
+                  - paragraph [ref=e131]: "Exemples en USD : MSCI World Net Total Return et ETF iShares US Aggregate Bond (AGG)."
+                - generic [ref=e132]:
+                  - generic [ref=e133]:
+                    - text: Allocation de référence
+                    - combobox "Allocation de référence" [ref=e134]:
+                      - option "100 % MSCI World / 0 % obligations américaines"
+                      - option "80 % MSCI World / 20 % obligations américaines" [selected]
+                      - option "50 % MSCI World / 50 % obligations américaines"
+                      - option "30 % MSCI World / 70 % obligations américaines"
+                      - option "0 % MSCI World / 100 % obligations américaines"
+                  - button "Comparer" [ref=e135] [cursor=pointer]
+                - paragraph [ref=e136]: Séances communes aux séries, rééquilibrage annuel des allocations mixtes et mêmes frais que la stratégie. L’indice est un proxy non négociable.
+                - generic [ref=e137]:
+                  - paragraph [ref=e138]: "Période commune : 29 sept. 2003 – 27 nov. 2026 · 5829 séances. Les frais initiaux sont inclus dans la base 100."
+                  - heading "Performance cumulée · base 100" [level=3] [ref=e139]
+                  - generic [ref=e140]:
+                    - generic [ref=e141]:
+                      - generic [ref=e142]: Benchmark validation
+                      - generic [ref=e145]: 80 % MSCI World / 20 % obligations US
+                    - 'img "Graphique : Benchmark validation, 80 % MSCI World / 20 % obligations US" [ref=e148]':
+                      - table [ref=e150]:
+                        - row [ref=e151]:
+                          - cell
+                          - cell [ref=e152]
+                          - cell [ref=e156]
+                        - row [ref=e160]:
+                          - cell
+                          - cell [ref=e161]
+                          - cell [ref=e165]
+                  - table [ref=e169]:
+                    - rowgroup [ref=e170]:
+                      - row [ref=e171]:
+                        - columnheader "Mesure" [ref=e172]
+                        - columnheader "Benchmark validation" [ref=e173]
+                        - columnheader "80 % MSCI World / 20 % obligations US" [ref=e174]
+                    - rowgroup [ref=e175]:
+                      - row [ref=e176]:
+                        - rowheader "Rendement total" [ref=e177]
+                        - cell "679,60 %" [ref=e178]
+                        - cell "527,48 %" [ref=e179]
+                      - row [ref=e180]:
+                        - rowheader "Rendement annualisé" [ref=e181]
+                        - cell "9,27 %" [ref=e182]
+                        - cell "8,25 %" [ref=e183]
+                      - row [ref=e184]:
+                        - rowheader "Volatilité annualisée" [ref=e185]
+                        - cell "16,02 %" [ref=e186]
+                        - cell "12,62 %" [ref=e187]
+                      - row [ref=e188]:
+                        - rowheader "Drawdown maximal" [ref=e189]
+                        - cell "-57,82 %" [ref=e190]
+                        - cell "-47,54 %" [ref=e191]
+                      - row [ref=e192]:
+                        - rowheader "Sharpe" [ref=e193]
+                        - cell "0,63" [ref=e194]
+                        - cell "0,69" [ref=e195]
+                  - paragraph [ref=e196]: Certaines séances ont été exclues pour conserver les dates communes. Vérifiez les calendriers des séries.
+                  - paragraph [ref=e197]: "YAHOO_AGG: YAHOO_AGG: Yahoo adjusted close requires independent financial validation; see research documentation"
+    - contentinfo [ref=e83]:
+      - generic [ref=e84]: PORTFOLIO ENGINE / TERMINAL
+      - generic [ref=e85]: Données locales · Recherche uniquement

@@ -38,6 +38,19 @@ def test_grid_is_complete_and_test_only_selected_once(setup_prices):
     assert [args[1:] for args in calls] == [("2020-01-01", "2020-04-30")] * 2
 
 
+def test_backtested_return_volatility_frontier(setup_prices):
+    result = search_strategies(BASE, SPACE, PERIODS, objectives=['cagr', 'volatility'])
+    eligible = [trial for trial in result['trials'] if trial['status'] == 'complete']
+    expected = [trial['id'] for trial in eligible if not any(
+        other['validation']['cagr'] >= trial['validation']['cagr']
+        and other['validation']['volatility'] <= trial['validation']['volatility']
+        and (other['validation']['cagr'] > trial['validation']['cagr']
+             or other['validation']['volatility'] < trial['validation']['volatility'])
+        for other in eligible)]
+    assert result['pareto'] == expected
+    assert result['objectives']['volatility'] == 'minimize'
+
+
 def test_final_period_cannot_change_selection(setup_prices, tmp_path):
     from portfolio_engine.strategy_lab.runs import ExperimentStore
     prices, _ = setup_prices
@@ -173,3 +186,41 @@ def test_development_charts_are_recorded_without_reading_final_period(setup_pric
         100 * prices.loc[last, 'A'] / prices.loc[first, 'A'])
     assert result['final_test'] is None
     assert all(end <= PERIODS['validation'][1] for _, _, end in reads)
+
+
+def test_range_specs_and_optuna_constraints_func(setup_prices):
+    base = {
+        **BASE,
+        'initial_weights': {'A': 0.6, 'B': 0.4},
+        'availability': 'assumed_next_session',
+        'strategy': {'name': 'portfolio_volatility_targeting', 'frequency': 'monthly', 'params': {'window': 10, 'target_volatility': 0.1}},
+    }
+    grid = search_strategies(
+        base,
+        {'strategy.params.window': {'min': 5, 'max': 15, 'step': 5}},
+        PERIODS,
+        objectives=['cagr'],
+        protocol='range-grid',
+    )
+    assert [t['parameters']['strategy.params.window'] for t in grid['trials']] == [5, 10, 15]
+
+    opt = search_strategies(
+        base,
+        {
+            'strategy.params.window': {'min': 5, 'max': 20, 'step': 5},
+            'strategy.params.target_volatility': {'min': 0.05, 'max': 0.30, 'step': 0.05},
+        },
+        PERIODS,
+        method='optuna',
+        n_trials=8,
+        seed=42,
+        objectives=['cagr'],
+        constraints=[{'metric': 'volatility', 'op': '<=', 'value': 0.15}],
+        protocol='optuna-constrained',
+    )
+    assert len(opt['trials']) == 8
+    assert all(t['status'] in {'complete', 'rejected'} for t in opt['trials'])
+    assert opt['selected'] is not None
+    winner = opt['trials'][opt['selected']]
+    assert winner['research']['volatility'] <= 0.15
+    assert winner['validation']['volatility'] <= 0.15

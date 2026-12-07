@@ -259,3 +259,61 @@ def test_failed_final_read_remains_consumed(market_prices, research_db):
     with pytest.raises(ValueError, match="already consumed"):
         store.open_final(draft["id"])
     assert len(reads) == 3
+
+
+def test_preflight_detects_seals_without_modifying_registry(store, tmp_path, monkeypatch, capsys):
+    from hashlib import sha256
+
+    store.register_protocol("old", ["2021-02-01", "2021-02-28"])
+    store.register_protocol("past", ["2019-01-01", "2019-12-31"], candidate={"asset": "A"})
+    store.register_protocol("previous", ["2028-01-01", "2028-12-31"],
+                            development=["2023-01-01", "2023-12-31"])
+    before = sha256(store.path.read_bytes()).hexdigest()
+    periods = {"research": ["2020-01-01", "2020-12-31"],
+               "validation": ["2021-01-01", "2021-12-31"],
+               "test": ["2023-01-01", "2023-12-31"]}
+    report = store.preflight(periods, protocol="new")
+    assert not report["compatible"]
+    assert any("previous" in item for item in report["conflicts"])
+    assert any("old" in item and "unconsumed" in item for item in report["warnings"])
+    assert sha256(store.path.read_bytes()).hexdigest() == before
+    config = tmp_path / "study.json"
+    config.write_text(json.dumps({"periods": periods, "protocol": "new"}))
+    monkeypatch.setattr(sys, "argv", ["pe", "experiments", "preflight", str(config)])
+    cli.main()
+    assert json.loads(capsys.readouterr().out) == report
+    assert sha256(store.path.read_bytes()).hexdigest() == before
+    with pytest.raises(ValueError, match="Warmup"):
+        store.preflight(periods, warmup_start="2020-02-01")
+
+
+def test_filter_trials_and_compact_cli_without_recalculation(store, monkeypatch, capsys):
+    trials = [
+        {"id": 0, "status": "complete", "parameters": {"w": .2},
+         "research": {"cagr": .04, "volatility": .05}, "validation": {"cagr": .07, "volatility": .06}},
+        {"id": 1, "status": "complete", "parameters": {"w": .5},
+         "research": {"cagr": .1, "volatility": .12}, "validation": {"cagr": .2, "volatility": .13}},
+        {"id": 2, "status": "rejected", "parameters": {"w": 1.}, "research": None, "validation": None},
+    ]
+    study = {"trials": trials, "periods": {}, "objectives": {"cagr": "maximize"}, "selected": 0,
+             "risk_free": 0, "annualization": 252,
+             "profiles": {"low": {"constraints": [{"metric": "volatility", "op": "<=", "value": .1}]}},
+             "selected_profiles": {"low": 0}, "final_test": None}
+    record = store.save("strategy-search", {}, study)
+    monkeypatch.setattr(runs, "execute", lambda *args, **kwargs: pytest.fail("Unexpected recalculation"))
+    page = store.trials(record["id"], profile="low", sort="cagr", metrics=["cagr"], limit=1)
+    assert page["total"] == 1 and page["items"][0]["id"] == 0 and page["next_offset"] is None
+    assert page["versions_match"] is True
+    assert list(page["items"][0]["validation"]) == ["cagr"]
+    assert store.trials(record["id"], status="complete", sort="cagr")["items"][0]["id"] == 1
+    with pytest.raises(ValueError, match="Unknown profile"):
+        store.trials(record["id"], profile="missing")
+    monkeypatch.setattr(sys, "argv", ["pe", "experiments", "show", record["id"], "--summary"])
+    cli.main()
+    summary = json.loads(capsys.readouterr().out)
+    assert "result" not in summary and summary["summary"]["selected_profiles"]["low"]["id"] == 0
+    monkeypatch.setattr(sys, "argv", ["pe", "experiments", "trials", record["id"], "--profile", "low"])
+    cli.main()
+    assert json.loads(capsys.readouterr().out)["items"][0]["id"] == 0
+    monkeypatch.setattr(runs, "_versions", lambda: {"changed": True})
+    assert store.trials(record["id"])["versions_match"] is False

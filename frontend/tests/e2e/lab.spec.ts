@@ -1,11 +1,48 @@
 import { test, expect } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+
+test("résultat final commun visible pour plusieurs profils", async ({ page, request }) => {
+  const config = {
+    base_config: { initial_weights: { AUDITX: .5, AUDITY: .5 }, currency: "USD", rebalance: "quarterly" },
+    allocation: { step: .5 },
+    periods: { research: ["2019-01-01", "2019-12-31"], validation: ["2020-01-01", "2020-12-31"], test: ["2021-01-01", "2021-12-31"] },
+    protocol: "multi-browser", search: { objectives: ["cagr"] },
+  };
+  const created = await request.post("/api/v1/runs?details=true", { data: { kind: "validate", name: "Profils navigateur", config } });
+  expect(created.status()).toBe(201);
+  const record = await created.json();
+  const frozenResponse = await request.post(`/api/v1/experiments/${record.id}/profiles`, { data: { selections: { Prudent: 0, Dynamique: 2 } } });
+  expect(frozenResponse.status()).toBe(201);
+  const frozen = await frozenResponse.json();
+  await page.goto(`/#robustness/${frozen.id}`);
+  await page.getByRole("tab", { name: "Test final" }).click();
+  await expect(page.getByText(/Prudent :/)).toBeVisible();
+  await page.getByLabel("Pour confirmer, saisir OUVRIR").fill("OUVRIR");
+  await page.getByRole("button", { name: "Ouvrir et consommer le test final" }).click();
+  await expect(page.getByText("Cette validation a consommé le test final. Résultat enregistré :")).toBeVisible();
+  await expect(page.getByText("Prudent", { exact: true })).toBeVisible();
+  await expect(page.getByText("Dynamique", { exact: true })).toBeVisible();
+});
+
+test("téléchargement du résultat enregistré sans recalcul", async ({ page, request }) => {
+  const response = await request.get("/api/v1/experiments?kind=backtest&q=Backtest%20test");
+  const [summary] = await response.json();
+  const expected = await (await request.get(`/api/v1/experiments/${summary.id}?details=true`)).json();
+  await page.goto(`/#experiences/${summary.id}`);
+  await expect(page.getByRole("heading", { name: "Backtest test" })).toBeVisible();
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Télécharger les données JSON" }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe(`portfolio-engine-${summary.id}.json`);
+  expect(JSON.parse(await readFile((await download.path())!, "utf8"))).toEqual(expected);
+});
 
 test("consultation, navigation et graphiques", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Backtesting & Analytics" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Backtest test" })).toBeVisible();
   await page.getByRole("tab", { name: "Performance", exact: true }).click();
-  await expect(page.locator(".js-plotly-plot").first()).toBeVisible();
+  await expect(page.locator("[data-chart]").first()).toBeVisible();
   for (const tab of ["Risque", "Allocation", "Transactions"]) {
     await page.getByRole("tab", { name: tab, exact: true }).click();
     await expect(page.getByRole("tab", { name: tab, exact: true })).toHaveAttribute("aria-selected", "true");
@@ -130,7 +167,7 @@ test("créer une stratégie, lancer un backtest et une optimisation", async ({ p
   await page.getByLabel(/Calculer la frontière efficiente/).check();
   await page.getByRole("button", { name: "Lancer les optimisations" }).click();
   await expect(page.getByText("Optimisation(s) enregistrée(s).")).toBeVisible();
-  await expect(page.locator(".js-plotly-plot").first()).toBeVisible();
+  await expect(page.locator("[data-chart]").first()).toBeVisible();
   const link = await page.getByRole("link", { name: "Lien vers cette optimisation" }).getAttribute("href");
   await page.goto(`/${link}`);
   await expect(page.getByRole("heading", { name: /Allocation · Minimum Variance/ })).toBeVisible();
@@ -152,7 +189,7 @@ test("recherche de paramètres et graphiques de robustesse", async ({ page }) =>
   ]) await page.getByLabel(label).fill(value);
   await page.getByRole("button", { name: "Lancer la recherche" }).click();
   await expect(page.getByText("Recherche enregistrée. Le test final est resté fermé.")).toBeVisible();
-  await expect(page.locator(".js-plotly-plot").first()).toBeVisible();
+  await expect(page.locator("[data-chart]").first()).toBeVisible();
   const searchLink = await page.getByRole("link", { name: "Lien vers cette recherche" }).getAttribute("href");
   await page.goto(`/${searchLink}`);
   await expect(page.getByRole("heading", { name: "Recherche stratégie" })).toBeVisible();
@@ -160,8 +197,7 @@ test("recherche de paramètres et graphiques de robustesse", async ({ page }) =>
   await page.getByLabel("Recherche enregistrée").selectOption("");
   await page.getByLabel("Recherche enregistrée").selectOption(searchId);
   await expect(page.getByRole("heading", { name: "Recherche stratégie" })).toBeVisible();
-  await expect.poll(() => page.locator(".js-plotly-plot").evaluateAll(nodes =>
-    nodes.some(node => (node as unknown as { data?: { type: string }[] }).data?.some(trace => trace.type === "heatmap")))).toBe(true);
+  await expect(page.locator('[data-chart="heatmap"]').first()).toBeVisible();
   await page.getByRole("link", { name: "Robustness Lab", exact: true }).click();
   const source = page.getByRole("combobox", { name: "Source", exact: true });
   const option = page.getByRole("option", { name: /Recherche · Recherche stratégie/ });
@@ -170,7 +206,24 @@ test("recherche de paramètres et graphiques de robustesse", async ({ page }) =>
   await page.getByRole("button", { name: "Lancer les diagnostics" }).click();
   await expect(page.getByText("Validation enregistrée. Le test final reste fermé.")).toBeVisible();
   await expect(page.getByRole("heading", { name: /Bootstrap/ })).toBeVisible();
-  await expect(page.locator(".js-plotly-plot").last()).toBeVisible();
-  await expect.poll(() => page.locator(".js-plotly-plot").evaluateAll(nodes =>
-    nodes.some(node => (node as unknown as { data?: { type: string }[] }).data?.some(trace => trace.type === "histogram")))).toBe(true);
+  await expect(page.locator('[data-chart="histogram"]').first()).toBeVisible();
+});
+
+test("recherche automatique d’allocations sans ouvrir le test final", async ({ page }) => {
+  await page.goto("/#strategy-search");
+  await page.getByLabel("Rechercher des allocations fixes").check();
+  await page.getByRole("button", { name: /^AUDITX Actif/ }).click();
+  await page.getByRole("button", { name: /^AUDITY Actif/ }).click();
+  await page.getByLabel("Protocole").fill("browser-allocations-auto");
+  for (const [label, value] of [
+    ["Recherche · début", "2022-01-03"], ["Recherche · fin", "2022-12-30"],
+    ["Validation · début", "2023-01-02"], ["Validation · fin", "2023-12-29"],
+    ["Test final · début", "2029-01-01"], ["Test final · fin", "2029-12-31"],
+  ]) await page.getByLabel(label).fill(value);
+  const response = page.waitForResponse(r => r.url().includes('/api/v1/runs') && r.request().method() === 'POST');
+  await page.getByRole("button", { name: "Lancer la recherche" }).click();
+  const result = await response;
+  expect(result.status()).toBe(201);
+  expect((await result.json()).result.final_test).toBeNull();
+  await expect(page.getByText(/confirmées par BT/)).toBeVisible();
 });

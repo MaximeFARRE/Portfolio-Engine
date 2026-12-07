@@ -106,6 +106,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/strategies/{identifier}/backtest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Backtest Strategy */
+        post: operations["backtest_strategy_api_v1_strategies__identifier__backtest_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/strategies/{identifier}/benchmark": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Compare Strategy Benchmark */
+        post: operations["compare_strategy_benchmark_api_v1_strategies__identifier__benchmark_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/series/coverage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Series Coverage */
+        post: operations["series_coverage_api_v1_series_coverage_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/optimize/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Optimize Compare */
+        post: operations["optimize_compare_api_v1_optimize_compare_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/strategies/{identifier}/robustness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Strategy Robustness Diagnostic */
+        post: operations["strategy_robustness_diagnostic_api_v1_strategies__identifier__robustness_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/runs": {
         parameters: {
             query?: never;
@@ -226,10 +311,93 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/experiments/{identifier}/profiles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Freeze Profiles */
+        post: operations["freeze_profiles_api_v1_experiments__identifier__profiles_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/terminal/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Terminal Catalog */
+        get: operations["terminal_catalog_api_v1_terminal_catalog_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/terminal/view": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Terminal View */
+        get: operations["terminal_view_api_v1_terminal_view_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/terminal/indicators/{indicator_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Terminal Indicator */
+        get: operations["terminal_indicator_api_v1_terminal_indicators__indicator_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AllocationGrid */
+        AllocationGrid: {
+            /** Step */
+            step: number;
+            /** Max Assets */
+            max_assets?: number | null;
+            /** Assets */
+            assets?: {
+                [key: string]: components["schemas"]["WeightBounds"];
+            };
+            /** Classes */
+            classes?: {
+                [key: string]: components["schemas"]["ClassBounds"];
+            };
+        };
         /** AnalyticsConfig */
         AnalyticsConfig: {
             /** Runs */
@@ -283,6 +451,12 @@ export interface components {
             allow_index_proxy: boolean;
             /** Expected Sessions */
             expected_sessions?: string[] | null;
+            /**
+             * Calendar Policy
+             * @default strict
+             * @enum {string}
+             */
+            calendar_policy: "strict" | "intersection";
             /** Benchmark */
             benchmark?: string | null;
             /**
@@ -332,6 +506,27 @@ export interface components {
             kind: "backtest";
             config: components["schemas"]["BacktestConfig"];
         };
+        /** BenchmarkLine */
+        BenchmarkLine: {
+            /** Name */
+            name: string;
+            /** Base 100 */
+            base_100: {
+                [key: string]: number;
+            };
+            /** Metrics */
+            metrics: {
+                [key: string]: number | null;
+            };
+        };
+        /** BenchmarkSelection */
+        BenchmarkSelection: {
+            /**
+             * Equity Percent
+             * @enum {integer}
+             */
+            equity_percent: 0 | 30 | 50 | 80 | 100;
+        };
         /** Bootstrap */
         Bootstrap: {
             /**
@@ -350,6 +545,69 @@ export interface components {
              */
             seed: number;
         };
+        /** BootstrapResult */
+        BootstrapResult: {
+            /** Reason */
+            reason?: string | null;
+            /** Wealth Quantiles */
+            wealth_quantiles?: {
+                [key: string]: {
+                    [key: string]: number;
+                };
+            } | null;
+            /** Terminal Returns */
+            terminal_returns?: number[] | null;
+            /** Block Size */
+            block_size?: number | null;
+            /** Simulations */
+            simulations?: number | null;
+            /** Seed */
+            seed?: number | null;
+            /** Assumption */
+            assumption?: string | null;
+        };
+        /** CatalogIndicator */
+        CatalogIndicator: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Tab
+             * @enum {string}
+             */
+            tab: "overview" | "markets" | "economics";
+            /** Subtab */
+            subtab?: string | null;
+            /** Category */
+            category: string;
+            /** Currency */
+            currency?: string | null;
+            /** Unit */
+            unit?: string | null;
+            /**
+             * Custom
+             * @default false
+             */
+            custom: boolean;
+            /** Keywords */
+            keywords?: string[];
+        };
+        /** ClassBounds */
+        ClassBounds: {
+            /**
+             * Min
+             * @default 0
+             */
+            min: number;
+            /**
+             * Max
+             * @default 1
+             */
+            max: number;
+            /** Assets */
+            assets: string[];
+        };
         /** Comparison */
         Comparison: {
             /** Experiments */
@@ -361,6 +619,40 @@ export interface components {
         ComparisonRequest: {
             /** Ids */
             ids: string[];
+        };
+        /** CoverageRequest */
+        CoverageRequest: {
+            /** Assets */
+            assets: string[];
+            /** Currency */
+            currency?: string | null;
+            /**
+             * Allow Index Proxy
+             * @default false
+             */
+            allow_index_proxy: boolean;
+            /**
+             * Train Ratio
+             * @default 0.7
+             */
+            train_ratio: number;
+        };
+        /** CoverageResponse */
+        CoverageResponse: {
+            /** Assets */
+            assets: string[];
+            /** Currency */
+            currency: string;
+            /** First */
+            first: string;
+            /** Last */
+            last: string;
+            /** Train */
+            train: string[];
+            /** Test */
+            test: string[];
+            /** Train Ratio */
+            train_ratio: number;
         };
         /** ErrorResponse */
         ErrorResponse: {
@@ -406,6 +698,39 @@ export interface components {
             result?: {
                 [key: string]: components["schemas"]["JsonValue"];
             } | null;
+        };
+        /** FrontierPoint */
+        FrontierPoint: {
+            /** Weights */
+            weights: {
+                [key: string]: number;
+            };
+            /** Expected Return */
+            expected_return: number;
+            /** Volatility */
+            volatility: number;
+        };
+        /** HeatmapColumn */
+        HeatmapColumn: {
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+        };
+        /** HeatmapRow */
+        HeatmapRow: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Currency */
+            currency?: string | null;
+            /** Indicator Id */
+            indicator_id?: string | null;
+            /** Cells */
+            cells: {
+                [key: string]: number | null;
+            };
         };
         /** HistoricalOptimization */
         HistoricalOptimization: {
@@ -476,6 +801,12 @@ export interface components {
             allow_index_proxy: boolean;
             /** Expected Sessions */
             expected_sessions?: string[] | null;
+            /**
+             * Calendar Policy
+             * @default strict
+             * @enum {string}
+             */
+            calendar_policy: "strict" | "intersection";
             /** Benchmark */
             benchmark?: string | null;
             /**
@@ -508,7 +839,130 @@ export interface components {
             /** End */
             end: string;
         };
+        /** IndicatorComponent */
+        IndicatorComponent: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Series Id */
+            series_id: string;
+            /** Value */
+            value?: number | null;
+            /** Formatted */
+            formatted: string;
+            /** Percentile */
+            percentile?: number | null;
+            /** Weight */
+            weight?: number | null;
+            /** Date */
+            date?: string | null;
+            /** Currency */
+            currency?: string | null;
+        };
+        /** IndicatorDetailResponse */
+        IndicatorDetailResponse: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Tab
+             * @enum {string}
+             */
+            tab: "overview" | "markets" | "economics";
+            /** Subtab */
+            subtab?: string | null;
+            /** Category */
+            category: string;
+            /**
+             * Custom
+             * @default false
+             */
+            custom: boolean;
+            /** Definition */
+            definition: string;
+            /** Interpretation */
+            interpretation: string;
+            /** Currency */
+            currency?: string | null;
+            /** Unit */
+            unit?: string | null;
+            /** Frequency */
+            frequency?: string | null;
+            /** Provider */
+            provider?: string | null;
+            /** Source Series */
+            source_series?: string[];
+            /** Last Date */
+            last_date?: string | null;
+            /** Last Value */
+            last_value?: number | null;
+            /** Last Formatted */
+            last_formatted: string;
+            /**
+             * Period
+             * @default MAX
+             * @enum {string}
+             */
+            period: "1W" | "1M" | "3M" | "6M" | "YTD" | "1Y" | "3Y" | "5Y" | "10Y" | "20Y" | "MAX";
+            /** Y Suffix */
+            y_suffix?: string | null;
+            /** Stats */
+            stats?: {
+                [key: string]: number | null;
+            };
+            /** Points */
+            points?: [
+                string,
+                number
+            ][];
+            /** Components */
+            components?: components["schemas"]["IndicatorComponent"][];
+            /** Health Warnings */
+            health_warnings?: string[];
+        };
         JsonValue: unknown;
+        /** KpiItem */
+        KpiItem: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Value */
+            value?: number | null;
+            /** Formatted */
+            formatted: string;
+            /** Delta */
+            delta?: number | null;
+            /** Delta Formatted */
+            delta_formatted?: string | null;
+            /**
+             * Delta Tone
+             * @default neutral
+             * @enum {string}
+             */
+            delta_tone: "positive" | "negative" | "neutral";
+            /** Delta Label */
+            delta_label?: string | null;
+            /** Currency */
+            currency?: string | null;
+            /** Unit */
+            unit?: string | null;
+            /** Date */
+            date?: string | null;
+            /** Frequency */
+            frequency?: string | null;
+            /**
+             * Custom
+             * @default false
+             */
+            custom: boolean;
+            /** Indicator Id */
+            indicator_id?: string | null;
+            /** Percentile */
+            percentile?: number | null;
+        };
         /** MetricConstraint */
         MetricConstraint: {
             /**
@@ -536,6 +990,192 @@ export interface components {
             /** Config */
             config: components["schemas"]["SingleOptimization"] | components["schemas"]["HistoricalOptimization"];
         };
+        /** OptimizeCompareRequest */
+        OptimizeCompareRequest: {
+            /** Assets */
+            assets: string[];
+            /** Currency */
+            currency?: string | null;
+            /** Methods */
+            methods?: ("equal_weight" | "min_variance" | "markowitz" | "max_sharpe" | "risk_parity" | "hrp" | "max_diversification" | "min_cvar")[] | null;
+            /** Train Start */
+            train_start?: string | null;
+            /** Train End */
+            train_end?: string | null;
+            /** Test Start */
+            test_start?: string | null;
+            /** Test End */
+            test_end?: string | null;
+            /**
+             * Train Ratio
+             * @default 0.7
+             */
+            train_ratio: number;
+            /**
+             * Rebalance
+             * @default quarterly
+             */
+            rebalance: ("monthly" | "quarterly" | "yearly") | null;
+            /**
+             * Fee Rate
+             * @default 0
+             */
+            fee_rate: number;
+            /**
+             * Initial Cash
+             * @default 1000000
+             */
+            initial_cash: number;
+            /**
+             * Allow Index Proxy
+             * @default false
+             */
+            allow_index_proxy: boolean;
+            /**
+             * Calendar Policy
+             * @default intersection
+             * @enum {string}
+             */
+            calendar_policy: "strict" | "intersection";
+            /**
+             * Min Weights
+             * @default 0
+             */
+            min_weights: (number) | {
+                [key: string]: number;
+            };
+            /**
+             * Max Weights
+             * @default 1
+             */
+            max_weights: (number) | {
+                [key: string]: number;
+            };
+            /** Exposure Factors */
+            exposure_factors?: {
+                [key: string]: number;
+            } | null;
+            /** Min Exposure */
+            min_exposure?: (number) | null;
+            /** Max Exposure */
+            max_exposure?: (number) | null;
+            /**
+             * Risk Aversion
+             * @default 1
+             */
+            risk_aversion: number;
+            /**
+             * Risk Free
+             * @default 0
+             */
+            risk_free: number;
+            /**
+             * Annualization
+             * @default 252
+             */
+            annualization: number;
+            /**
+             * Cvar Confidence
+             * @default 0.95
+             */
+            cvar_confidence: number;
+            /**
+             * Frontier Size
+             * @default 15
+             */
+            frontier_size: number | null;
+        };
+        /** OptimizeCompareResponse */
+        OptimizeCompareResponse: {
+            /** Assets */
+            assets: string[];
+            /** Currency */
+            currency: string;
+            /** Rebalance */
+            rebalance: ("monthly" | "quarterly" | "yearly") | null;
+            /** Fee Rate */
+            fee_rate: number;
+            /** Initial Cash */
+            initial_cash: number;
+            /** Allow Index Proxy */
+            allow_index_proxy: boolean;
+            /**
+             * Calendar Policy
+             * @enum {string}
+             */
+            calendar_policy: "strict" | "intersection";
+            periods: components["schemas"]["OptimizePeriods"];
+            /** Results */
+            results: components["schemas"]["OptimizeMethodResult"][];
+            /** Frontier */
+            frontier?: components["schemas"]["FrontierPoint"][] | null;
+            /** Warnings */
+            warnings: string[];
+        };
+        /** OptimizeMethodResult */
+        OptimizeMethodResult: {
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "equal_weight" | "min_variance" | "markowitz" | "max_sharpe" | "risk_parity" | "hrp" | "max_diversification" | "min_cvar";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "error";
+            /** Error */
+            error?: string | null;
+            /** Weights */
+            weights?: {
+                [key: string]: number;
+            } | null;
+            /** Expected Return */
+            expected_return?: number | null;
+            /** Volatility */
+            volatility?: number | null;
+            /** Risk Contributions */
+            risk_contributions?: {
+                [key: string]: number;
+            } | null;
+            /** Test Metrics */
+            test_metrics?: {
+                [key: string]: number | null;
+            } | null;
+            /** Test Base 100 */
+            test_base_100?: {
+                [key: string]: number;
+            } | null;
+            /** Test Drawdown */
+            test_drawdown?: {
+                [key: string]: number;
+            } | null;
+            /** Strategy Spec */
+            strategy_spec: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+        };
+        /** OptimizePeriods */
+        OptimizePeriods: {
+            /** Train */
+            train: string[];
+            /** Test */
+            test: string[];
+            /** Train Sessions */
+            train_sessions: number;
+            /** Test Sessions */
+            test_sessions: number;
+        };
+        /** PeriodOption */
+        PeriodOption: {
+            /**
+             * Id
+             * @enum {string}
+             */
+            id: "1W" | "1M" | "3M" | "6M" | "YTD" | "1Y" | "3Y" | "5Y" | "10Y" | "20Y" | "MAX";
+            /** Label */
+            label: string;
+        };
         /** Periods */
         Periods: {
             /** Research */
@@ -544,6 +1184,22 @@ export interface components {
             validation: string[];
             /** Test */
             test: string[];
+        };
+        /** ProfileSelection */
+        ProfileSelection: {
+            /** Selections */
+            selections: {
+                [key: string]: number;
+            };
+        };
+        /** RangeSpec */
+        RangeSpec: {
+            /** Min */
+            min: number;
+            /** Max */
+            max: number;
+            /** Step */
+            step?: (number) | null;
         };
         /** RecordedAnalytics */
         RecordedAnalytics: {
@@ -564,6 +1220,49 @@ export interface components {
             /** Provenance Warning */
             provenance_warning: string | null;
         };
+        /** RegimeData */
+        RegimeData: {
+            /** Current Quadrant */
+            current_quadrant: string;
+            /** Label */
+            label: string;
+            /** Description */
+            description: string;
+            /** Growth Label */
+            growth_label: string;
+            /** Inflation Label */
+            inflation_label: string;
+            /** Growth Value */
+            growth_value: number;
+            /** Inflation Value */
+            inflation_value: number;
+            /** As Of */
+            as_of: string;
+            /** Trajectory */
+            trajectory?: components["schemas"]["RegimePoint"][];
+            /** Indicator Id */
+            indicator_id?: string | null;
+        };
+        /** RegimePoint */
+        RegimePoint: {
+            /** Date */
+            date: string;
+            /** Growth */
+            growth: number;
+            /** Inflation */
+            inflation: number;
+            /** Quadrant */
+            quadrant: string;
+        };
+        /** RegionOption */
+        RegionOption: {
+            /** Code */
+            code: string;
+            /** Label */
+            label: string;
+            /** Currency */
+            currency: string;
+        };
         /** Replay */
         Replay: {
             experiment: components["schemas"]["Experiment"];
@@ -580,6 +1279,25 @@ export interface components {
             versions_match: boolean;
             /** Recorded Result Matches */
             recorded_result_matches: boolean;
+        };
+        /** RiskProfile */
+        RiskProfile: {
+            /**
+             * Objective
+             * @enum {string}
+             */
+            objective: "cagr" | "sharpe" | "sortino" | "calmar" | "max_drawdown" | "volatility" | "turnover" | "turnover_annualized" | "rebalance_dates" | "rebalance_dates_annualized";
+            /** Constraints */
+            constraints?: components["schemas"]["MetricConstraint"][];
+        };
+        /** RobustnessPeriod */
+        RobustnessPeriod: {
+            /** First */
+            first: string;
+            /** Last */
+            last: string;
+            /** Sessions */
+            sessions: number;
         };
         /** RollingAllocation */
         RollingAllocation: {
@@ -645,7 +1363,7 @@ export interface components {
         /** SearchConfig */
         SearchConfig: {
             /** Objectives */
-            objectives?: ("cagr" | "sharpe" | "sortino" | "calmar" | "max_drawdown" | "turnover" | "turnover_annualized" | "rebalance_dates" | "rebalance_dates_annualized")[] | null;
+            objectives?: ("cagr" | "sharpe" | "sortino" | "calmar" | "max_drawdown" | "volatility" | "turnover" | "turnover_annualized" | "rebalance_dates" | "rebalance_dates_annualized")[] | null;
             /** Constraints */
             constraints?: components["schemas"]["MetricConstraint"][] | null;
             /**
@@ -653,7 +1371,7 @@ export interface components {
              * @default grid
              * @enum {string}
              */
-            method: "grid" | "optuna";
+            method: "grid" | "optuna" | "auto";
             /** N Trials */
             n_trials?: number | null;
             /**
@@ -674,14 +1392,19 @@ export interface components {
             base_config: components["schemas"]["StudyBase"];
             periods: components["schemas"]["Periods"];
             /** Space */
-            space: {
-                [key: string]: (number | string | boolean | null)[];
+            space?: {
+                [key: string]: (number | string | boolean | null)[] | components["schemas"]["RangeSpec"];
             };
             /**
              * Protocol
              * @default default
              */
             protocol: string;
+            allocation?: components["schemas"]["AllocationGrid"] | null;
+            /** Profiles */
+            profiles?: {
+                [key: string]: components["schemas"]["RiskProfile"];
+            } | null;
             /**
              * Evaluate Test
              * @default false
@@ -691,7 +1414,7 @@ export interface components {
         /** SearchOptions */
         SearchOptions: {
             /** Objectives */
-            objectives?: ("cagr" | "sharpe" | "sortino" | "calmar" | "max_drawdown" | "turnover" | "turnover_annualized" | "rebalance_dates" | "rebalance_dates_annualized")[] | null;
+            objectives?: ("cagr" | "sharpe" | "sortino" | "calmar" | "max_drawdown" | "volatility" | "turnover" | "turnover_annualized" | "rebalance_dates" | "rebalance_dates_annualized")[] | null;
             /** Constraints */
             constraints?: components["schemas"]["MetricConstraint"][] | null;
             /**
@@ -699,7 +1422,7 @@ export interface components {
              * @default grid
              * @enum {string}
              */
-            method: "grid" | "optuna";
+            method: "grid" | "optuna" | "auto";
             /** N Trials */
             n_trials?: number | null;
             /**
@@ -755,6 +1478,19 @@ export interface components {
             /** Frequencies */
             frequencies?: (("daily" | "weekly" | "monthly" | "quarterly") | "yearly" | null)[];
         };
+        /** SensitivityRow */
+        SensitivityRow: {
+            /** Fee Rate */
+            fee_rate: number;
+            /** Frequency */
+            frequency?: string | null;
+            /** Metrics */
+            metrics?: {
+                [key: string]: number | null;
+            } | null;
+            /** Error */
+            error?: string | null;
+        };
         /** SeriesInfo */
         SeriesInfo: {
             /** Series Id */
@@ -785,6 +1521,29 @@ export interface components {
             metadata?: {
                 [key: string]: components["schemas"]["JsonValue"];
             } | null;
+        };
+        /** SeriesLine */
+        SeriesLine: {
+            /** Name */
+            name: string;
+            /** Points */
+            points: [
+                string,
+                number
+            ][];
+            /** Color */
+            color?: string | null;
+            /**
+             * Dashed
+             * @default false
+             */
+            dashed: boolean;
+            /** Currency */
+            currency?: string | null;
+            /** Unit */
+            unit?: string | null;
+            /** Indicator Id */
+            indicator_id?: string | null;
         };
         /** SeriesPage */
         SeriesPage: {
@@ -852,6 +1611,12 @@ export interface components {
             /** Expected Sessions */
             expected_sessions?: string[] | null;
             /**
+             * Calendar Policy
+             * @default strict
+             * @enum {string}
+             */
+            calendar_policy: "strict" | "intersection";
+            /**
              * Mode
              * @default single
              * @constant
@@ -871,6 +1636,23 @@ export interface components {
             max_turnover?: (number) | null;
             /** Frontier Size */
             frontier_size?: number | null;
+        };
+        /** StrategyBenchmarkComparison */
+        StrategyBenchmarkComparison: {
+            strategy: components["schemas"]["BenchmarkLine"];
+            benchmark: components["schemas"]["BenchmarkLine"];
+            /** First */
+            first: string;
+            /** Last */
+            last: string;
+            /** Sessions */
+            sessions: number;
+            /** Exclusions */
+            exclusions: {
+                [key: string]: string[];
+            } | null;
+            /** Warnings */
+            warnings: string[];
         };
         /** StrategyDraft */
         StrategyDraft: {
@@ -896,13 +1678,59 @@ export interface components {
             /** Constraints */
             constraints: string[];
         };
+        /** StrategyRobustnessRequest */
+        StrategyRobustnessRequest: {
+            /**
+             * Risk Free
+             * @default 0
+             */
+            risk_free: number;
+            /**
+             * Annualization
+             * @default 252
+             */
+            annualization: number;
+            /**
+             * Bootstrap Blocks
+             * @default 10
+             */
+            bootstrap_blocks: number;
+            /**
+             * Bootstrap Simulations
+             * @default 200
+             */
+            bootstrap_simulations: number;
+            /**
+             * Bootstrap Seed
+             * @default 0
+             */
+            bootstrap_seed: number;
+        };
+        /** StrategyRobustnessResponse */
+        StrategyRobustnessResponse: {
+            period: components["schemas"]["RobustnessPeriod"];
+            /** Full Metrics */
+            full_metrics: {
+                [key: string]: number | null;
+            };
+            /** Walk Forward */
+            walk_forward: components["schemas"]["WalkForwardWindow"][];
+            walk_forward_summary: components["schemas"]["WalkForwardSummary"];
+            bootstrap: components["schemas"]["BootstrapResult"];
+            /** Sensitivity */
+            sensitivity: components["schemas"]["SensitivityRow"][];
+            /** Warnings */
+            warnings: string[];
+            /** Limitations */
+            limitations: string[];
+        };
         /** StrategySpec */
         StrategySpec: {
             /**
              * Name
              * @enum {string}
              */
-            name: "buy_hold" | "equal_weight" | "fixed_allocation" | "sma" | "ema" | "absolute_momentum" | "relative_momentum" | "dual_momentum" | "volatility_targeting" | "leveraged_rotation";
+            name: "buy_hold" | "equal_weight" | "fixed_allocation" | "sma" | "ema" | "absolute_momentum" | "relative_momentum" | "dual_momentum" | "volatility_targeting" | "portfolio_volatility_targeting" | "leveraged_rotation";
             /** Params */
             params?: {
                 [key: string]: number | null;
@@ -938,6 +1766,12 @@ export interface components {
             allow_index_proxy: boolean;
             /** Expected Sessions */
             expected_sessions?: string[] | null;
+            /**
+             * Calendar Policy
+             * @default strict
+             * @enum {string}
+             */
+            calendar_policy: "strict" | "intersection";
             /** Benchmark */
             benchmark?: string | null;
             /**
@@ -967,19 +1801,199 @@ export interface components {
             rebalance?: ("monthly" | "quarterly" | "yearly") | null;
             allocation_optimizer?: components["schemas"]["RollingAllocation"] | null;
         };
+        /** SubtabSpec */
+        SubtabSpec: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /**
+             * Implemented
+             * @default false
+             */
+            implemented: boolean;
+            /**
+             * Supports Geo
+             * @default false
+             */
+            supports_geo: boolean;
+            /** Regions */
+            regions?: components["schemas"]["RegionOption"][];
+        };
+        /** TabSpec */
+        TabSpec: {
+            /**
+             * Id
+             * @enum {string}
+             */
+            id: "overview" | "markets" | "economics";
+            /** Label */
+            label: string;
+            /** Description */
+            description: string;
+            /** Subtabs */
+            subtabs?: components["schemas"]["SubtabSpec"][];
+        };
+        /** TableColumn */
+        TableColumn: {
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /**
+             * Align
+             * @default right
+             * @enum {string}
+             */
+            align: "left" | "right";
+            /**
+             * Kind
+             * @default number
+             * @enum {string}
+             */
+            kind: "text" | "number" | "percent" | "bps" | "delta_percent" | "delta_bps" | "percentile" | "badge";
+        };
+        /** TableRow */
+        TableRow: {
+            /** Id */
+            id: string;
+            /** Indicator Id */
+            indicator_id?: string | null;
+            /** Cells */
+            cells: {
+                [key: string]: string | number | null;
+            };
+        };
+        /** TerminalCatalogResponse */
+        TerminalCatalogResponse: {
+            /** Tabs */
+            tabs: components["schemas"]["TabSpec"][];
+            /** Periods */
+            periods: components["schemas"]["PeriodOption"][];
+            /** Indicators */
+            indicators: components["schemas"]["CatalogIndicator"][];
+        };
+        /** TerminalPanel */
+        TerminalPanel: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+            /** Subtitle */
+            subtitle?: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "kpi_strip" | "timeseries" | "yield_curve" | "heatmap" | "table" | "regime";
+            /**
+             * Span
+             * @default 12
+             * @enum {integer}
+             */
+            span: 4 | 6 | 8 | 12;
+            /**
+             * Default Period
+             * @default 1Y
+             * @enum {string}
+             */
+            default_period: "1W" | "1M" | "3M" | "6M" | "YTD" | "1Y" | "3Y" | "5Y" | "10Y" | "20Y" | "MAX";
+            /**
+             * Effective Period
+             * @default 1Y
+             * @enum {string}
+             */
+            effective_period: "1W" | "1M" | "3M" | "6M" | "YTD" | "1Y" | "3Y" | "5Y" | "10Y" | "20Y" | "MAX";
+            /** Currency */
+            currency?: string | null;
+            /** Unit */
+            unit?: string | null;
+            /**
+             * Custom
+             * @default false
+             */
+            custom: boolean;
+            /** Indicator Id */
+            indicator_id?: string | null;
+            /** Reference Line */
+            reference_line?: number | null;
+            /** Y Suffix */
+            y_suffix?: string | null;
+            /** Kpis */
+            kpis?: components["schemas"]["KpiItem"][];
+            /** Series */
+            series?: components["schemas"]["SeriesLine"][];
+            /** Curves */
+            curves?: components["schemas"]["YieldCurveLine"][];
+            /**
+             * Heatmap Scale
+             * @default return
+             * @enum {string}
+             */
+            heatmap_scale: "return" | "correlation";
+            /** Heatmap Columns */
+            heatmap_columns?: components["schemas"]["HeatmapColumn"][];
+            /** Heatmap Rows */
+            heatmap_rows?: components["schemas"]["HeatmapRow"][];
+            /** Table Columns */
+            table_columns?: components["schemas"]["TableColumn"][];
+            /** Table Rows */
+            table_rows?: components["schemas"]["TableRow"][];
+            regime?: components["schemas"]["RegimeData"] | null;
+        };
+        /** TerminalViewResponse */
+        TerminalViewResponse: {
+            /**
+             * Tab
+             * @enum {string}
+             */
+            tab: "overview" | "markets" | "economics";
+            /** Subtab */
+            subtab?: string | null;
+            /** Title */
+            title: string;
+            /** Subtitle */
+            subtitle: string;
+            /** Period */
+            period?: ("1W" | "1M" | "3M" | "6M" | "YTD" | "1Y" | "3Y" | "5Y" | "10Y" | "20Y" | "MAX") | null;
+            /**
+             * Geo Mode
+             * @default focus
+             * @enum {string}
+             */
+            geo_mode: "focus" | "compare";
+            /** Regions */
+            regions?: string[];
+            /** Available Regions */
+            available_regions?: components["schemas"]["RegionOption"][];
+            /**
+             * Implemented
+             * @default true
+             */
+            implemented: boolean;
+            /** Panels */
+            panels?: components["schemas"]["TerminalPanel"][];
+            /** Warnings */
+            warnings?: string[];
+        };
         /** ValidateConfig */
         ValidateConfig: {
             base_config: components["schemas"]["StudyBase"];
             periods: components["schemas"]["Periods"];
             /** Space */
-            space: {
-                [key: string]: (number | string | boolean | null)[];
+            space?: {
+                [key: string]: (number | string | boolean | null)[] | components["schemas"]["RangeSpec"];
             };
             /**
              * Protocol
              * @default default
              */
             protocol: string;
+            allocation?: components["schemas"]["AllocationGrid"] | null;
+            /** Profiles */
+            profiles?: {
+                [key: string]: components["schemas"]["RiskProfile"];
+            } | null;
             search?: components["schemas"]["SearchOptions"] | null;
             walk_forward?: components["schemas"]["WalkForward"] | null;
             /**
@@ -1043,6 +2057,94 @@ export interface components {
              */
             expanding: boolean;
         };
+        /** WalkForwardSummary */
+        WalkForwardSummary: {
+            /** Window Count */
+            window_count: number;
+            /** Completed Windows */
+            completed_windows: number;
+            /** Positive Windows */
+            positive_windows: number;
+            /** Positive Ratio */
+            positive_ratio?: number | null;
+            /** Mean Cagr */
+            mean_cagr?: number | null;
+            /** Median Cagr */
+            median_cagr?: number | null;
+            /** Min Cagr */
+            min_cagr?: number | null;
+            /** Max Cagr */
+            max_cagr?: number | null;
+            /** Mean Sharpe */
+            mean_sharpe?: number | null;
+            /** Median Sharpe */
+            median_sharpe?: number | null;
+            /** Min Sharpe */
+            min_sharpe?: number | null;
+            /** Max Sharpe */
+            max_sharpe?: number | null;
+            /** Worst Drawdown */
+            worst_drawdown?: number | null;
+        };
+        /** WalkForwardWindow */
+        WalkForwardWindow: {
+            /** Index */
+            index: number;
+            /** Train Period */
+            train_period: string[];
+            /** Test Period */
+            test_period: string[];
+            /** Sessions */
+            sessions: number;
+            /** Metrics */
+            metrics?: {
+                [key: string]: number | null;
+            } | null;
+            /** Base 100 */
+            base_100?: {
+                [key: string]: number;
+            } | null;
+            /** Drawdown */
+            drawdown?: {
+                [key: string]: number;
+            } | null;
+            /** Error */
+            error?: string | null;
+        };
+        /** WeightBounds */
+        WeightBounds: {
+            /**
+             * Min
+             * @default 0
+             */
+            min: number;
+            /**
+             * Max
+             * @default 1
+             */
+            max: number;
+        };
+        /** YieldCurveLine */
+        YieldCurveLine: {
+            /** Name */
+            name: string;
+            /** As Of */
+            as_of: string;
+            /** Points */
+            points: [
+                string,
+                number
+            ][];
+            /** Color */
+            color?: string | null;
+            /**
+             * Dashed
+             * @default false
+             */
+            dashed: boolean;
+            /** Currency */
+            currency?: string | null;
+        };
     };
     responses: never;
     parameters: never;
@@ -1058,6 +2160,8 @@ export interface operations {
                 q?: string;
                 limit?: number;
                 offset?: number;
+                assets_only?: boolean;
+                allow_index_proxy?: boolean;
             };
             header?: never;
             path?: never;
@@ -1409,6 +2513,353 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Experiment"];
+                };
+            };
+            /** @description Unknown series or experiment */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Final test protocol conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid input or local workload limit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local calculation already running */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local storage unavailable or busy */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    backtest_strategy_api_v1_strategies__identifier__backtest_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                identifier: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Experiment"];
+                };
+            };
+            /** @description Unknown series or experiment */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Final test protocol conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid input or local workload limit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local calculation already running */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local storage unavailable or busy */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    compare_strategy_benchmark_api_v1_strategies__identifier__benchmark_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                identifier: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BenchmarkSelection"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StrategyBenchmarkComparison"];
+                };
+            };
+            /** @description Unknown series or experiment */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Final test protocol conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid input or local workload limit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local calculation already running */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local storage unavailable or busy */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    series_coverage_api_v1_series_coverage_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CoverageRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CoverageResponse"];
+                };
+            };
+            /** @description Unknown series or experiment */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Final test protocol conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid input or local workload limit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local calculation already running */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local storage unavailable or busy */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    optimize_compare_api_v1_optimize_compare_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OptimizeCompareRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OptimizeCompareResponse"];
+                };
+            };
+            /** @description Unknown series or experiment */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Final test protocol conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid input or local workload limit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local calculation already running */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local storage unavailable or busy */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    strategy_robustness_diagnostic_api_v1_strategies__identifier__robustness_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                identifier: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["StrategyRobustnessRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StrategyRobustnessResponse"];
                 };
             };
             /** @description Unknown series or experiment */
@@ -1958,6 +3409,283 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Experiment"];
+                };
+            };
+            /** @description Unknown series or experiment */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Final test protocol conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid input or local workload limit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local calculation already running */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local storage unavailable or busy */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    freeze_profiles_api_v1_experiments__identifier__profiles_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                identifier: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProfileSelection"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Experiment"];
+                };
+            };
+            /** @description Unknown series or experiment */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Final test protocol conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid input or local workload limit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local calculation already running */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local storage unavailable or busy */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    terminal_catalog_api_v1_terminal_catalog_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TerminalCatalogResponse"];
+                };
+            };
+            /** @description Unknown series or experiment */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Final test protocol conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid input or local workload limit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local calculation already running */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local storage unavailable or busy */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    terminal_view_api_v1_terminal_view_get: {
+        parameters: {
+            query: {
+                tab: "overview" | "markets" | "economics";
+                subtab?: string | null;
+                period?: ("1W" | "1M" | "3M" | "6M" | "YTD" | "1Y" | "3Y" | "5Y" | "10Y" | "20Y" | "MAX") | null;
+                geo_mode?: "focus" | "compare";
+                regions?: string | null;
+                panel_periods?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TerminalViewResponse"];
+                };
+            };
+            /** @description Unknown series or experiment */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Final test protocol conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid input or local workload limit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local calculation already running */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local storage unavailable or busy */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    terminal_indicator_api_v1_terminal_indicators__indicator_id__get: {
+        parameters: {
+            query?: {
+                period?: "1W" | "1M" | "3M" | "6M" | "YTD" | "1Y" | "3Y" | "5Y" | "10Y" | "20Y" | "MAX";
+            };
+            header?: never;
+            path: {
+                indicator_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IndicatorDetailResponse"];
                 };
             };
             /** @description Unknown series or experiment */

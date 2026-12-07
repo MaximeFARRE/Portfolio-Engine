@@ -14,12 +14,25 @@ import uvicorn
 
 from portfolio_engine import data
 from portfolio_engine.api_models import (
-    Identifier, Input, IsoDate, Name, Optimizer, RunRequest, StrategyDraft, StrategySpec, check_workload,
+    BacktestConfig, CoverageRequest, Identifier, Input, IsoDate, Name, OptimizeCompareRequest,
+    Optimizer, RunRequest, StrategyDraft, StrategyRobustnessRequest, StrategySpec, check_workload,
 )
-from portfolio_engine.strategy_lab.analytics import recorded_comparison
-from portfolio_engine.strategy_lab.optimization import METHODS
+from portfolio_engine.strategy_lab.analytics import analyze, recorded_comparison
+from portfolio_engine.strategy_lab.backtest import run_backtest
+from portfolio_engine.strategy_lab.optimization import METHODS, compare_optimizations
+from portfolio_engine.strategy_lab.periods import auto_train_test_split, common_coverage
 from portfolio_engine.strategy_lab.runs import KINDS, ExperimentStore, ProtocolConflict, json_ready
 from portfolio_engine.strategy_lab.strategies import STRATEGIES, describe_strategy
+from portfolio_engine.strategy_lab.validation import strategy_robustness
+from portfolio_engine.terminal import get_catalog, get_indicator_detail, get_view
+from portfolio_engine.terminal.calc import PERIOD_ORDER
+from portfolio_engine.terminal.contracts import (
+    GeoMode,
+    IndicatorDetailResponse,
+    Period,
+    TerminalCatalogResponse,
+    TerminalViewResponse,
+)
 
 Kind = Literal[*KINDS]
 JsonObject = dict[str, JsonValue]
@@ -76,6 +89,10 @@ class ComparisonRequest(Input):
     ids: Annotated[list[Identifier], Field(min_length=2, max_length=12)]
 
 
+class ProfileSelection(Input):
+    selections: Annotated[dict[Name, Annotated[int, Field(ge=0)]], Field(min_length=1, max_length=8)]
+
+
 class AnalyticsSelection(Input):
     ids: Annotated[list[Identifier], Field(min_length=1, max_length=12)]
 
@@ -85,6 +102,138 @@ class RecordedAnalytics(BaseModel):
     correlation: dict[str, dict[str, float | None]] | None
     comparison_warning: str | None
     provenance_warning: str | None
+
+
+class BenchmarkSelection(Input):
+    equity_percent: Literal[0, 30, 50, 80, 100]
+
+
+class BenchmarkLine(BaseModel):
+    name: str
+    base_100: dict[str, float]
+    metrics: dict[str, float | None]
+
+
+class StrategyBenchmarkComparison(BaseModel):
+    strategy: BenchmarkLine
+    benchmark: BenchmarkLine
+    first: str
+    last: str
+    sessions: int
+    exclusions: dict[str, list[str]] | None
+    warnings: list[str]
+
+
+class CoverageResponse(BaseModel):
+    assets: list[str]
+    currency: str
+    first: str
+    last: str
+    train: list[str]
+    test: list[str]
+    train_ratio: float
+
+
+class FrontierPoint(BaseModel):
+    weights: dict[str, float]
+    expected_return: float
+    volatility: float
+
+
+class OptimizePeriods(BaseModel):
+    train: list[str]
+    test: list[str]
+    train_sessions: int
+    test_sessions: int
+
+
+class OptimizeMethodResult(BaseModel):
+    method: Optimizer
+    status: Literal["ok", "error"]
+    error: str | None = None
+    weights: dict[str, float] | None = None
+    expected_return: float | None = None
+    volatility: float | None = None
+    risk_contributions: dict[str, float] | None = None
+    test_metrics: dict[str, float | None] | None = None
+    test_base_100: dict[str, float] | None = None
+    test_drawdown: dict[str, float] | None = None
+    strategy_spec: JsonObject
+
+
+class OptimizeCompareResponse(BaseModel):
+    assets: list[str]
+    currency: str
+    rebalance: Literal["monthly", "quarterly", "yearly"] | None
+    fee_rate: float
+    initial_cash: float
+    allow_index_proxy: bool
+    calendar_policy: Literal["strict", "intersection"]
+    periods: OptimizePeriods
+    results: list[OptimizeMethodResult]
+    frontier: list[FrontierPoint] | None = None
+    warnings: list[str]
+
+
+class RobustnessPeriod(BaseModel):
+    first: str
+    last: str
+    sessions: int
+
+
+class WalkForwardWindow(BaseModel):
+    index: int
+    train_period: list[str]
+    test_period: list[str]
+    sessions: int
+    metrics: dict[str, float | None] | None = None
+    base_100: dict[str, float] | None = None
+    drawdown: dict[str, float] | None = None
+    error: str | None = None
+
+
+class WalkForwardSummary(BaseModel):
+    window_count: int
+    completed_windows: int
+    positive_windows: int
+    positive_ratio: float | None = None
+    mean_cagr: float | None = None
+    median_cagr: float | None = None
+    min_cagr: float | None = None
+    max_cagr: float | None = None
+    mean_sharpe: float | None = None
+    median_sharpe: float | None = None
+    min_sharpe: float | None = None
+    max_sharpe: float | None = None
+    worst_drawdown: float | None = None
+
+
+class BootstrapResult(BaseModel):
+    reason: str | None = None
+    wealth_quantiles: dict[str, dict[str, float]] | None = None
+    terminal_returns: list[float] | None = None
+    block_size: int | None = None
+    simulations: int | None = None
+    seed: int | None = None
+    assumption: str | None = None
+
+
+class SensitivityRow(BaseModel):
+    fee_rate: float
+    frequency: str | None = None
+    metrics: dict[str, float | None] | None = None
+    error: str | None = None
+
+
+class StrategyRobustnessResponse(BaseModel):
+    period: RobustnessPeriod
+    full_metrics: dict[str, float | None]
+    walk_forward: list[WalkForwardWindow]
+    walk_forward_summary: WalkForwardSummary
+    bootstrap: BootstrapResult
+    sensitivity: list[SensitivityRow]
+    warnings: list[str]
+    limitations: list[str]
 
 
 class Comparison(BaseModel):
@@ -173,8 +322,10 @@ def create_app(store: ExperimentStore | None = None) -> FastAPI:
 
     @api.get("/series", tags=["Data"])
     def search_series(q: QueryText = "", limit: Limit = 50,
-                      offset: Annotated[int, Query(ge=0)] = 0) -> SeriesPage:
-        matches = data.search(q)
+                      offset: Annotated[int, Query(ge=0)] = 0,
+                      assets_only: bool = False,
+                      allow_index_proxy: bool = False) -> SeriesPage:
+        matches = data.search_series(q, assets_only=assets_only, allow_index_proxy=allow_index_proxy)
         page = json_ready(matches.iloc[offset:offset + limit])
         return {"items": list(page.values()), "next_offset": offset + limit if offset + limit < len(matches) else None}
 
@@ -210,6 +361,122 @@ def create_app(store: ExperimentStore | None = None) -> FastAPI:
         version = save_draft(draft, name=draft.name or parent["name"], parent_id=identifier)
         return _record_response(version, False)
 
+    @api.post("/strategies/{identifier}/backtest", status_code=201,
+              response_model_exclude_unset=True, tags=["Strategies"])
+    def backtest_strategy(identifier: Identifier) -> Experiment:
+        with calculation_slot():
+            strategy = registry.get(identifier)
+            if strategy["kind"] != "strategy":
+                raise HTTPException(404, "Strategy draft not found")
+            saved = strategy.get("result", {}).get("backtest_config")
+            if not saved:
+                raise ValueError("Cette stratégie ne contient pas de configuration de backtest ; modifiez-la pour sélectionner ses actifs.")
+            assets = list(saved["initial_weights"])
+            if saved.get("benchmark") and saved["benchmark"] not in assets:
+                assets.append(saved["benchmark"])
+            inspection = data.inspect_market(assets, saved["currency"], allow_index_proxy=saved.get("allow_index_proxy", False))
+            for item in inspection["items"]:
+                coverage = item.get("coverage") or {}
+                if not item["metadata_compatible"] or not coverage.get("first_data_date") or not coverage.get("last_data_date"):
+                    raise ValueError(f"Données indisponibles pour {item['series_id']}: {item.get('reason') or 'couverture inconnue'}")
+            start = max(item["coverage"]["first_data_date"][:10] for item in inspection["items"])
+            end = min(item["coverage"]["last_data_date"][:10] for item in inspection["items"])
+            config = BacktestConfig.model_validate({**saved, "start": start, "end": end, "warmup_start": None})
+            check_workload(config)
+            record = registry.run("backtest", config.payload(), name=strategy["name"], parent_id=identifier)
+        return record
+
+    @api.post("/strategies/{identifier}/benchmark", tags=["Strategies"])
+    def compare_strategy_benchmark(identifier: Identifier, choice: BenchmarkSelection) -> StrategyBenchmarkComparison:
+        with calculation_slot():
+            record = registry.get(identifier)
+            if record["kind"] != "strategy":
+                raise HTTPException(404, "Strategy draft not found")
+            saved = record.get("result", {}).get("backtest_config")
+            if not saved:
+                raise ValueError("Cette stratégie ne contient pas de configuration de backtest.")
+            if saved["currency"] != "USD":
+                raise ValueError("Ces exemples utilisent des séries en USD ; la stratégie doit être en USD.")
+            equity = choice.equity_percent / 100
+            weights = {key: value for key, value in {
+                "MSCI_WORLD_NET_USD": equity, "YAHOO_AGG": 1 - equity,
+            }.items() if value > 0}
+            original_assets = list(saved["initial_weights"])
+            if saved.get("benchmark") and saved["benchmark"] not in original_assets:
+                original_assets.append(saved["benchmark"])
+            # The example explicitly opts into the MSCI index proxy. It does not
+            # override the strategy's own opt-in for any of its original assets.
+            checks = [data.inspect_market(original_assets, saved["currency"],
+                                          allow_index_proxy=saved.get("allow_index_proxy", False)),
+                      data.inspect_market(list(weights), "USD", allow_index_proxy=True)]
+            items = [item for report in checks for item in report["items"]]
+            for item in items:
+                coverage = item.get("coverage") or {}
+                if not item["metadata_compatible"] or not coverage.get("first_data_date") or not coverage.get("last_data_date"):
+                    raise ValueError(f"Données indisponibles pour {item['series_id']}: {item.get('reason') or 'couverture inconnue'}")
+            start = max(item["coverage"]["first_data_date"][:10] for item in items)
+            end = min(item["coverage"]["last_data_date"][:10] for item in items)
+            strategy_config = BacktestConfig.model_validate({**saved, "start": start, "end": end,
+                                                              "warmup_start": None, "calendar_policy": "intersection"})
+            benchmark_config = BacktestConfig.model_validate({
+                "initial_weights": weights, "currency": "USD", "start": start, "end": end,
+                "initial_cash": saved.get("initial_cash", 1_000_000), "fee_rate": saved.get("fee_rate", 0),
+                "allow_index_proxy": True, "calendar_policy": "intersection",
+                "rebalance": "yearly" if len(weights) > 1 else None,
+            })
+            for config in (strategy_config, benchmark_config):
+                check_workload(config, max_backtest_days=50 * 366)
+            ids = list(dict.fromkeys([*original_assets, *weights]))
+            inputs = data.load_market_inputs(ids, start, end, "USD", allow_index_proxy=True,
+                                             expected_sessions=saved.get("expected_sessions"),
+                                             calendar_policy="intersection")
+            strategy = run_backtest(**strategy_config.payload(), _inputs=inputs)
+            benchmark = run_backtest(**benchmark_config.payload(), _inputs=inputs)
+            first, last = strategy.nav.index[[0, -1]]
+            reports = [analyze(strategy), analyze(benchmark)]
+            warning = [info["data_quality"]["warning"] for info in inputs.series.values()
+                       if info.get("data_quality", {}).get("warning")]
+            return json_ready({"strategy": {"name": record["name"], "base_100": reports[0].base_100, "metrics": reports[0].metrics},
+                               "benchmark": {"name": f"{choice.equity_percent} % MSCI World / {100 - choice.equity_percent} % obligations US", "base_100": reports[1].base_100, "metrics": reports[1].metrics},
+                               "first": first.date().isoformat(), "last": last.date().isoformat(),
+                               "sessions": len(strategy.nav), "exclusions": inputs.calendar_exclusions,
+                               "warnings": warning})
+
+    @api.post("/series/coverage", tags=["Data"])
+    def series_coverage(request: CoverageRequest) -> CoverageResponse:
+        cov = common_coverage(
+            request.assets,
+            currency=request.currency,
+            allow_index_proxy=request.allow_index_proxy,
+        )
+        split = auto_train_test_split(cov["first"], cov["last"], train_ratio=float(request.train_ratio))
+        return {**cov, **split}
+
+    @api.post("/optimize/compare", tags=["Calculations"])
+    def optimize_compare(request: OptimizeCompareRequest) -> OptimizeCompareResponse:
+        with calculation_slot():
+            payload = request.payload()
+            if payload.get("methods") is None:
+                payload.pop("methods", None)
+            result = compare_optimizations(**payload)
+        return json_ready(result)
+
+    @api.post("/strategies/{identifier}/robustness", tags=["Strategies"])
+    def strategy_robustness_diagnostic(
+        identifier: Identifier,
+        options: StrategyRobustnessRequest | None = None,
+    ) -> StrategyRobustnessResponse:
+        with calculation_slot():
+            record = registry.get(identifier)
+            if record["kind"] != "strategy":
+                raise HTTPException(404, "Strategy draft not found")
+            saved = record.get("result", {}).get("backtest_config")
+            if not saved:
+                raise ValueError("Cette stratégie ne contient pas de configuration de backtest.")
+            params = options.payload() if options is not None else {}
+            result = strategy_robustness(saved, **params)
+        return json_ready(result)
+
     @api.post("/runs", status_code=201, response_model_exclude_unset=True, tags=["Calculations"])
     def run(request: RunRequest, details: bool = False) -> Experiment:
         check_workload(request.config)
@@ -220,7 +487,11 @@ def create_app(store: ExperimentStore | None = None) -> FastAPI:
     @api.get("/experiments", response_model_exclude_unset=True, tags=["Experiments"])
     def list_experiments(kind: Kind | None = None, q: QueryText | None = None,
                          since: IsoDate | None = None, limit: Limit = 50) -> list[Experiment]:
-        return registry.list(kind=kind, query=q, since=since, limit=limit)
+        records = registry.list(kind=kind, query=q, since=since, limit=limit)
+        if kind == "strategy":
+            for record in records:
+                record["result"] = registry.get(record["id"])["result"]
+        return records
 
     @api.post("/experiments/compare", response_model_exclude_unset=True, tags=["Experiments"])
     def compare_experiments(request: ComparisonRequest) -> Comparison:
@@ -256,10 +527,54 @@ def create_app(store: ExperimentStore | None = None) -> FastAPI:
         with calculation_slot():
             return registry.open_final(identifier)
 
+    @api.post("/experiments/{identifier}/profiles", status_code=201,
+              response_model_exclude_unset=True, tags=["Experiments"])
+    def freeze_profiles(identifier: Identifier, request: ProfileSelection) -> Experiment:
+        with calculation_slot():
+            return registry.freeze_profiles(identifier, request.selections)
+
     @api.delete("/experiments/{identifier}", status_code=204, tags=["Experiments"])
     def delete_experiment(identifier: Identifier) -> Response:
         registry.delete(identifier)
         return Response(status_code=204)
+
+    @api.get("/terminal/catalog", tags=["Terminal"])
+    def terminal_catalog() -> TerminalCatalogResponse:
+        return get_catalog()
+
+    @api.get("/terminal/view", tags=["Terminal"])
+    def terminal_view(
+        tab: Literal["overview", "markets", "economics"],
+        subtab: str | None = None,
+        period: Period | None = None,
+        geo_mode: GeoMode = "focus",
+        regions: str | None = None,
+        panel_periods: str | None = None,
+    ) -> TerminalViewResponse:
+        region_list = [r.strip() for r in regions.split(",") if r.strip()] if regions else None
+        overrides: dict[str, Period] = {}
+        if panel_periods:
+            for item in panel_periods.split(","):
+                if ":" not in item:
+                    continue
+                pid, raw_p = item.split(":", 1)
+                pid, raw_p = pid.strip(), raw_p.strip()
+                if pid and raw_p in PERIOD_ORDER:
+                    overrides[pid] = raw_p  # type: ignore[assignment]
+                elif pid and raw_p:
+                    raise ValueError(f"Invalid panel period {raw_p!r}")
+        return get_view(
+            tab,
+            subtab=subtab,
+            period=period,
+            geo_mode=geo_mode,
+            regions=region_list,
+            panel_periods=overrides or None,
+        )
+
+    @api.get("/terminal/indicators/{indicator_id}", tags=["Terminal"])
+    def terminal_indicator(indicator_id: Name, period: Period = "MAX") -> IndicatorDetailResponse:
+        return get_indicator_detail(indicator_id, period=period)
 
     app.include_router(api, responses={
         code: {"description": description, "model": ErrorResponse}

@@ -12,7 +12,7 @@ dependencies = [
     "cvxpy-base>=1.9,<2",
     "fastapi>=0.115,<1",
     "ffn==1.4.1",
-    "financial-data-engine",
+    "financial-data-engine==0.1.0",
     "numpy>=2.0",
     "optuna==4.9.0",
     "pandas>=2.1",
@@ -29,10 +29,18 @@ pe = "portfolio_engine.cli:main"
 dev = [
     "httpx2>=2,<3",
     "pytest>=8,<10",
+    "ruff>=0.17.6",
 ]
 
 [tool.uv.sources]
-financial-data-engine = { path = "../financial-data-engine-starter", editable = true }
+financial-data-engine = { git = "https://github.com/MaximeFARRE/Financial-Data-Engine.git", tag = "v0.1.0" }
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/portfolio_engine"]
+
+[tool.ruff]
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["F", "B", "E4", "E7", "E9"]
+ignore = ["B905", "E701", "E702"]

@@ -94,7 +94,8 @@ def test_public_boundary_and_cli_same_output(monkeypatch, tmp_path):
     from portfolio_engine import data
     p = prices({'A': [100, 110, 99]})
     monkeypatch.setattr(data, 'metadata', lambda _: {'currency': 'USD', 'adjustment': 'total return', 'value_kind': 'index level', 'kind': 'macro', 'frequency': 'D'})
-    monkeypatch.setattr(data, 'get', lambda *args, **kwargs: p)
+    monkeypatch.setattr(data, 'get', lambda identifier, **kwargs: p[identifier])
+    monkeypatch.setattr(data, 'health', lambda: pd.DataFrame([{'series_id': 'A', 'issues': '', 'stale': False, 'last_sync_status': 'success'}]))
     config = {'initial_weights': {'A': 1}, 'start': '2024-01-02', 'end': '2024-01-04', 'currency': 'USD'}
     with pytest.raises(ValueError, match='index'):
         run_backtest(**config)

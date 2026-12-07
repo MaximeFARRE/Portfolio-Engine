@@ -8,7 +8,9 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstra
 
 from portfolio_engine.strategy_lab.optimization import METHODS
 from portfolio_engine.strategy_lab.strategies import FREQUENCIES, PARAMETERS, STRATEGIES, strategy_parameters
-from portfolio_engine.strategy_lab.strategy_optimization import CONSTRAINT_METRICS, DIRECTIONS, _parameters, _periods
+from portfolio_engine.strategy_lab.strategy_optimization import (
+    CONSTRAINT_METRICS, DIRECTIONS, _expand_range, _parameters, _periods, allocation_grid,
+)
 
 MAX_ASSETS = 20
 MAX_DAYS = 25 * 366
@@ -64,10 +66,6 @@ class StrategySpec(Input):
         if self.params:
             if any(value is None and key != "absolute_window" for key, value in self.params.items()):
                 raise ValueError("Only absolute_window may be null")
-            if "annualization" in self.params:
-                value = self.params["annualization"]
-                if type(value) is not int or not 1 <= value <= 366:
-                    raise ValueError("annualization must be an integer between 1 and 366")
         strategy_parameters(self.name, self.params)
         return self
 
@@ -76,6 +74,7 @@ class Universe(Input):
     currency: Annotated[str, StringConstraints(pattern=r"^[A-Z]{3}$")]
     allow_index_proxy: bool = False
     expected_sessions: Annotated[list[IsoDate], Field(min_length=1, max_length=MAX_DAYS)] | None = None
+    calendar_policy: Literal["strict", "intersection"] = "strict"
 
 
 class Trading(Universe):
@@ -180,22 +179,61 @@ class MetricConstraint(Input):
     value: Number
 
 
+class WeightBounds(Input):
+    min: Fraction = 0
+    max: Fraction = 1
+
+
+class ClassBounds(WeightBounds):
+    assets: Annotated[list[Name], Field(min_length=1, max_length=MAX_ASSETS)]
+
+
+class AllocationGrid(Input):
+    step: Annotated[Number, Field(gt=0, le=1)]
+    max_assets: Annotated[int, Field(ge=1, le=MAX_ASSETS)] | None = None
+    assets: dict[Name, WeightBounds] = Field(default_factory=dict)
+    classes: dict[Name, ClassBounds] = Field(default_factory=dict)
+
+
+class RiskProfile(Input):
+    objective: Literal[*DIRECTIONS]
+    constraints: Annotated[list[MetricConstraint], Field(max_length=16)] = Field(default_factory=list)
+
+
 class SearchOptions(Input):
     objectives: Annotated[list[Literal[*DIRECTIONS]], Field(min_length=1, max_length=len(DIRECTIONS))] | None = None
     constraints: Annotated[list[MetricConstraint], Field(max_length=16)] | None = None
-    method: Literal["grid", "optuna"] = "grid"
-    n_trials: Annotated[int, Field(ge=1, le=MAX_TRIALS)] | None = None
+    method: Literal["grid", "optuna", "auto"] = "grid"
+    n_trials: Annotated[int, Field(ge=1, le=100000)] | None = None
     seed: Annotated[int, Field(ge=0, lt=2**32)] = 0
     risk_free: RiskFree = 0.0
     annualization: Annualization = 252
 
 
+class RangeSpec(Input):
+    min: Number
+    max: Number
+    step: Positive | None = None
+
+    @model_validator(mode="after")
+    def ordered_bounds(self):
+        if self.min >= self.max:
+            raise ValueError("Range requires min < max")
+        if self.step is not None and self.step > self.max - self.min:
+            raise ValueError("Range step cannot exceed max - min")
+        return self
+
+
+SpaceValue = Annotated[list[Scalar], Field(min_length=1, max_length=MAX_TRIALS)] | RangeSpec
+
+
 class Study(Input):
     base_config: StudyBase
     periods: Periods
-    space: Annotated[dict[Name, Annotated[list[Scalar], Field(min_length=1, max_length=MAX_TRIALS)]],
-                     Field(min_length=1, max_length=12)]
+    space: Annotated[dict[Name, SpaceValue], Field(max_length=12)] = Field(default_factory=dict)
     protocol: Name = "default"
+    allocation: AllocationGrid | None = None
+    profiles: Annotated[dict[Name, RiskProfile], Field(max_length=8)] | None = None
 
 
 class SearchConfig(Study, SearchOptions):
@@ -272,14 +310,14 @@ RunRequest = Annotated[BacktestRequest | AnalyticsRequest | OptimizationRequest 
                        Field(discriminator="kind")]
 
 
-def _days(start, end, warmup=None):
+def _days(start, end, warmup=None, *, max_days=MAX_DAYS):
     first, last = date.fromisoformat(start), date.fromisoformat(end)
     before = date.fromisoformat(warmup) if warmup else first
     if not before <= first <= last:
         raise ValueError("Dates must be ordered: warmup, start and end")
     days = (last - before).days + 1
-    if days > MAX_DAYS:
-        raise ValueError(f"Date range exceeds {MAX_DAYS} calendar days")
+    if days > max_days:
+        raise ValueError(f"Date range exceeds {max_days} calendar days")
     return days
 
 
@@ -294,7 +332,28 @@ _PARAMETER_DEFAULTS = {key: value for family in PARAMETERS.values() for key, val
 
 
 def _check_choice_types(space):
-    for path, choices in space.items():
+    for path, spec in space.items():
+        if isinstance(spec, RangeSpec):
+            if path in _CHOICES:
+                raise ValueError(f"Range is not supported for {path}")
+            bounds = [spec.min, spec.max, *([spec.step] if spec.step is not None else [])]
+            if path.startswith("strategy.params."):
+                key = path.rsplit(".", 1)[-1]
+                if key not in _PARAMETER_DEFAULTS:
+                    raise ValueError(f"Unknown strategy parameter: {key}")
+                default = _PARAMETER_DEFAULTS[key]
+                if default is None or type(default) is int:
+                    valid = all(type(v) is int for v in bounds)
+                else:
+                    valid = all(type(v) in (int, float) for v in bounds)
+            elif path == "allocation_optimizer.lookback":
+                valid = all(type(v) is int for v in bounds) and 3 <= spec.min and spec.max <= MAX_DAYS
+            else:
+                valid = all(type(v) in (int, float) for v in bounds) and 0 <= spec.min and spec.max <= 1
+            if not valid:
+                raise ValueError(f"Invalid range for {path}")
+            continue
+        choices = spec
         if path in _CHOICES:
             valid = all(choice in _CHOICES[path] for choice in choices)
         elif path.startswith("strategy.params."):
@@ -319,16 +378,46 @@ def _check_choice_types(space):
 def _check_study(config: SearchConfig | ValidateConfig):
     validating = isinstance(config, ValidateConfig)
     options = (config.search or SearchOptions()) if validating else config
-    if (options.method == "optuna") != (options.n_trials is not None):
-        raise ValueError("Provide n_trials exactly when using Optuna")
-    trials = options.n_trials or prod(len(choices) for choices in config.space.values())
-    if trials > MAX_TRIALS:
-        raise ValueError(f"Study exceeds {MAX_TRIALS} trials")
+    if options.method == "optuna" and options.n_trials is None:
+        raise ValueError("Provide n_trials when using Optuna")
+    if options.method == "grid" and options.n_trials is not None:
+        raise ValueError("Grid evaluates the complete space; omit n_trials")
+    if config.allocation:
+        base = config.base_config
+        if config.space or base.strategy or base.allocation_optimizer or base.rebalance not in {"monthly", "quarterly", "yearly"}:
+            raise ValueError("Allocation search requires fixed weights, periodic rebalancing and an empty space")
+        count = (32 * (len(options.objectives or ["sharpe"]) + len(config.profiles or {}) + (len(options.objectives or []) > 1)) if options.method == "auto" else
+                 len(allocation_grid(list(base.initial_weights), config.allocation.model_dump(exclude_none=True), node_limit=200_000)))
+        trials = count if options.method == "auto" else (options.n_trials or count)
+        max_trials = 10000
+    else:
+        if config.profiles:
+            raise ValueError("Profiles require an allocation search")
+        if options.n_trials is not None:
+            trials = options.n_trials
+        else:
+            counts = [
+                len(_expand_range(spec.payload(), limit=MAX_TRIALS)) if isinstance(spec, RangeSpec) else len(spec)
+                for spec in config.space.values()
+            ]
+            trials = prod(counts)
+        max_trials = MAX_TRIALS
+    if trials > max_trials:
+        raise ValueError(f"Study exceeds {max_trials} trials")
     periods = config.periods
     _periods(periods.payload())
-    _parameters(config.base_config.payload(), config.space)
+    if not config.allocation:
+        space_payload = {k: (v.payload() if isinstance(v, RangeSpec) else v) for k, v in config.space.items()}
+        _parameters(config.base_config.payload(), space_payload)
     _check_choice_types(config.space)
     days = _days(periods.research[0], periods.test[1], config.base_config.warmup_start)
+    if options.method == "auto":
+        screen_budget = options.n_trials or 3000
+        folds = 1
+        if validating and config.walk_forward:
+            folds += _days(*periods.validation) // config.walk_forward.test_size
+        if screen_budget * days * folds > 500_000_000:
+            raise ValueError("Study exceeds the local vector screening budget")
     evaluations = 2 * trials + 1
     if validating:
         validation_days = _days(*periods.validation)
@@ -342,13 +431,70 @@ def _check_study(config: SearchConfig | ValidateConfig):
             evaluations += 1
             if config.bootstrap.simulations * validation_days > 2_000_000:
                 raise ValueError("Bootstrap exceeds 2,000,000 simulated observations")
-    if evaluations > MAX_SIMULATIONS or evaluations * days > 250_000:
+    if (evaluations > (20001 if config.allocation else MAX_SIMULATIONS)
+            or evaluations * days > (30_000_000 if config.allocation else 250_000)):
         raise ValueError("Study exceeds the local simulation budget")
     if config.base_config.allocation_optimizer and evaluations * (days // 28 + 2) > 480:
         raise ValueError("Study exceeds the local rolling optimization budget")
 
 
-def check_workload(config):
+class StrategyRobustnessRequest(Input):
+    risk_free: RiskFree = 0.0
+    annualization: Annualization = 252
+    bootstrap_blocks: Annotated[int, Field(ge=2, le=126)] = 10
+    bootstrap_simulations: Annotated[int, Field(ge=2, le=500)] = 200
+    bootstrap_seed: Annotated[int, Field(ge=0, le=2**31 - 1)] = 0
+
+
+class CoverageRequest(Input):
+    assets: Annotated[list[Name], Field(min_length=1, max_length=MAX_ASSETS)]
+    currency: Annotated[str, StringConstraints(pattern=r"^[A-Z]{3}$")] | None = None
+    allow_index_proxy: bool = False
+    train_ratio: Annotated[Number, Field(ge=0.1, le=0.9)] = 0.70
+
+
+class OptimizeCompareRequest(Input):
+    assets: Assets
+    currency: Annotated[str, StringConstraints(pattern=r"^[A-Z]{3}$")] | None = None
+    methods: Annotated[list[Optimizer], Field(min_length=1, max_length=len(METHODS))] | None = None
+    train_start: IsoDate | None = None
+    train_end: IsoDate | None = None
+    test_start: IsoDate | None = None
+    test_end: IsoDate | None = None
+    train_ratio: Annotated[Number, Field(ge=0.1, le=0.9)] = 0.70
+    rebalance: Rebalance | None = "quarterly"
+    fee_rate: Fee = 0.0
+    initial_cash: Positive = 1_000_000.0
+    allow_index_proxy: bool = False
+    calendar_policy: Literal["strict", "intersection"] = "intersection"
+    min_weights: Fraction | Weights = 0.0
+    max_weights: Fraction | Weights = 1.0
+    exposure_factors: Factors | None = None
+    min_exposure: Nonnegative | None = None
+    max_exposure: Nonnegative | None = None
+    risk_aversion: Positive = 1.0
+    risk_free: RiskFree = 0.0
+    annualization: Annualization = 252
+    cvar_confidence: Annotated[Number, Field(gt=0, lt=1)] = 0.95
+    frontier_size: Annotated[int, Field(ge=2, le=32)] | None = 15
+
+    @model_validator(mode="after")
+    def check_dates(self):
+        explicit = (self.train_start, self.train_end, self.test_start, self.test_end)
+        if any(explicit) and not all(explicit):
+            raise ValueError("Provide all four train/test dates or omit all of them")
+        if all(explicit):
+            if self.train_start >= self.train_end:
+                raise ValueError("train_start must be before train_end")
+            if self.train_end >= self.test_start:
+                raise ValueError("test_start must be strictly after train_end")
+            if self.test_start >= self.test_end:
+                raise ValueError("test_start must be before test_end")
+            _days(self.train_start, self.test_end, max_days=50 * 366)
+        return self
+
+
+def check_workload(config, *, max_backtest_days=MAX_DAYS):
     if isinstance(config, Study):
         _check_study(config)
     elif isinstance(config, AnalyticsConfig):
@@ -356,4 +502,5 @@ def check_workload(config):
         if sum(_days(run.start, run.end, run.warmup_start) for run in runs) > 40_000:
             raise ValueError("Comparison exceeds the local simulation budget")
     else:
-        _days(config.start, config.end, getattr(config, "warmup_start", None))
+        _days(config.start, config.end, getattr(config, "warmup_start", None),
+              max_days=max_backtest_days if isinstance(config, BacktestConfig) else MAX_DAYS)

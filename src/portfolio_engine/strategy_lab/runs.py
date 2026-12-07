@@ -79,11 +79,11 @@ def execute(kind, config, *, store=None, details=True):
     if kind == "strategy-search":
         from portfolio_engine.strategy_lab.strategy_optimization import search_strategies
 
-        return search_strategies(**config, _store=store)
+        return search_strategies(**({"space": {}, **config} if config.get("allocation") else config), _store=store)
     if kind == "validate":
         from portfolio_engine.strategy_lab.validation import validate_strategy
 
-        return validate_strategy(**config, _store=store)
+        return validate_strategy(**({"space": {}, **config} if config.get("allocation") else config), _store=store)
     raise ValueError(f"Unknown experiment kind: {kind}")
 
 
@@ -178,13 +178,27 @@ def _summary(kind, result):
     if kind in {"validate", "strategy-search"}:
         study = result["study"] if kind == "validate" else result
         selected = next((trial for trial in study["trials"] if trial["id"] == study["selected"]), {})
+        by_id = {trial["id"]: trial for trial in study["trials"]}
+        profiles = {}
+        for name, identifier in (study.get("selected_profiles") or {}).items():
+            trial = by_id.get(identifier, {})
+            profiles[name] = {"id": identifier, "parameters": trial.get("parameters"),
+                              "research": trial.get("research"), "validation": trial.get("validation")}
+        final = result["final_test"]
+        final_summary = (
+            {"period": final.get("period"),
+             "profiles": {name: _summary("backtest", item) for name, item in final["profiles"].items()}}
+            if isinstance(final, dict) and isinstance(final.get("profiles"), dict)
+            else (_summary("backtest", final) if final else None)
+        )
         return {"periods": study["periods"], "objectives": study["objectives"],
                 "risk_free": study["risk_free"], "annualization": study["annualization"],
                 "trial_count": len(study["trials"]), "selected_parameters": selected.get("parameters"),
+                "selected_profiles": profiles, "profile_error": result.get("profile_error"),
                 "protocol": result.get("protocol"),
                 "trial_statuses": dict(Counter(trial["status"] for trial in study["trials"])),
                 "research": selected.get("research"), "validation": selected.get("validation"),
-                "final_test": _summary("backtest", final) if (final := result["final_test"]) else None}
+                "final_test": final_summary}
     if kind == "optimize" and "analytics" not in result:
         return {key: result[key] for key in ("weights", "expected_return", "volatility")}
     report = result if is_dataclass(result) else result.get("analytics", result)
@@ -210,6 +224,61 @@ class ExperimentStore:
     def __init__(self, path=None):
         self.path = Path(path or os.environ.get("PORTFOLIO_ENGINE_EXPERIMENTS_DB")
                          or "~/.portfolio_engine/experiments.db").expanduser()
+
+    def preflight(self, periods, *, protocol="default", warmup_start=None):
+        """Check period conflicts without creating or changing the registry."""
+        from datetime import date
+        from portfolio_engine.strategy_lab.strategy_optimization import _periods
+
+        if not isinstance(protocol, str) or not protocol.strip():
+            raise ValueError("A named research protocol is required")
+        ranges = _periods(periods)
+        start = date.fromisoformat(warmup_start) if warmup_start else ranges["research"][0]
+        if start > ranges["research"][0]:
+            raise ValueError("Warmup must start on or before research")
+        development = [start.isoformat(), ranges["validation"][1].isoformat()]
+        final = [x.isoformat() for x in ranges["test"]]
+        conflicts, warnings = [], []
+        def overlaps(a, b):
+            return a[0] <= b[1] and b[0] <= a[1]
+        if self.path.is_file():
+            with closing(sqlite3.connect(self.path.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+                tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                if "research_protocols" in tables:
+                    for name, first, last, consumed in conn.execute(
+                            "SELECT name, test_start, test_end, consumed_at FROM research_protocols"):
+                        bounds = [first, last]
+                        if name == protocol and bounds != final:
+                            conflicts.append(f"Protocol {name!r} has a different sealed test period")
+                        if consumed and overlaps(bounds, development):
+                            conflicts.append(f"Development overlaps consumed test {name!r}")
+                        if consumed and overlaps(bounds, final):
+                            conflicts.append(f"Final period overlaps consumed test {name!r}")
+                        if not consumed and overlaps(bounds, development):
+                            warnings.append(f"Development overlaps unconsumed sealed test {name!r}; opening it later will be blocked")
+                if "research_development" in tables:
+                    for name, first, last in conn.execute("SELECT protocol, start, end FROM research_development"):
+                        if overlaps([first, last], final):
+                            conflicts.append(f"Final period overlaps recorded development {name!r}")
+                if "experiments" in tables:
+                    for config_raw, details_raw in conn.execute(
+                            "SELECT config, details FROM experiments WHERE kind IN ('strategy-search', 'validate')"):
+                        config, summary = json.loads(config_raw), json.loads(details_raw).get("summary", {})
+                        bounds = summary.get("periods") or {}
+                        research, validation, test = bounds.get("research"), bounds.get("validation"), bounds.get("test")
+                        if research and validation:
+                            prior = [(config.get("base_config") or {}).get("warmup_start") or research[0], validation[1]]
+                            if overlaps(prior, final):
+                                conflicts.append("Final period overlaps a saved development period")
+                        if test and summary.get("final_test") is not None:
+                            if overlaps(test, final):
+                                conflicts.append("Final period overlaps a saved final test")
+                            if overlaps(test, development):
+                                conflicts.append("Development overlaps a saved final test")
+        conflicts, warnings = sorted(set(conflicts)), sorted(set(warnings))
+        return {"compatible": not conflicts, "development": development, "test": final,
+                "protocol": protocol, "conflicts": conflicts, "warnings": warnings,
+                "note": "Read-only snapshot; the registry checks again at execution and final opening. Other registries and unrecorded reads are unknown."}
 
     @contextmanager
     def _connect(self):
@@ -344,6 +413,60 @@ class ExperimentStore:
         messages = [f"{item.category.__name__}: {item.message}" for item in captured]
         return self.save(kind, config, result, name=name, parent_id=parent_id, runtime_warnings=messages)
 
+    def freeze_profiles(self, identifier, selections):
+        """Freeze explicitly selected completed trials before any final-period read."""
+        from portfolio_engine.strategy_lab.analytics import analyze
+        from portfolio_engine.strategy_lab.strategy_optimization import (
+            _development_inputs, _periods, _research_protocol, _run_candidate, _satisfies,
+        )
+
+        record = self.get(identifier)
+        result, config = record["result"], record["config"]
+        if (record["kind"] != "validate" or result.get("final_test") is not None
+                or not config.get("allocation") or not result.get("development_fingerprint")):
+            raise ProtocolConflict("A closed allocation validation with a fingerprint is required")
+        if (not isinstance(selections, dict) or not 1 <= len(selections) <= 8
+                or any(not isinstance(k, str) or not k.strip() or type(v) is not int for k, v in selections.items())
+                or len(set(selections.values())) != len(selections)):
+            raise ValueError("Choose one to eight distinct trial IDs with profile names")
+        if config.get("profiles") and set(selections) != set(config["profiles"]):
+            raise ValueError("Selections must use exactly the declared profile names")
+        if record["versions"] != _versions():
+            raise ProtocolConflict("Code or environment changed; selections were not frozen")
+        ranges = _periods(config["periods"])
+        _research_protocol(self, config.get("protocol", "default"), ranges["test"], opening=True)
+        trials = {trial["id"]: trial for trial in result["study"]["trials"]}
+        for name, identifier in selections.items():
+            trial = trials.get(identifier)
+            if not trial or trial["status"] != "complete":
+                raise ValueError("Only completed eligible trials can be frozen")
+            rules = (config.get("profiles") or {}).get(name, {}).get("constraints", [])
+            if any(not _satisfies(trial[phase], rule) for phase in ("research", "validation") for rule in rules):
+                raise ValueError(f"Trial does not satisfy the constraints for profile {name}")
+        inputs = _development_inputs(config["base_config"], ranges)
+        digest = inputs.provenance(inputs.levels.index[0].date().isoformat(),
+                                   inputs.levels.index[-1].date().isoformat())["input_hash_sha256"]
+        if digest != result["development_fingerprint"]:
+            raise ProtocolConflict("Development data changed; selections were not frozen")
+        selected = {name: trials[trial_id]["effective_config"] for name, trial_id in selections.items()}
+        options = config.get("search") or {}
+        details = {}
+        for name, candidate in selected.items():
+            details[name] = {}
+            for phase in ("research", "validation"):
+                bounds = result["study"]["periods"][phase]
+                backtest = _run_candidate(candidate, *bounds, inputs)
+                analysis = analyze(backtest, **{k: options[k] for k in ("risk_free", "annualization") if k in options})
+                details[name][phase] = {"metrics": analysis.metrics, "base_100": analysis.base_100,
+                                        "drawdown": analysis.drawdown, "period": bounds,
+                                        "metadata": analysis.metadata,
+                                        "backtest": json_ready(backtest), "analytics": json_ready(analysis)}
+        result["study"]["selected_profiles"] = selections
+        result["selected_configs"], result["profile_details"] = selected, details
+        result.pop("profile_error", None)
+        return self.save("validate", config, result, name=f"{record['name']} · profils figés",
+                         parent_id=record["id"], runtime_warnings=record["warnings"])
+
     def open_final(self, identifier):
         """Evaluate the candidate saved in a validation after checking development data."""
         from portfolio_engine.strategy_lab.analytics import analyze
@@ -355,7 +478,7 @@ class ExperimentStore:
         result, config = record["result"], record["config"]
         if record["kind"] != "validate" or result.get("final_test") is not None:
             raise ProtocolConflict("A closed saved validation is required")
-        selected = result.get("selected_config")
+        selected = result.get("selected_configs") or result.get("selected_config")
         fingerprint = result.get("development_fingerprint")
         if not selected or not fingerprint:
             raise ProtocolConflict("Saved validation lacks a frozen candidate or development fingerprint")
@@ -371,16 +494,22 @@ class ExperimentStore:
         final_inputs = _final_inputs(config["base_config"], inputs, store, protocol, ranges, selected)
         start, end = (day.isoformat() for day in ranges["test"])
         options = config.get("search") or {}
-        try:
-            backtest = _run_candidate(selected, start, end, final_inputs)
-            analysis = analyze(backtest, **{key: options[key] for key in ("risk_free", "annualization") if key in options})
-            final = {"metrics": analysis.metrics, "base_100": analysis.base_100,
-                     "drawdown": analysis.drawdown, "period": [start, end], "metadata": analysis.metadata}
-        except (ValueError, TypeError, KeyError, RuntimeError, ArithmeticError) as exc:
-            final = {"period": [start, end], "error": f"{type(exc).__name__}: {exc}"}
+        def evaluate(candidate):
+            try:
+                backtest = _run_candidate(candidate, start, end, final_inputs)
+                analysis = analyze(backtest, **{key: options[key] for key in ("risk_free", "annualization") if key in options})
+                return {"metrics": analysis.metrics, "base_100": analysis.base_100,
+                        "drawdown": analysis.drawdown, "period": [start, end], "metadata": analysis.metadata,
+                        "backtest": json_ready(backtest), "analytics": json_ready(analysis)}
+            except (ValueError, TypeError, KeyError, RuntimeError, ArithmeticError) as exc:
+                return {"period": [start, end], "error": f"{type(exc).__name__}: {exc}"}
+        final = ({"period": [start, end], "profiles": {name: evaluate(candidate)
+                  for name, candidate in selected.items()}}
+                 if result.get("selected_configs") else evaluate(selected))
         result["final_test"], result["protocol"] = final, protocol
         return self.save("validate", {**config, "evaluate_final": True}, result,
-                         name=f"{record['name']} · test final", parent_id=identifier)
+                         name=f"{record['name']} · test final", parent_id=identifier,
+                         runtime_warnings=record["warnings"])
 
     def get(self, identifier, *, details=True):
         """Read the saved record and optionally its compressed result."""
@@ -420,6 +549,51 @@ class ExperimentStore:
             raise KeyError(identifiers[rows.index(None)])
         return {"experiments": [self._decode(row) for row in rows],
                 "note": "Descriptive comparison. Check currency, benchmark, costs, dates and data provenance before interpreting differences."}
+
+    def trials(self, identifier, *, status=None, profile=None, phase="validation", sort=None,
+               limit=20, offset=0, metrics=None):
+        """Inspect saved trials without recomputing or returning chart histories."""
+        from portfolio_engine.strategy_lab.strategy_optimization import CONSTRAINT_METRICS, DIRECTIONS, _satisfies
+
+        if phase not in {"research", "validation"} or status not in {None, "complete", "rejected", "failed"}:
+            raise ValueError("Invalid trial phase or status")
+        if type(limit) is not int or not 1 <= limit <= 1000 or type(offset) is not int or offset < 0:
+            raise ValueError("Invalid trial pagination")
+        metrics = ["cagr", "volatility", "max_drawdown", "sharpe"] if metrics is None else list(metrics)
+        if not metrics or len(set(metrics)) != len(metrics) or set(metrics) - CONSTRAINT_METRICS:
+            raise ValueError("Unknown or duplicate metrics")
+        if sort is not None and sort not in DIRECTIONS:
+            raise ValueError("Unknown trial sort metric")
+        record = self.get(identifier)
+        if record["kind"] not in {"strategy-search", "validate"}:
+            raise ValueError("Trials require a saved search or validation")
+        study = record["result"]["study"] if record["kind"] == "validate" else record["result"]
+        profiles = study.get("profiles") or {}
+        if profile is not None and profile not in profiles:
+            raise ValueError(f"Unknown profile: {profile}")
+        rules = profiles[profile].get("constraints", []) if profile else []
+        found = []
+        for trial in study["trials"]:
+            if status and trial["status"] != status:
+                continue
+            if profile and (trial["status"] != "complete" or any(
+                not _satisfies(trial.get(section) or {}, rule)
+                for section in ("research", "validation") for rule in rules)):
+                continue
+            found.append(trial)
+        if sort:
+            direction = -1 if DIRECTIONS[sort] == "maximize" else 1
+            def order(trial):
+                value = (trial.get(phase) or {}).get(sort)
+                return (value is None, 0 if value is None else direction * value, trial["id"])
+            found.sort(key=order)
+        items = [{"id": t["id"], "status": t["status"], "parameters": t["parameters"],
+                  "research": {k: (t.get("research") or {}).get(k) for k in metrics},
+                  "validation": {k: (t.get("validation") or {}).get(k) for k in metrics},
+                  "error": t.get("error")} for t in found[offset:offset + limit]]
+        return {"experiment_id": identifier, "versions_match": record["versions"] == _versions(),
+                "total": len(found), "items": items,
+                "next_offset": offset + limit if offset + limit < len(found) else None}
 
     def export(self, identifier, path=None):
         """Export JSON, optionally to a new file."""

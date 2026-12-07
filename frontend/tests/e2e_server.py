@@ -39,6 +39,10 @@ def search(query):
 
 
 data.metadata, data.get_prices, data.search = metadata, get_prices, search
+data.health = lambda: pd.DataFrame([
+    {"series_id": asset, "issues": "", "stale": False, "last_sync_status": "success"}
+    for asset in prices
+])
 store = ExperimentStore()
 base = {"initial_weights": {"AUDITX": .6, "AUDITY": .4}, "currency": "USD", "fee_rate": .001}
 strategy = {"name": "sma", "params": {"window": 20}, "frequency": "monthly"}

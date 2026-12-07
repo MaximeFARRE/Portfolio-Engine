@@ -31,7 +31,33 @@ def main() -> None:
         item.add_argument("id")
         if verb == "export":
             item.add_argument("--output", type=Path)
+        if verb == "show":
+            item.add_argument("--summary", action="store_true", help="Omit large saved results")
+    preflight = actions.add_parser("preflight", help="Check study dates against the registry without reading data")
+    preflight.add_argument("config", type=Path)
+    trials = actions.add_parser("trials", help="Filter saved trials without rerunning the study")
+    trials.add_argument("id")
+    trials.add_argument("--status", choices=("complete", "rejected", "failed"))
+    trials.add_argument("--profile")
+    trials.add_argument("--phase", choices=("research", "validation"), default="validation")
+    trials.add_argument("--sort", help="Metric, ordered by its engine direction")
+    trials.add_argument("--metrics", help="Comma-separated metric names")
+    trials.add_argument("--limit", type=int, default=20)
+    trials.add_argument("--offset", type=int, default=0)
+    freeze = actions.add_parser("freeze-profiles", help="Freeze saved trial IDs without repeating the search")
+    freeze.add_argument("id")
+    freeze.add_argument("selections", type=Path, help="JSON object mapping profile names to trial IDs")
     actions.add_parser("compare").add_argument("ids", nargs="+")
+    data_parser = commands.add_parser("data", help="Discover and inspect Financial Data Engine series")
+    data_actions = data_parser.add_subparsers(dest="action", required=True)
+    search = data_actions.add_parser("search")
+    search.add_argument("query")
+    search.add_argument("--catalog", action="store_true", help="Search the bundled catalog instead of registered series")
+    search.add_argument("--limit", type=int, default=20)
+    inspect = data_actions.add_parser("inspect")
+    inspect.add_argument("ids", nargs="+")
+    inspect.add_argument("--currency", required=True)
+    inspect.add_argument("--allow-index-proxy", action="store_true")
     strategies = commands.add_parser("strategies", help="Discover strategy families")
     action = strategies.add_subparsers(dest="action", required=True)
     action.add_parser("list")
@@ -39,6 +65,19 @@ def main() -> None:
     describe.add_argument("name")
     args = parser.parse_args()
     try:
+        if args.command == "data":
+            from portfolio_engine import data
+            if args.action == "inspect":
+                output = data.inspect_market(args.ids, args.currency, allow_index_proxy=args.allow_index_proxy)
+            else:
+                if not 1 <= args.limit <= 1000:
+                    raise ValueError("limit must be between 1 and 1000")
+                matches = (data.search_catalog if args.catalog else data.search)(args.query)
+                columns = [x for x in ("series_id", "name", "provider", "provider_code", "frequency",
+                                       "currency", "value_kind", "category") if x in matches.columns]
+                output = {"total": len(matches), "items": json.loads(matches[columns].head(args.limit).to_json(orient="records"))}
+            print(json.dumps(output, allow_nan=False, separators=(",", ":")))
+            return
         if args.command == "strategies":
             from portfolio_engine.strategy_lab.strategies import STRATEGIES, describe_strategy
             if args.action == "list":
@@ -54,7 +93,19 @@ def main() -> None:
             elif args.action == "compare":
                 output = store.compare(*args.ids)
             elif args.action == "show":
-                output = store.get(args.id)
+                output = store.get(args.id, details=not args.summary)
+            elif args.action == "preflight":
+                config = json.loads(args.config.read_text(encoding="utf-8"))
+                output = store.preflight(config["periods"], protocol=config.get("protocol", "default"),
+                                         warmup_start=config.get("base_config", {}).get("warmup_start"))
+            elif args.action == "trials":
+                output = store.trials(args.id, status=args.status, profile=args.profile, phase=args.phase,
+                                      sort=args.sort, limit=args.limit, offset=args.offset,
+                                      metrics=args.metrics.split(",") if args.metrics else None)
+            elif args.action == "freeze-profiles":
+                selections = json.loads(args.selections.read_text(encoding="utf-8"))
+                output = store.freeze_profiles(args.id, selections)
+                output.pop("result")
             elif args.action == "export":
                 payload = store.export(args.id, args.output)
                 if args.output is None:
@@ -82,7 +133,7 @@ def main() -> None:
                 result = execute(args.command, config, details=args.details)
                 output = json_ready(result if args.details else summarize(args.command, result))
         print(json.dumps(output, allow_nan=False, separators=(",", ":")))
-    except (ValueError, TypeError, KeyError, RuntimeError, OSError, sqlite3.Error) as exc:
+    except (ValueError, TypeError, KeyError, RuntimeError, ArithmeticError, OSError, sqlite3.Error) as exc:
         parser.exit(1, f"error: {exc}\n")
 
 

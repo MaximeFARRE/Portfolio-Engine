@@ -1,0 +1,55 @@
+- generic [ref=e3]:
+  - complementary [ref=e4]:
+    - generic [ref=e9]:
+      - strong [ref=e10]: PORTFOLIO
+      - generic [ref=e11]: ENGINE / V2
+    - generic [ref=e12]:
+      - generic [ref=e13]: STRATEGY LAB
+      - navigation "Navigation principale" [ref=e14]:
+        - link "Strategy Lab" [ref=e15] [cursor=pointer]:
+          - /url: "#experiences"
+        - link "Portfolio Optimizer" [ref=e19] [cursor=pointer]:
+          - /url: "#optimizer"
+        - link "Strategy Optimizer" [ref=e24] [cursor=pointer]:
+          - /url: "#strategy-search"
+        - link "Robustness Lab" [ref=e27] [cursor=pointer]:
+          - /url: "#robustness"
+    - generic [ref=e32]:
+      - generic [ref=e33]: API locale
+      - paragraph [ref=e35]: Espace de recherche local
+  - generic [ref=e36]:
+    - banner [ref=e37]:
+      - generic [ref=e38]:
+        - generic [ref=e39]: WORKSPACE
+        - generic [ref=e42]: Strategy Lab
+      - generic [ref=e43]: LOCAL WORKSPACE
+    - main [ref=e45]:
+      - generic [ref=e46]:
+        - generic [ref=e47]:
+          - generic [ref=e48]:
+            - generic [ref=e49]: STRATEGY LAB / RECHERCHE
+            - heading "Backtesting & Analytics" [level=1] [ref=e50]
+            - paragraph [ref=e51]: Explorez vos expériences enregistrées et analysez leurs performances.
+          - generic [ref=e52]:
+            - button "Nouvelle stratégie" [ref=e53] [cursor=pointer]
+            - button "Actualiser" [ref=e55] [cursor=pointer]
+        - generic [ref=e61]:
+          - generic [ref=e62]:
+            - generic [ref=e63]:
+              - generic [ref=e64]:
+                - generic [ref=e65]: BIBLIOTHÈQUE
+                - heading "Bibliothèque 0" [level=2] [ref=e66]:
+                  - text: Bibliothèque
+                  - generic [ref=e67]: "0"
+              - button "Replier la bibliothèque" [ref=e68] [cursor=pointer]
+            - generic [ref=e73]:
+              - generic [ref=e74]: Rechercher une expérience
+              - textbox "Rechercher une expérience" [ref=e75]
+            - generic [ref=e76]:
+              - button "Backtests" [ref=e77] [cursor=pointer]
+              - button "Stratégies" [ref=e78] [cursor=pointer]
+            - paragraph [ref=e79]: Jusqu’à 100 résultats · Recherche parmi les stratégies affichées.
+          - paragraph [ref=e82]: Chargement des expériences…
+    - contentinfo [ref=e83]:
+      - generic [ref=e84]: PORTFOLIO ENGINE / TERMINAL
+      - generic [ref=e85]: Données locales · Recherche uniquement

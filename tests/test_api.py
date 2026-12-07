@@ -51,7 +51,7 @@ def test_data_discovery_and_openapi(client, tmp_path, monkeypatch):
     assert client.get(f"{API}/series").status_code == 503
     fd.init()
     for name in ("Z_TEST", "A_TEST"):
-        fd.register_price_series(name, "Test security", name, "USD")
+        fd.register_price_series(name, "Test security", name, "USD", metadata={})
     page = client.get(f"{API}/series", params={"q": "test", "limit": 1}).json()
     assert [entry["series_id"] for entry in page["items"]] == ["A_TEST"]
     assert page["next_offset"] == 1
@@ -59,6 +59,22 @@ def test_data_discovery_and_openapi(client, tmp_path, monkeypatch):
     assert client.get(f"{API}/series/Z_TEST").json()["adjustment"] == "raw"
     assert client.get(f"{API}/series/ABSENT").status_code == 404
     assert client.get(f"{API}/series?limit=101").status_code == 422
+
+    tr_meta = {"adjusted_close": "split and dividend adjusted"}
+    fd.register_price_series("YAHOO_GLD", "SPDR Gold Shares", "GLD", "USD", metadata=tr_meta)
+    fd.register_price_series("YAHOO_QQQ", "Invesco QQQ Trust", "QQQ", "USD", metadata=tr_meta)
+    fd.register_price_series("SSGA_SPY_NAV", "SPDR S&P 500 ETF Trust", "SPY", "USD", metadata=tr_meta)
+    fd.register_series("MACRO_CPI", "US CPI", "fred", "CPI", "M", "index", metadata={})
+    assert [entry["series_id"] for entry in client.get(f"{API}/series", params={"q": "or", "assets_only": True}).json()["items"]] == ["YAHOO_GLD"]
+    assert [entry["series_id"] for entry in client.get(f"{API}/series", params={"q": "nasdaq", "assets_only": True}).json()["items"]] == ["YAHOO_QQQ"]
+    assert [entry["series_id"] for entry in client.get(f"{API}/series", params={"q": "sp500", "assets_only": True}).json()["items"]] == ["SSGA_SPY_NAV"]
+    selectable_ids = [entry["series_id"] for entry in client.get(f"{API}/series", params={"assets_only": True}).json()["items"]]
+    assert "MACRO_CPI" not in selectable_ids
+    assert "Z_TEST" not in selectable_ids
+    assert "A_TEST" not in selectable_ids
+    assert data.is_selectable_asset({"series_id": "IDX", "kind": "macro", "value_kind": "index level", "frequency": "D", "currency": "USD", "adjustment": "net total return"}, allow_index_proxy=False) is False
+    assert data.is_selectable_asset({"series_id": "IDX", "kind": "macro", "value_kind": "index level", "frequency": "D", "currency": "USD", "adjustment": "net total return"}, allow_index_proxy=True) is True
+    assert data.is_selectable_asset({"series_id": "IDX_PRICE", "kind": "macro", "value_kind": "index level", "frequency": "D", "currency": "USD", "adjustment": "price return"}, allow_index_proxy=True) is False
 
     families = {family["name"]: family for family in client.get(f"{API}/strategy-families").json()}
     assert families["sma"]["parameters"]["window"] == 20
@@ -115,6 +131,51 @@ def test_immutable_strategy_versions_and_registry_lifecycle(client):
     assert client.delete(f"{API}/experiments/{draft['id']}").status_code == 204
     assert client.get(f"{API}/experiments/{draft['id']}").status_code == 404
     assert client.get(f"{API}/experiments/{version['id']}").json()["parent_id"] == draft["id"]
+
+
+def test_saved_strategy_backtest_uses_common_coverage(client, prices, monkeypatch):
+    monkeypatch.setattr(data, "inspect_market", lambda assets, currency, **kwargs: {"items": [
+        {"series_id": name, "metadata_compatible": True,
+         "coverage": {"first_data_date": "2024-01-01", "last_data_date": "2024-06-28"}}
+        for name in assets
+    ]})
+    spec = {"name": "buy_hold"}
+    config = {**BACKTEST, "strategy": spec, "start": "2024-02-01", "end": "2024-03-01"}
+    saved = client.post(f"{API}/strategies", json={"name": "Allocation", "config": spec, "backtest": config}).json()
+    listed = client.get(f"{API}/experiments?kind=strategy").json()
+    assert listed[0]["result"]["backtest_config"]["initial_weights"] == {"Z": 1, "A": 0}
+    response = client.post(f"{API}/strategies/{saved['id']}/backtest", json={})
+    assert response.status_code == 201, response.text
+    result = response.json()
+    assert result["config"]["start"] == "2024-01-01"
+    assert result["config"]["end"] == "2024-06-28"
+    assert result["parent_id"] == saved["id"]
+    assert result["result"]["metadata"]["coverage"]["first"] == "2024-01-01"
+
+
+def test_strategy_benchmark_uses_same_sessions_and_compounds_allocations(client, market_prices, monkeypatch):
+    dates = pd.bdate_range("2024-01-02", periods=5)
+    market_prices(pd.DataFrame({"Z": [100, 110, 120, 110, 120],
+                                "MSCI_WORLD_NET_USD": [100, 105, 110, 115, 120],
+                                "YAHOO_AGG": [100, 100, 100, 100, 100]}, index=dates))
+    monkeypatch.setattr(data, "inspect_market", lambda assets, currency, **kwargs: {"items": [
+        {"series_id": name, "metadata_compatible": True,
+         "coverage": {"first_data_date": "2024-01-02", "last_data_date": "2024-01-08"}}
+        for name in assets
+    ]})
+    spec = {"name": "buy_hold"}
+    config = {"initial_weights": {"Z": 1}, "currency": "USD", "start": "2024-01-02",
+              "end": "2024-01-08", "strategy": spec}
+    saved = client.post(f"{API}/strategies", json={"name": "Test", "config": spec, "backtest": config}).json()
+    response = client.post(f"{API}/strategies/{saved['id']}/benchmark", json={"equity_percent": 80})
+    assert response.status_code == 200, response.text
+    report = response.json()
+    assert report["first"] == "2024-01-02" and report["last"] == "2024-01-08"
+    assert report["sessions"] == 5
+    assert list(report["strategy"]["base_100"].values())[-1] == pytest.approx(120)
+    assert list(report["benchmark"]["base_100"].values())[-1] == pytest.approx(116)
+    assert report["benchmark"]["metrics"]["total_return"] == pytest.approx(.16)
+    assert client.post(f"{API}/strategies/{saved['id']}/benchmark", json={"equity_percent": 60}).status_code == 422
 
 
 def test_backtest_python_cli_and_http_match(client, registry, prices, tmp_path, monkeypatch, capsys):
@@ -333,7 +394,7 @@ def test_recorded_analytics_endpoint(client, prices):
 def test_historical_optimization_is_available_to_recorded_analytics(client, prices):
     config = {"mode": "historical", "assets": ["Z", "A"], "currency": "USD",
               "start": BACKTEST["start"], "end": BACKTEST["end"], "method": "equal_weight",
-              "lookback": 10, "availability": "assumed_next_session"}
+              "lookback": 10, "availability": "assumed_next_session", "calendar_policy": "intersection"}
     response = client.post(f"{API}/runs", json={"kind": "optimize", "config": config})
     assert response.status_code == 201, response.text
     identifier = response.json()["id"]
@@ -342,5 +403,87 @@ def test_historical_optimization_is_available_to_recorded_analytics(client, pric
     assert report.json()["cash_weights"][identifier]
     single = client.post(f"{API}/runs", json={"kind": "optimize", "config": {
         "assets": ["Z", "A"], "currency": "USD", "start": BACKTEST["start"],
-        "end": BACKTEST["end"], "method": "equal_weight"}})
+        "end": BACKTEST["end"], "method": "equal_weight", "calendar_policy": "intersection"}})
+    assert single.status_code == 201, single.text
     assert client.post(f"{API}/experiments/analytics", json={"ids": [single.json()["id"]]}).status_code == 422
+
+
+def test_series_coverage_and_optimize_compare_endpoints(client, market_prices, monkeypatch):
+    dates = pd.bdate_range("2022-01-03", periods=300)
+    rng = np.random.default_rng(13)
+    frame = pd.DataFrame({
+        "Z": 100.0 * np.exp(np.cumsum(rng.normal(0.001, 0.01, len(dates)))),
+        "A": 90.0 * np.exp(np.cumsum(rng.normal(0.0007, 0.007, len(dates)))),
+        "B": 80.0 * np.exp(np.cumsum(rng.normal(0.0005, 0.005, len(dates)))),
+    }, index=dates)
+    market_prices(frame)
+    first, last = dates[0].date().isoformat(), dates[-1].date().isoformat()
+    monkeypatch.setattr(data, "health", lambda: pd.DataFrame([
+        {"series_id": name, "first_data_date": first, "last_data_date": last,
+         "issues": "", "stale": False, "last_sync_status": "success"}
+        for name in frame.columns
+    ]))
+
+    cov = client.post(f"{API}/series/coverage", json={"assets": ["Z", "A", "B"]})
+    assert cov.status_code == 200, cov.text
+    cov_data = cov.json()
+    assert cov_data["currency"] == "USD"
+    assert cov_data["first"] == first
+    assert cov_data["last"] == last
+    assert cov_data["train"][1] < cov_data["test"][0]
+
+    compared = client.post(f"{API}/optimize/compare", json={"assets": ["Z", "A", "B"]})
+    assert compared.status_code == 200, compared.text
+    body = compared.json()
+    assert len(body["results"]) == 8
+    assert body["periods"]["train"][1] < body["periods"]["test"][0]
+    assert all(r["status"] == "ok" for r in body["results"])
+    assert body["frontier"] is not None
+
+    # Validation errors: partial dates or overlapping dates rejected with 422.
+    bad_partial = client.post(f"{API}/optimize/compare", json={"assets": ["Z", "A"], "train_start": first})
+    assert bad_partial.status_code == 422
+    bad_overlap = client.post(f"{API}/optimize/compare", json={
+        "assets": ["Z", "A"],
+        "train_start": first, "train_end": dates[150].date().isoformat(),
+        "test_start": dates[140].date().isoformat(), "test_end": last,
+    })
+    assert bad_overlap.status_code == 422
+
+
+def test_strategy_robustness_endpoint_is_read_only(client, registry, market_prices, monkeypatch):
+    dates = pd.bdate_range("2022-01-03", periods=300)
+    rng = np.random.default_rng(29)
+    frame = pd.DataFrame({
+        "Z": 100.0 * np.exp(np.cumsum(rng.normal(0.0008, 0.01, len(dates)))),
+        "A": 90.0 * np.exp(np.cumsum(rng.normal(0.0005, 0.006, len(dates)))),
+    }, index=dates)
+    market_prices(frame)
+    first, last = dates[0].date().isoformat(), dates[-1].date().isoformat()
+    monkeypatch.setattr(data, "health", lambda: pd.DataFrame([
+        {"series_id": name, "first_data_date": first, "last_data_date": last,
+         "issues": "", "stale": False, "last_sync_status": "success"}
+        for name in frame.columns
+    ]))
+
+    spec = {"name": "fixed_allocation", "frequency": "quarterly", "availability_lag": 1}
+    bt_cfg = {"initial_weights": {"Z": 0.6, "A": 0.4}, "currency": "USD",
+              "start": first, "end": last, "fee_rate": 0.001, "strategy": spec}
+    saved = client.post(f"{API}/strategies", json={"name": "60/40", "config": spec, "backtest": bt_cfg})
+    assert saved.status_code == 201, saved.text
+    strategy_id = saved.json()["id"]
+
+    count_before = len(registry.list())
+    rob = client.post(f"{API}/strategies/{strategy_id}/robustness", json={"bootstrap_simulations": 30})
+    assert rob.status_code == 200, rob.text
+    data_rob = rob.json()
+    assert data_rob["period"]["sessions"] == 300
+    assert 3 <= len(data_rob["walk_forward"]) <= 8
+    assert data_rob["walk_forward_summary"]["completed_windows"] == len(data_rob["walk_forward"])
+    assert data_rob["bootstrap"]["wealth_quantiles"] is not None
+    assert len(data_rob["sensitivity"]) == 9
+    # Read-only diagnostic must not create any experiment or protocol entry.
+    assert len(registry.list()) == count_before
+
+    missing = client.post(f"{API}/strategies/{'0' * 32}/robustness", json={})
+    assert missing.status_code == 404

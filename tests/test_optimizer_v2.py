@@ -3,7 +3,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from portfolio_engine.strategy_lab.optimization import METHODS, historical_backtest, optimize_returns
+from portfolio_engine.strategy_lab.optimization import historical_backtest, optimize_returns
 
 
 @pytest.fixture
@@ -69,7 +69,7 @@ def test_inaccurate_solver_result_is_not_accepted(returns, monkeypatch):
     import warnings
     from skfolio.optimization import MeanRisk
     def inaccurate(*args, **kwargs):
-        warnings.warn('Solution may be inaccurate. Try changing the solver params or the scale.', UserWarning)
+        warnings.warn('Solution may be inaccurate. Try changing the solver params or the scale.', UserWarning, stacklevel=2)
     monkeypatch.setattr(MeanRisk, 'fit', inaccurate)
     with pytest.raises(ValueError, match='inaccurate'):
         optimize_returns(returns, 'min_variance')
@@ -103,6 +103,7 @@ def test_historical_causality_and_execution(market_prices):
         historical_backtest(**kwargs, previous_weights={'A': .5, 'B': .5}, max_turnover=.2)
     with pytest.raises(ValueError, match='availability'):
         historical_backtest(**{**kwargs, 'availability': None})
+    assert historical_backtest(**kwargs, calendar_policy='intersection').metadata['coverage']['calendar_policy'] == 'intersection'
 
 def test_max_sharpe_rejects_non_positive_excess_and_reports_infeasible_domain(returns):
     shifted = returns - returns.mean() - .01
