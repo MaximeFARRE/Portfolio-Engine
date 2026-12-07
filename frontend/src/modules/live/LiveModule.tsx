@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Plus, RefreshCw } from "lucide-react";
+import { GitCompareArrows, Plus, RefreshCw } from "lucide-react";
 import {
   getLivePortfolio,
   listLivePortfolios,
@@ -10,6 +10,7 @@ import {
 import type { ModuleProps } from "../../shell/registry";
 import { Panel } from "../../ui/Panel";
 import { CreatePortfolioModal } from "./CreatePortfolioModal";
+import { LiveCompareView } from "./LiveCompareView";
 import { PortfolioDetailView } from "./PortfolioDetailView";
 import { MANAGEMENT_TYPE_LABELS, STATUS_BADGE_META, fmtNav, fmtPct } from "./model";
 
@@ -17,6 +18,8 @@ export function LiveModule(_props: ModuleProps) {
   const [portfolios, setPortfolios] = useState<LivePortfolioSummary[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<LivePortfolioDetail | null>(null);
+  const [compareIds, setCompareIds] = useState<string[]>([]);
+  const [comparing, setComparing] = useState(false);
   const [creating, setCreating] = useState(false);
   const [typeFilter, setTypeFilter] = useState<string>("all");
   const [lineupFilter, setLineupFilter] = useState<string>("all");
@@ -100,6 +103,18 @@ export function LiveModule(_props: ModuleProps) {
     }
   };
 
+  const toggleCompare = (id: string) => {
+    setCompareIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  if (comparing && compareIds.length >= 2) {
+    return (
+      <div className="page">
+        <LiveCompareView portfolioIds={compareIds} onBack={() => setComparing(false)} />
+      </div>
+    );
+  }
+
   if (selectedId && detail) {
     return (
       <div className="page">
@@ -134,6 +149,11 @@ export function LiveModule(_props: ModuleProps) {
           </p>
         </div>
         <div className="row" style={{ gap: 8 }}>
+          {compareIds.length >= 2 && (
+            <button type="button" className="btn secondary" onClick={() => setComparing(true)}>
+              <GitCompareArrows size={14} /> Comparer ({compareIds.length})
+            </button>
+          )}
           <button
             type="button"
             className="btn secondary"
@@ -202,6 +222,7 @@ export function LiveModule(_props: ModuleProps) {
           <table className="data-table">
             <thead>
               <tr>
+                <th style={{ width: 32 }} />
                 <th>Stratégie</th>
                 <th>Type / Gamme</th>
                 <th className="num">VL Nette</th>
@@ -222,6 +243,14 @@ export function LiveModule(_props: ModuleProps) {
                     onClick={() => setSelectedId(p.id)}
                     style={{ cursor: "pointer" }}
                   >
+                    <td onClick={(e) => e.stopPropagation()}>
+                      <input
+                        type="checkbox"
+                        aria-label={`Sélectionner ${p.name} pour comparaison`}
+                        checked={compareIds.includes(p.id)}
+                        onChange={() => toggleCompare(p.id)}
+                      />
+                    </td>
                     <td>
                       <strong>{p.name}</strong>
                       <div className="muted" style={{ fontSize: 11 }}>
