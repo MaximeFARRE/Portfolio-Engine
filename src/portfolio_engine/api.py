@@ -30,20 +30,27 @@ from portfolio_engine.live import (
     ComparePortfoliosResponse,
     CompositionResponse,
     CreatePortfolioRequest,
+    EvaluateSignalsRequest,
     FundMetadataRequest,
     FundMetadataResponse,
     LiveStore,
     PortfolioDetailResponse,
+    PortfolioSignalsResponse,
     PortfolioSummary,
+    ProposalDecisionRequest,
     RebalanceEventResponse,
     RebalanceRequest,
     RefreshRequest,
     RefreshResponse,
+    SignalRuleInfo,
     UpdatePortfolioRequest,
     build_portfolio_composition,
     build_portfolio_detail,
     build_portfolio_summary,
     compare_portfolios,
+    evaluate_and_propose,
+    get_portfolio_signals,
+    list_signal_rules,
     refresh_portfolios,
 )
 from portfolio_engine.terminal import get_catalog, get_indicator_detail, get_view
@@ -701,6 +708,45 @@ def create_app(
     @api.post("/live/compare", tags=["Live"])
     def compare_live_portfolios(request: ComparePortfoliosRequest) -> ComparePortfoliosResponse:
         return compare_portfolios(live_registry, request.portfolio_ids)
+
+    @api.get("/live/signal-rules", tags=["Live"])
+    def get_live_signal_rules() -> list[SignalRuleInfo]:
+        return list_signal_rules()
+
+    @api.get("/live/portfolios/{portfolio_id}/signals", tags=["Live"])
+    def get_live_portfolio_signals(
+        portfolio_id: Identifier, period: Period = "1Y"
+    ) -> PortfolioSignalsResponse:
+        return get_portfolio_signals(live_registry, portfolio_id, period=period)
+
+    @api.post("/live/portfolios/{portfolio_id}/signals/evaluate", tags=["Live"])
+    def evaluate_live_portfolio_signals(
+        portfolio_id: Identifier, request: EvaluateSignalsRequest | None = None
+    ) -> PortfolioSignalsResponse:
+        req = request or EvaluateSignalsRequest()
+        return evaluate_and_propose(
+            live_registry,
+            portfolio_id,
+            create_proposal=req.create_proposal,
+            trade_date=req.trade_date,
+            period=req.period,
+        )
+
+    @api.post("/live/portfolios/{portfolio_id}/rebalances/{event_id}/decide", tags=["Live"])
+    def decide_live_proposal(
+        portfolio_id: Identifier, event_id: Identifier, request: ProposalDecisionRequest
+    ) -> RebalanceEventResponse:
+        ev = live_registry.decide_proposal(
+            portfolio_id,
+            event_id,
+            action=request.action,
+            trade_date=request.trade_date,
+            holdings=request.holdings,
+            rationale=request.rationale,
+        )
+        if request.action == "approve":
+            refresh_portfolios(live_registry, portfolio_ids=[portfolio_id])
+        return RebalanceEventResponse(**ev)
 
     @api.patch("/live/portfolios/{portfolio_id}", tags=["Live"])
     def update_live_portfolio(

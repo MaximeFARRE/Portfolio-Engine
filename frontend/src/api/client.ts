@@ -45,6 +45,9 @@ export type LiveCompositionResponse = components["schemas"]["CompositionResponse
 export type LiveCompareResponse = components["schemas"]["ComparePortfoliosResponse"];
 export type LiveFundMetadata = components["schemas"]["FundMetadataResponse"];
 export type LiveFundMetadataRequest = components["schemas"]["FundMetadataRequest"];
+export type LiveSignalRuleInfo = components["schemas"]["SignalRuleInfo"];
+export type LivePortfolioSignals = components["schemas"]["PortfolioSignalsResponse"];
+export type LiveProposalDecisionRequest = components["schemas"]["ProposalDecisionRequest"];
 
 async function request<T>(
   path: string,
@@ -269,3 +272,35 @@ export const putLiveFundMetadata = (seriesId: string, payload: LiveFundMetadataR
     method: "PUT",
     body: payload,
   });
+
+export const getLiveSignalRules = (signal?: AbortSignal) =>
+  request<LiveSignalRuleInfo[]>("/api/v1/live/signal-rules", { signal });
+
+export const getLivePortfolioSignals = (
+  id: string,
+  period: TerminalPeriod = "1Y",
+  signal?: AbortSignal,
+) =>
+  request<LivePortfolioSignals>(
+    `/api/v1/live/portfolios/${encodeURIComponent(id)}/signals?period=${encodeURIComponent(period)}`,
+    { signal },
+  );
+
+export const evaluateLivePortfolioSignals = (
+  id: string,
+  options?: { create_proposal?: boolean; trade_date?: string; period?: TerminalPeriod },
+) =>
+  request<LivePortfolioSignals>(
+    `/api/v1/live/portfolios/${encodeURIComponent(id)}/signals/evaluate`,
+    { method: "POST", body: options ?? { create_proposal: true } },
+  );
+
+export const decideLiveProposal = (
+  portfolioId: string,
+  eventId: string,
+  payload: LiveProposalDecisionRequest,
+) =>
+  request<LiveRebalanceEvent>(
+    `/api/v1/live/portfolios/${encodeURIComponent(portfolioId)}/rebalances/${encodeURIComponent(eventId)}/decide`,
+    { method: "POST", body: payload },
+  );
