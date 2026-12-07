@@ -20,7 +20,7 @@
 - **Optimisation** : explorer des allocations et des paramètres de stratégie.
 - **Validation** : étudier la robustesse et réserver un test final aux candidats sélectionnés.
 - **Registre local** : conserver, consulter et comparer les expériences dans SQLite.
-- **Données** : utiliser les séries et indicateurs de Financial Data Engine, sans téléchargement pendant les simulations.
+- **Données** : utiliser les séries et indicateurs de Financial Data Engine (avec conversion de devises via les taux quotidiens BCE documentés lorsque disponibles), sans téléchargement pendant les simulations.
 
 > [!WARNING]
 > La disponibilité historique, les révisions et la couverture des données limitent l’interprétation des résultats. Voir le [contrat de données](docs/data-contract.md) et les [conventions financières](docs/financial-conventions.md).
@@ -122,7 +122,7 @@ Les calculs HTTP enregistrent leurs résultats dans le même SQLite que Python e
 Ajouter `?details=true` au lancement, à la consultation ou à la relance pour obtenir les séries, les essais et la provenance détaillée. Pour un backtest, le frontend peut tracer `result.nav`, `result.weights` et `result.analytics.drawdown`. Les métriques sont dans `summary.metrics` et les avertissements dans `warnings`.
 Les statuts `422`, `404` et `409` indiquent respectivement une entrée ou charge invalide, une ressource inconnue et un conflit de test final.
 
-Un seul calcul s’exécute à la fois. Une requête concurrente de calcul reçoit `429` avec `Retry-After`. Les lectures et brouillons restent accessibles. L’API borne notamment les univers à 20 actifs, la période avec préchauffage à 9 150 jours et les recherches à 64 essais, avec un budget cumulé pour simulations, réoptimisations et bootstrap.
+Un seul calcul s’exécute à la fois. Une requête concurrente de calcul reçoit `429` avec `Retry-After`. Les lectures et brouillons restent accessibles. L’API borne notamment les univers à 20 actifs, la période avec préchauffage à 9 150 jours et les recherches sur espace de paramètres à 64 essais (jusqu’à 100 000 candidats vectoriels en `method: "auto"` sur grille d’allocations), avec un budget cumulé pour simulations, réoptimisations et bootstrap.
 
 </details>
 
