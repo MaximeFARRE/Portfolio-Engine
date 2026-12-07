@@ -301,3 +301,51 @@ def test_cli_freezes_existing_trials_without_repeating_grid(market_prices, resea
     frozen = json.loads(capsys.readouterr().out)
     assert frozen["parent_id"] == saved["id"] and "result" not in frozen
     assert all(end == "2021-12-31" for _, _, end in calls)
+
+
+def test_auto_custom_n_trials_and_iterative_local_search(market_prices, research_db):
+    from portfolio_engine.api_models import SearchConfig, check_workload
+    from portfolio_engine.strategy_lab.strategy_optimization import search_strategies
+
+    dates = pd.bdate_range("2019-01-01", "2021-12-31")
+    t = np.arange(len(dates))
+    # Asset A strictly dominates on CAGR with smooth positive drift; optimum is 100% A.
+    prices = pd.DataFrame({
+        "A": 100 * np.exp(0.0012 * t + 0.002 * np.sin(t)),
+        "B": 100 * np.exp(0.0005 * t + 0.002 * np.cos(t)),
+        "C": 100 * np.exp(0.0002 * t + 0.002 * np.sin(2 * t)),
+        "D": 100 * np.exp(0.0001 * t + 0.002 * np.cos(2 * t)),
+        "E": 100 * np.exp(0.0000 * t + 0.002 * np.sin(3 * t)),
+    }, index=dates)
+    market_prices(prices)
+    base = {"initial_weights": dict.fromkeys("ABCDE", 0.2), "currency": "USD",
+            "rebalance": "quarterly", "fee_rate": 0.0006}
+    periods = {"research": ["2019-01-01", "2019-12-31"],
+               "validation": ["2020-01-01", "2020-12-31"],
+               "test": ["2021-01-01", "2021-12-31"]}
+    # step=0.10 over 5 assets has C(14, 4) = 1001 allocations > n_trials=25, forcing sampling + iterative local search.
+    study = search_strategies(
+        base, {}, periods, allocation={"step": 0.1}, objectives=["cagr"],
+        method="auto", n_trials=25, seed=0, protocol="auto-local-search",
+    )
+    assert study["screened_candidates"] > 25
+    winner = study["trials"][study["selected"]]
+    assert winner["parameters"]["initial_weights.A"] == pytest.approx(1.0)
+    assert winner["validation"]["fees"] > 0
+
+    with pytest.raises(ValueError, match="positive n_trials"):
+        search_strategies(base, {}, periods, allocation={"step": 0.5}, method="auto", n_trials=0)
+
+    # API workload accepts high screening budget (e.g. 50,000) for auto without hitting Optuna/BT limits.
+    cfg = SearchConfig.model_validate({
+        "base_config": base, "allocation": {"step": 0.05}, "method": "auto", "n_trials": 50000,
+        "periods": {"research": ["2015-01-01", "2020-12-31"],
+                    "validation": ["2021-01-01", "2023-12-31"],
+                    "test": ["2024-01-01", "2024-12-31"]},
+    })
+    check_workload(cfg)
+    with pytest.raises(ValueError, match="omit n_trials"):
+        check_workload(SearchConfig.model_validate({
+            "base_config": base, "allocation": {"step": 0.5}, "method": "grid", "n_trials": 10,
+            "periods": periods,
+        }))

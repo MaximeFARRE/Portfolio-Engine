@@ -45,6 +45,38 @@ __all__ = [
 ]
 
 
+_FX_RATES: dict[tuple[str, str], tuple[str, str, float]] = {
+    ("USD", "EUR"): ("FRANKFURTER_ECB_EURUSD_D", "div", 1.0),
+    ("EUR", "USD"): ("FRANKFURTER_ECB_EURUSD_D", "mul", 1.0),
+    ("GBP", "EUR"): ("FRANKFURTER_ECB_EURGBP_D", "div", 1.0),
+    ("GBp", "EUR"): ("FRANKFURTER_ECB_EURGBP_D", "div", 100.0),
+    ("EUR", "GBP"): ("FRANKFURTER_ECB_EURGBP_D", "mul", 1.0),
+}
+_PROXY_VALUE_KINDS = {
+    "index level",
+    "compounded overnight index",
+    "reconstructed euro fund index level",
+    "gold reference price",
+}
+_FUND_NAV_VALUE_KINDS = {"adjusted fund NAV level"}
+
+
+def _fx_spec(source_currency, target_currency):
+    """Return (fx_series_id, op, divisor) when a documented daily ECB FX rate exists."""
+    if not source_currency or source_currency == target_currency:
+        return None
+    spec = _FX_RATES.get((source_currency, target_currency))
+    if spec is None:
+        return None
+    try:
+        fx_info = metadata(spec[0])
+    except KeyError:
+        return None
+    if fx_info.get("frequency") != "D":
+        return None
+    return spec
+
+
 @dataclass
 class MarketInputs:
     """One locally frozen panel and the source contract used to read it."""
@@ -55,6 +87,7 @@ class MarketInputs:
     calendar_verified: bool = False
     calendar_policy: str = "strict"
     calendar_exclusions: dict | None = None
+    fx: dict[str, tuple[str, str, float]] | None = None
 
     def window(self, start, end):
         levels = self.levels.loc[start:end]
@@ -68,9 +101,9 @@ class MarketInputs:
         digest = sha256(repr(list(self.fields.items())).encode())
         digest.update(pd.util.hash_pandas_object(history, index=True).to_numpy().tobytes())
         digest.update(str(levels.index[0].date()).encode())
-        return {"series": self.series, "price_fields": self.fields,
-                "index_proxy": any(info.get("value_kind") == "index level"
-                                   for info in self.series.values()),
+        info = {"series": self.series, "price_fields": self.fields,
+                "index_proxy": any(item.get("value_kind") in _PROXY_VALUE_KINDS
+                                   for item in self.series.values()),
                 "input_hash_sha256": digest.hexdigest(),
                 "coverage": {"first": levels.index[0].date().isoformat(),
                              "last": levels.index[-1].date().isoformat(),
@@ -80,6 +113,12 @@ class MarketInputs:
                                           else "common observed sessions; completeness unverified"),
                              "calendar_policy": self.calendar_policy,
                              "calendar_exclusions": self.calendar_exclusions}}
+        if self.fx:
+            info["fx_conversions"] = {
+                name: {"series_id": fx_id, "op": op, "divisor": divisor}
+                for name, (fx_id, op, divisor) in self.fx.items()
+            }
+        return info
 
     def read(self, start, end, expected_sessions=None):
         ids = [name for name, field in self.fields.items() if field == "value"]
@@ -91,6 +130,31 @@ class MarketInputs:
             if field not in prices:
                 raise ValueError(f"Qualified price field {field!r} is missing for {name}")
             frames.append(prices[field].rename(name))
+        if self.fx:
+            fx_cache = {}
+            for fx_id, _, _ in self.fx.values():
+                if fx_id not in fx_cache:
+                    rate = get(fx_id, start=start, end=end).rename(fx_id)
+                    if rate.isna().any() or (rate <= 0).any():
+                        raise ValueError(f"FX rate {fx_id} must be finite and positive")
+                    fx_cache[fx_id] = rate
+            converted = []
+            for frame in frames:
+                name = frame.name
+                if name in self.fx:
+                    fx_id, op, divisor = self.fx[name]
+                    if self.calendar_policy == "intersection":
+                        if frame.isna().any():
+                            raise ValueError("Observed price values must not be missing")
+                        common = frame.index.intersection(fx_cache[fx_id].index)
+                        raw, fx_val = frame.loc[common], fx_cache[fx_id].loc[common]
+                    else:
+                        raw, fx_val = frame, fx_cache[fx_id].reindex(frame.index)
+                    series = ((raw / divisor) / fx_val) if op == "div" else ((raw / divisor) * fx_val)
+                    converted.append(series.rename(name))
+                else:
+                    converted.append(frame)
+            frames = converted
         levels = pd.concat(frames, axis=1).loc[:, list(self.fields)].sort_index()
         exclusions = None
         if self.calendar_policy == "intersection":
@@ -108,7 +172,7 @@ class MarketInputs:
         if calendar is not None and not levels.index.equals(calendar):
             raise ValueError(f"Prices do not match the expected sessions in {start} to {end}")
         return MarketInputs(levels, self.series, self.fields, calendar is not None,
-                            self.calendar_policy, exclusions)
+                            self.calendar_policy, exclusions, self.fx)
 
 
 def session_calendar(expected_sessions, start, end):
@@ -137,17 +201,26 @@ def validate_levels(levels):
 def _market_field(name, info, currency, allow_index_proxy):
     """Qualify the exact field used by both inspection and simulation."""
     total_return = {"total return", "net total return", "gross total return"}
-    if info.get("currency") != currency:
+    source_currency = info.get("currency")
+    if source_currency != currency and _fx_spec(source_currency, currency) is None:
         raise ValueError(f"Currency missing or different for {name}")
     if info.get("frequency") != "D":
         raise ValueError(f"Daily frequency not verified for {name}")
     details = info.get("metadata") or {}
-    if info.get("value_kind") == "index level":
-        if (info.get("adjustment") or "").strip().lower() not in total_return:
+    value_kind = info.get("value_kind")
+    if value_kind in _FUND_NAV_VALUE_KINDS:
+        return "value"
+    if value_kind == "index level":
+        adj = (info.get("adjustment") or "").strip().lower()
+        if adj not in total_return and not any(adj.startswith(f"{prefix},") for prefix in total_return):
             raise ValueError(f"Total-return index convention not verified for {name}")
         if not allow_index_proxy:
             raise ValueError(f"{name} is an index; enable index proxy explicitly")
         return "close" if info.get("kind") == "market" else "value"
+    if value_kind in _PROXY_VALUE_KINDS:
+        if not allow_index_proxy:
+            raise ValueError(f"{name} is a reference proxy; enable index proxy explicitly")
+        return "value"
     if info.get("kind") == "market":
         if details.get("adjusted_close") in total_return | {"split and dividend adjusted"}:
             return "adjusted_close"
@@ -309,16 +382,24 @@ def load_market_inputs(assets, start, end, currency, benchmark=None, allow_index
     ids = list(dict.fromkeys([*assets, *([benchmark] if benchmark else [])]))
     series = {name: metadata(name) for name in ids}
     fields = {name: _market_field(name, info, currency, allow_index_proxy) for name, info in series.items()}
+    fx = {}
+    for name, info in series.items():
+        spec = _fx_spec(info.get("currency"), currency)
+        if spec is not None:
+            fx[name] = spec
     report = health()
     for name, info in series.items():
         rows = report.loc[report["series_id"] == name]
         if len(rows) != 1:
             raise ValueError(f"Data quality status unavailable for {name}")
         row = rows.iloc[0]
-        info["data_quality"] = {"issues": row["issues"], "stale": bool(row["stale"]),
-                                "last_sync_status": row["last_sync_status"]}
+        issues = None if pd.isna(row["issues"]) else row["issues"]
+        sync_status = None if pd.isna(row["last_sync_status"]) else row["last_sync_status"]
+        info["data_quality"] = {"issues": issues, "stale": bool(row["stale"]),
+                                "last_sync_status": sync_status}
         notes = [note for note in (row["issues"], (info.get("metadata") or {}).get("quality"))
                  if isinstance(note, str) and note.strip()]
         if notes:
             info["data_quality"]["warning"] = f"{name}: {'; '.join(notes)}"
-    return MarketInputs(pd.DataFrame(), series, fields, calendar_policy=calendar_policy).read(start, end, expected_sessions)
+    return MarketInputs(pd.DataFrame(), series, fields, calendar_policy=calendar_policy,
+                        fx=fx or None).read(start, end, expected_sessions)

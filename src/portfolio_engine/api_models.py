@@ -204,7 +204,7 @@ class SearchOptions(Input):
     objectives: Annotated[list[Literal[*DIRECTIONS]], Field(min_length=1, max_length=len(DIRECTIONS))] | None = None
     constraints: Annotated[list[MetricConstraint], Field(max_length=16)] | None = None
     method: Literal["grid", "optuna", "auto"] = "grid"
-    n_trials: Annotated[int, Field(ge=1, le=10000)] | None = None
+    n_trials: Annotated[int, Field(ge=1, le=100000)] | None = None
     seed: Annotated[int, Field(ge=0, lt=2**32)] = 0
     risk_free: RiskFree = 0.0
     annualization: Annualization = 252
@@ -378,15 +378,17 @@ def _check_choice_types(space):
 def _check_study(config: SearchConfig | ValidateConfig):
     validating = isinstance(config, ValidateConfig)
     options = (config.search or SearchOptions()) if validating else config
-    if (options.method == "optuna") != (options.n_trials is not None):
-        raise ValueError("Provide n_trials exactly when using Optuna")
+    if options.method == "optuna" and options.n_trials is None:
+        raise ValueError("Provide n_trials when using Optuna")
+    if options.method == "grid" and options.n_trials is not None:
+        raise ValueError("Grid evaluates the complete space; omit n_trials")
     if config.allocation:
         base = config.base_config
         if config.space or base.strategy or base.allocation_optimizer or base.rebalance not in {"monthly", "quarterly", "yearly"}:
             raise ValueError("Allocation search requires fixed weights, periodic rebalancing and an empty space")
         count = (32 * (len(options.objectives or ["sharpe"]) + len(config.profiles or {}) + (len(options.objectives or []) > 1)) if options.method == "auto" else
                  len(allocation_grid(list(base.initial_weights), config.allocation.model_dump(exclude_none=True), node_limit=200_000)))
-        trials = options.n_trials or count
+        trials = count if options.method == "auto" else (options.n_trials or count)
         max_trials = 10000
     else:
         if config.profiles:
@@ -410,10 +412,11 @@ def _check_study(config: SearchConfig | ValidateConfig):
     _check_choice_types(config.space)
     days = _days(periods.research[0], periods.test[1], config.base_config.warmup_start)
     if options.method == "auto":
+        screen_budget = options.n_trials or 3000
         folds = 1
         if validating and config.walk_forward:
             folds += _days(*periods.validation) // config.walk_forward.test_size
-        if 3000 * days * folds > 30_000_000:
+        if screen_budget * days * folds > 500_000_000:
             raise ValueError("Study exceeds the local vector screening budget")
     evaluations = 2 * trials + 1
     if validating:

@@ -183,3 +183,64 @@ def test_inspect_market_reuses_qualification_without_reading_prices(market_price
     cli.main()
     assert json.loads(capsys.readouterr().out)["items"][0]["field"] == "adjusted_close"
     assert calls == []
+
+
+def test_fx_conversion_and_documented_fde_qualifications(store):
+    from financial_data.database import write_observations, write_prices, write_series
+
+    write_series({"series_id": "FRANKFURTER_ECB_EURUSD_D", "name": "EUR/USD", "kind": "macro",
+                  "provider": "frankfurter", "provider_code": "EURUSD", "currency": "USD",
+                  "frequency": "D", "value_kind": "reference exchange rate"})
+    write_series({"series_id": "FRANKFURTER_ECB_EURGBP_D", "name": "EUR/GBP", "kind": "macro",
+                  "provider": "frankfurter", "provider_code": "EURGBP", "currency": "GBP",
+                  "frequency": "D", "value_kind": "reference exchange rate"})
+    write_series({"series_id": "USD_ETF", "name": "US ETF", "kind": "market", "provider": "yahoo",
+                  "provider_code": "USD_ETF", "currency": "USD", "frequency": "D",
+                  "value_kind": "price", "adjustment": "split-adjusted",
+                  "metadata": {"adjusted_close": "split and dividend adjusted"}})
+    write_series({"series_id": "GBP_PENCE", "name": "UK Pence ETF", "kind": "market", "provider": "yahoo",
+                  "provider_code": "GBP_PENCE", "currency": "GBp", "frequency": "D",
+                  "value_kind": "price", "adjustment": "split-adjusted",
+                  "metadata": {"adjusted_close": "split and dividend adjusted"}})
+    write_series({"series_id": "AMUNDI_NAV", "name": "Amundi NAV", "kind": "macro", "provider": "amundi",
+                  "provider_code": "AMUNDI_NAV", "currency": "EUR", "frequency": "D",
+                  "value_kind": "adjusted fund NAV level"})
+    write_series({"series_id": "HEDGED_IDX", "name": "Hedged Index", "kind": "macro", "provider": "msci",
+                  "provider_code": "HEDGED_IDX", "currency": "EUR", "frequency": "D",
+                  "value_kind": "index level", "adjustment": "net total return, 100% hedged to EUR"})
+    write_series({"series_id": "CHF_ETF", "name": "CHF ETF", "kind": "market", "provider": "yahoo",
+                  "provider_code": "CHF_ETF", "currency": "CHF", "frequency": "D",
+                  "value_kind": "price", "adjustment": "split-adjusted",
+                  "metadata": {"adjusted_close": "split and dividend adjusted"}})
+
+    write_observations([
+        {"series_id": "FRANKFURTER_ECB_EURUSD_D", "observation_date": "2024-01-02", "value": 1.10, "fetched_at": "2024-01-05T00:00:00Z"},
+        {"series_id": "FRANKFURTER_ECB_EURUSD_D", "observation_date": "2024-01-03", "value": 1.00, "fetched_at": "2024-01-05T00:00:00Z"},
+        {"series_id": "FRANKFURTER_ECB_EURGBP_D", "observation_date": "2024-01-02", "value": 0.80, "fetched_at": "2024-01-05T00:00:00Z"},
+        {"series_id": "FRANKFURTER_ECB_EURGBP_D", "observation_date": "2024-01-03", "value": 0.80, "fetched_at": "2024-01-05T00:00:00Z"},
+        {"series_id": "AMUNDI_NAV", "observation_date": "2024-01-02", "value": 100.0, "fetched_at": "2024-01-05T00:00:00Z"},
+        {"series_id": "AMUNDI_NAV", "observation_date": "2024-01-03", "value": 102.0, "fetched_at": "2024-01-05T00:00:00Z"},
+        {"series_id": "HEDGED_IDX", "observation_date": "2024-01-02", "value": 50.0, "fetched_at": "2024-01-05T00:00:00Z"},
+        {"series_id": "HEDGED_IDX", "observation_date": "2024-01-03", "value": 51.0, "fetched_at": "2024-01-05T00:00:00Z"},
+    ])
+    write_prices([
+        {"series_id": "USD_ETF", "session_date": "2024-01-02", "close": 110.0, "adjusted_close": 110.0, "fetched_at": "2024-01-05T00:00:00Z"},
+        {"series_id": "USD_ETF", "session_date": "2024-01-03", "close": 110.0, "adjusted_close": 110.0, "fetched_at": "2024-01-05T00:00:00Z"},
+        {"series_id": "GBP_PENCE", "session_date": "2024-01-02", "close": 8000.0, "adjusted_close": 8000.0, "fetched_at": "2024-01-05T00:00:00Z"},
+        {"series_id": "GBP_PENCE", "session_date": "2024-01-03", "close": 8000.0, "adjusted_close": 8000.0, "fetched_at": "2024-01-05T00:00:00Z"},
+    ])
+
+    inputs = data.load_market_inputs(
+        ["USD_ETF", "GBP_PENCE", "AMUNDI_NAV", "HEDGED_IDX"],
+        "2024-01-02", "2024-01-03", "EUR", allow_index_proxy=True,
+    )
+    # USD_ETF stays 110 USD while EUR/USD drops 1.10 -> 1.00 => EUR value rises 100 -> 110 (+10% FX gain).
+    assert inputs.levels["USD_ETF"].tolist() == pytest.approx([100.0, 110.0])
+    # GBP_PENCE is 8000 pence = 80 GBP / 0.80 EURGBP = 100 EUR.
+    assert inputs.levels["GBP_PENCE"].tolist() == pytest.approx([100.0, 100.0])
+    assert inputs.levels["AMUNDI_NAV"].tolist() == pytest.approx([100.0, 102.0])
+    assert inputs.levels["HEDGED_IDX"].tolist() == pytest.approx([50.0, 51.0])
+    prov = inputs.provenance("2024-01-02", "2024-01-03")
+    assert set(prov["fx_conversions"]) == {"USD_ETF", "GBP_PENCE"}
+    with pytest.raises(ValueError, match="Currency missing or different"):
+        data.load_market_inputs(["CHF_ETF"], "2024-01-02", "2024-01-03", "EUR")

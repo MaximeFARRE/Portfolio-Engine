@@ -15,3 +15,5 @@ frontend/dist/
 frontend/*.tsbuildinfo
 frontend/test-results/
 frontend/playwright-report/
+optimizer_universe.csv
+v4_*.csv
