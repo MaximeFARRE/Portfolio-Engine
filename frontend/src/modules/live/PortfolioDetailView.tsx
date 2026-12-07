@@ -13,6 +13,7 @@ import { Panel } from "../../ui/Panel";
 import { SeriesSearch } from "../../ui/SeriesSearch";
 import { TimeSeriesChart } from "../../ui/TimeSeriesChart";
 import { CompositionTab } from "./CompositionTab";
+import { SignalsTab } from "./SignalsTab";
 import {
   MANAGEMENT_TYPE_LABELS,
   STATUS_BADGE_META,
@@ -22,7 +23,7 @@ import {
   todayIso,
 } from "./model";
 
-type SubTab = "factsheet" | "composition" | "rebalances";
+type SubTab = "factsheet" | "composition" | "signals" | "rebalances";
 
 export function PortfolioDetailView({
   detail,
@@ -221,6 +222,13 @@ export function PortfolioDetailView({
         </button>
         <button
           type="button"
+          className={`tab ${tab === "signals" ? "active" : ""}`}
+          onClick={() => setTab("signals")}
+        >
+          Signaux &amp; Indicateurs
+        </button>
+        <button
+          type="button"
           className={`tab ${tab === "rebalances" ? "active" : ""}`}
           onClick={() => setTab("rebalances")}
         >
@@ -229,6 +237,9 @@ export function PortfolioDetailView({
       </div>
 
       {tab === "composition" && <CompositionTab portfolioId={portfolio.id} />}
+      {tab === "signals" && (
+        <SignalsTab portfolioId={portfolio.id} onPortfolioChanged={onReload} />
+      )}
 
       {tab === "factsheet" && (
         <div className="stack" style={{ gap: 16 }}>
