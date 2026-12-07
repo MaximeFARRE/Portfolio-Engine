@@ -64,7 +64,7 @@ class SeriesPage(BaseModel):
 
 
 class DataRefreshRequest(Input):
-    due_only: bool = False
+    due_only: bool = True
 
 
 class DataRefreshError(BaseModel):
@@ -391,7 +391,7 @@ def create_app(store: ExperimentStore | None = None) -> FastAPI:
 
     @api.post("/data/refresh", status_code=202, tags=["Data"])
     def start_data_refresh(request: DataRefreshRequest | None = None) -> DataRefreshStatus:
-        due_only = request.due_only if request is not None else False
+        due_only = request.due_only if request is not None else True
         with refresh_lock:
             if refresh_state["status"] == "running":
                 return DataRefreshStatus.model_validate(refresh_state)

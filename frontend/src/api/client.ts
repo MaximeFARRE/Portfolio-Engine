@@ -187,5 +187,5 @@ export const getTerminalIndicator = (
 export const getDataRefreshStatus = (signal?: AbortSignal) =>
   request<DataRefreshStatus>("/api/v1/data/refresh", { signal });
 
-export const startDataRefresh = (dueOnly = false) =>
+export const startDataRefresh = (dueOnly = true) =>
   request<DataRefreshStatus>("/api/v1/data/refresh", { body: { due_only: dueOnly } });

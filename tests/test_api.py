@@ -520,16 +520,17 @@ def test_data_refresh_endpoints_lifecycle_and_cache_clear(client, monkeypatch):
     monkeypatch.setattr(data, "refresh_all", fake_refresh)
     monkeypatch.setattr(terminal_store, "clear_cache", tracked_clear)
 
-    first = client.post(f"{API}/data/refresh", json={"due_only": False})
+    first = client.post(f"{API}/data/refresh")
     assert first.status_code == 202
     assert first.json()["status"] == "running"
+    assert first.json()["due_only"] is True
     assert started.wait(timeout=2)
 
     # Duplicate trigger while running returns the active job without starting a second run.
-    second = client.post(f"{API}/data/refresh", json={"due_only": True})
+    second = client.post(f"{API}/data/refresh", json={"due_only": False})
     assert second.status_code == 202
     assert second.json()["status"] == "running"
-    assert calls == [False]
+    assert calls == [True]
 
     release.set()
     assert cache_cleared.wait(timeout=2)

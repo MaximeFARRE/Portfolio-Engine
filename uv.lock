@@ -556,7 +556,7 @@ wheels = [
 [[package]]
 name = "financial-data-engine"
 version = "0.1.0"
-source = { git = "https://github.com/MaximeFARRE/Financial-Data-Engine.git?tag=v0.1.0#2351556ffe25a22b72c84fa2673edea991cb45de" }
+source = { git = "https://github.com/MaximeFARRE/Financial-Data-Engine.git?branch=main#2a5b0fd9dcc92c693bbb8c247e35a1f7fa4516bd" }
 dependencies = [
     { name = "duckdb" },
     { name = "openpyxl" },
@@ -1327,7 +1327,7 @@ requires-dist = [
     { name = "cvxpy-base", specifier = ">=1.9,<2" },
     { name = "fastapi", specifier = ">=0.115,<1" },
     { name = "ffn", specifier = "==1.4.1" },
-    { name = "financial-data-engine", git = "https://github.com/MaximeFARRE/Financial-Data-Engine.git?tag=v0.1.0" },
+    { name = "financial-data-engine", git = "https://github.com/MaximeFARRE/Financial-Data-Engine.git?branch=main" },
     { name = "numpy", specifier = ">=2.0" },
     { name = "optuna", specifier = "==4.9.0" },
     { name = "pandas", specifier = ">=2.1" },

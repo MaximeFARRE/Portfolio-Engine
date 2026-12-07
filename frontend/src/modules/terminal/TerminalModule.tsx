@@ -144,7 +144,7 @@ export function TerminalModule({
 
   const handleRefreshData = () => {
     setRefreshError(null);
-    startDataRefresh(false)
+    startDataRefresh(true)
       .then((next) => {
         prevRefreshState.current = next.status;
         setRefreshStatus(next);
@@ -229,9 +229,9 @@ export function TerminalModule({
                 className="term-refresh-meta"
                 title={failedPreview || undefined}
               >
-                {refreshStatus.succeeded}/{refreshStatus.total} séries
-                {refreshStatus.rows_new > 0 ? ` (+${refreshStatus.rows_new} obs.)` : ""}
-                {refreshStatus.failed > 0 ? ` · ${refreshStatus.failed} erreur${refreshStatus.failed > 1 ? "s" : ""}` : ""}
+                {refreshStatus.total === 0
+                  ? "Toutes les séries sont déjà à jour"
+                  : `${refreshStatus.succeeded}/${refreshStatus.total} séries${refreshStatus.rows_new > 0 ? ` (+${refreshStatus.rows_new} obs.)` : ""}${refreshStatus.failed > 0 ? ` · ${refreshStatus.failed} erreur${refreshStatus.failed > 1 ? "s" : ""}` : ""}`}
               </span>
             )}
             <button
@@ -239,7 +239,7 @@ export function TerminalModule({
               className="btn"
               disabled={isRefreshingData}
               onClick={handleRefreshData}
-              title="Synchroniser toutes les séries enregistrées dans Financial Data Engine"
+              title="Synchroniser les séries dues ou en erreur dans Financial Data Engine"
             >
               <RefreshCw size={13} className={isRefreshingData ? "term-spin" : undefined} />
               {isRefreshingData ? "Actualisation en cours…" : "Actualiser les données"}
