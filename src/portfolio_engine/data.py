@@ -40,6 +40,7 @@ __all__ = [
     "search_series",
     "status",
     "refresh",
+    "refresh_all",
     "sync_vintage",
     "inspect_market",
 ]
@@ -403,3 +404,30 @@ def load_market_inputs(assets, start, end, currency, benchmark=None, allow_index
             info["data_quality"]["warning"] = f"{name}: {'; '.join(notes)}"
     return MarketInputs(pd.DataFrame(), series, fields, calendar_policy=calendar_policy,
                         fx=fx or None).read(start, end, expected_sessions)
+
+
+def refresh_all(*, due_only: bool = False) -> dict:
+    """Delegate a full or due-only synchronization to Financial Data Engine and summarize results."""
+    results = refresh(due_only=due_only)
+    succeeded = 0
+    failed = 0
+    rows_new = 0
+    errors: list[dict[str, str]] = []
+    for item in results:
+        if item.get("status") == "success":
+            succeeded += 1
+            rows_new += int(item.get("rows_new") or 0)
+        else:
+            failed += 1
+            errors.append({
+                "series_id": str(item.get("series_id") or ""),
+                "error": str(item.get("error") or "Unknown sync error"),
+            })
+    return {
+        "due_only": due_only,
+        "total": len(results),
+        "succeeded": succeeded,
+        "failed": failed,
+        "rows_new": rows_new,
+        "errors": errors,
+    }

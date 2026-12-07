@@ -1,9 +1,10 @@
 """Local REST access to financial data and recorded Strategy Lab calculations."""
 
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from typing import Annotated, Literal
 import sqlite3
-from threading import BoundedSemaphore
+from threading import BoundedSemaphore, Lock, Thread
 
 from fastapi import APIRouter, FastAPI, HTTPException, Query, Response
 from fastapi.exceptions import RequestValidationError
@@ -25,6 +26,7 @@ from portfolio_engine.strategy_lab.runs import KINDS, ExperimentStore, ProtocolC
 from portfolio_engine.strategy_lab.strategies import STRATEGIES, describe_strategy
 from portfolio_engine.strategy_lab.validation import strategy_robustness
 from portfolio_engine.terminal import get_catalog, get_indicator_detail, get_view
+from portfolio_engine.terminal import store as terminal_store
 from portfolio_engine.terminal.calc import PERIOD_ORDER
 from portfolio_engine.terminal.contracts import (
     GeoMode,
@@ -59,6 +61,28 @@ class SeriesInfo(BaseModel):
 class SeriesPage(BaseModel):
     items: list[SeriesInfo]
     next_offset: int | None
+
+
+class DataRefreshRequest(Input):
+    due_only: bool = False
+
+
+class DataRefreshError(BaseModel):
+    series_id: str
+    error: str
+
+
+class DataRefreshStatus(BaseModel):
+    status: Literal["idle", "running", "completed", "failed"]
+    due_only: bool = False
+    started_at: str | None = None
+    finished_at: str | None = None
+    total: int = 0
+    succeeded: int = 0
+    failed: int = 0
+    rows_new: int = 0
+    errors: list[DataRefreshError] = Field(default_factory=list)
+    message: str | None = None
 
 
 class StrategyFamily(BaseModel):
@@ -309,7 +333,34 @@ def create_app(store: ExperimentStore | None = None) -> FastAPI:
     registry = store if store is not None else ExperimentStore()
     # Python 3.12 warning capture is process-global. Keep one engine run at a time.
     calculations = BoundedSemaphore(1)
+    refresh_lock = Lock()
+    refresh_state: dict = DataRefreshStatus(status="idle").model_dump()
     api = APIRouter(prefix="/api/v1")
+
+    def _run_refresh(due_only: bool) -> None:
+        try:
+            summary = data.refresh_all(due_only=due_only)
+        except Exception as exc:
+            with refresh_lock:
+                refresh_state.update({
+                    "status": "failed",
+                    "finished_at": datetime.now(timezone.utc).isoformat(),
+                    "message": str(exc) or type(exc).__name__,
+                })
+        else:
+            with refresh_lock:
+                refresh_state.update({
+                    "status": "completed",
+                    "finished_at": datetime.now(timezone.utc).isoformat(),
+                    "total": summary["total"],
+                    "succeeded": summary["succeeded"],
+                    "failed": summary["failed"],
+                    "rows_new": summary["rows_new"],
+                    "errors": summary["errors"][:50],
+                    "message": None,
+                })
+        finally:
+            terminal_store.clear_cache()
 
     @contextmanager
     def calculation_slot():
@@ -332,6 +383,27 @@ def create_app(store: ExperimentStore | None = None) -> FastAPI:
     @api.get("/series/{series_id}", tags=["Data"])
     def series_info(series_id: Name) -> SeriesInfo:
         return data.metadata(series_id)
+
+    @api.get("/data/refresh", tags=["Data"])
+    def data_refresh_status() -> DataRefreshStatus:
+        with refresh_lock:
+            return DataRefreshStatus.model_validate(refresh_state)
+
+    @api.post("/data/refresh", status_code=202, tags=["Data"])
+    def start_data_refresh(request: DataRefreshRequest | None = None) -> DataRefreshStatus:
+        due_only = request.due_only if request is not None else False
+        with refresh_lock:
+            if refresh_state["status"] == "running":
+                return DataRefreshStatus.model_validate(refresh_state)
+            refresh_state.clear()
+            refresh_state.update(DataRefreshStatus(
+                status="running",
+                due_only=due_only,
+                started_at=datetime.now(timezone.utc).isoformat(),
+            ).model_dump())
+            snapshot = DataRefreshStatus.model_validate(refresh_state)
+        Thread(target=_run_refresh, args=(due_only,), daemon=True, name="fde-refresh").start()
+        return snapshot
 
     @api.get("/strategy-families", tags=["Discovery"])
     def strategy_families() -> list[StrategyFamily]:

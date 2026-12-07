@@ -904,9 +904,35 @@ details.panel > summary span {
 
 .term-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 12px;
+}
+
+.term-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.term-refresh-meta {
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes term-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.term-spin {
+  animation: term-spin 1s linear infinite;
 }
 
 .term-title {

@@ -4,6 +4,7 @@ export type Experiment = components["schemas"]["Experiment"];
 export type Family = components["schemas"]["StrategyFamily"];
 export type SeriesInfo = components["schemas"]["SeriesInfo"];
 export type SeriesPage = components["schemas"]["SeriesPage"];
+export type DataRefreshStatus = components["schemas"]["DataRefreshStatus"];
 export type Backtest = components["schemas"]["BacktestConfig"];
 export type Strategy = components["schemas"]["StrategySpec"];
 export type Draft = components["schemas"]["StrategyDraft"];
@@ -182,3 +183,9 @@ export const getTerminalIndicator = (
     `/api/v1/terminal/indicators/${encodeURIComponent(indicatorId)}?period=${encodeURIComponent(period)}`,
     { signal },
   );
+
+export const getDataRefreshStatus = (signal?: AbortSignal) =>
+  request<DataRefreshStatus>("/api/v1/data/refresh", { signal });
+
+export const startDataRefresh = (dueOnly = false) =>
+  request<DataRefreshStatus>("/api/v1/data/refresh", { body: { due_only: dueOnly } });
