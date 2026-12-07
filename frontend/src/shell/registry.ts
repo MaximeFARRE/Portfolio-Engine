@@ -1,5 +1,6 @@
 import type { ComponentType } from "react";
 import {
+  Briefcase,
   CandlestickChart,
   FlaskConical,
   Globe2,
@@ -7,6 +8,7 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import { LabModule } from "../modules/lab/LabModule";
+import { LiveModule } from "../modules/live/LiveModule";
 import { OptimizerModule } from "../modules/optimizer/OptimizerModule";
 import { EconomicsModule, MarketsModule, OverviewModule } from "../modules/terminal/TerminalModule";
 
@@ -64,6 +66,14 @@ export const MODULES: ModuleDef[] = [
     group: "STRATEGY LAB",
     icon: SlidersHorizontal,
     Component: OptimizerModule,
+  },
+  {
+    id: "live",
+    hash: "portefeuilles",
+    label: "Portefeuilles",
+    group: "GESTION",
+    icon: Briefcase,
+    Component: LiveModule,
   },
 ];
 

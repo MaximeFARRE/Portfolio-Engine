@@ -397,6 +397,95 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/live/portfolios": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Live Portfolios */
+        get: operations["list_live_portfolios_api_v1_live_portfolios_get"];
+        put?: never;
+        /** Create Live Portfolio */
+        post: operations["create_live_portfolio_api_v1_live_portfolios_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/live/portfolios/{portfolio_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Live Portfolio */
+        get: operations["get_live_portfolio_api_v1_live_portfolios__portfolio_id__get"];
+        put?: never;
+        post?: never;
+        /** Delete Live Portfolio */
+        delete: operations["delete_live_portfolio_api_v1_live_portfolios__portfolio_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update Live Portfolio */
+        patch: operations["update_live_portfolio_api_v1_live_portfolios__portfolio_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/live/portfolios/{portfolio_id}/rebalances": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Rebalance Live Portfolio */
+        post: operations["rebalance_live_portfolio_api_v1_live_portfolios__portfolio_id__rebalances_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/live/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Refresh Live Portfolios */
+        post: operations["refresh_live_portfolios_api_v1_live_refresh_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/live/funds/{series_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Live Fund Metadata */
+        get: operations["get_live_fund_metadata_api_v1_live_funds__series_id__get"];
+        /** Put Live Fund Metadata */
+        put: operations["put_live_fund_metadata_api_v1_live_funds__series_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -584,6 +673,20 @@ export interface components {
             /** Assumption */
             assumption?: string | null;
         };
+        /**
+         * CalendarReturnRow
+         * @description Annual return row for factsheet display.
+         */
+        CalendarReturnRow: {
+            /** Year */
+            year: number;
+            /** Net Return */
+            net_return: number;
+            /** Gross Return */
+            gross_return: number;
+            /** Benchmark Return */
+            benchmark_return?: number | null;
+        };
         /** CatalogIndicator */
         CatalogIndicator: {
             /** Id */
@@ -671,6 +774,57 @@ export interface components {
             test: string[];
             /** Train Ratio */
             train_ratio: number;
+        };
+        /**
+         * CreatePortfolioRequest
+         * @description Create a new live strategy portfolio with its initial allocation.
+         */
+        CreatePortfolioRequest: {
+            /** Name */
+            name: string;
+            /**
+             * Management Type
+             * @enum {string}
+             */
+            management_type: "classic" | "benchmarked" | "profiled";
+            /** Lineup */
+            lineup?: string | null;
+            /** Profile Label */
+            profile_label?: string | null;
+            /**
+             * Currency
+             * @default EUR
+             */
+            currency: string;
+            /** Inception Date */
+            inception_date: string;
+            /**
+             * Initial Nav
+             * @default 100
+             */
+            initial_nav: number;
+            /**
+             * Management Fee Bps
+             * @default 0
+             */
+            management_fee_bps: number;
+            /**
+             * Transaction Fee Bps
+             * @default 0
+             */
+            transaction_fee_bps: number;
+            /** Benchmark Id */
+            benchmark_id?: string | null;
+            /** Signal Rule Id */
+            signal_rule_id?: string | null;
+            /** Indicator Ids */
+            indicator_ids?: string[];
+            /** Drift Threshold Bps */
+            drift_threshold_bps?: number | null;
+            /** Notes */
+            notes?: string | null;
+            /** Initial Holdings */
+            initial_holdings: components["schemas"]["HoldingTarget"][];
         };
         /** DataRefreshError */
         DataRefreshError: {
@@ -783,6 +937,60 @@ export interface components {
             expected_return: number;
             /** Volatility */
             volatility: number;
+        };
+        /**
+         * FundMetadataRequest
+         * @description Optional local enrichment metadata for a Financial Data Engine fund.
+         */
+        FundMetadataRequest: {
+            /** Isin */
+            isin?: string | null;
+            /** Asset Class */
+            asset_class?: string | null;
+            /** Region */
+            region?: string | null;
+            /** Category */
+            category?: string | null;
+            /** Ter Bps */
+            ter_bps?: number | null;
+            /** Srri */
+            srri?: number | null;
+            /** Manager */
+            manager?: string | null;
+            /** Notes */
+            notes?: string | null;
+        };
+        /**
+         * FundMetadataResponse
+         * @description Merged FDE + local enrichment metadata for one fund.
+         */
+        FundMetadataResponse: {
+            /** Series Id */
+            series_id: string;
+            /** Name */
+            name?: string | null;
+            /** Currency */
+            currency?: string | null;
+            /** Provider */
+            provider?: string | null;
+            /** Frequency */
+            frequency?: string | null;
+            /** Isin */
+            isin?: string | null;
+            /** Asset Class */
+            asset_class?: string | null;
+            /** Region */
+            region?: string | null;
+            /** Category */
+            category?: string | null;
+            /** Ter Bps */
+            ter_bps?: number | null;
+            /** Srri */
+            srri?: number | null;
+            /** Manager */
+            manager?: string | null;
+            /** Notes */
+            notes?: string | null;
         };
         /** HeatmapColumn */
         HeatmapColumn: {
@@ -913,6 +1121,22 @@ export interface components {
             /** End */
             end: string;
         };
+        /**
+         * HoldingTarget
+         * @description One target line in a portfolio allocation (FDE fund or child sleeve).
+         */
+        HoldingTarget: {
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @default fund
+             * @enum {string}
+             */
+            kind: "fund" | "sleeve";
+            /** Weight */
+            weight: number;
+        };
         /** IndicatorComponent */
         IndicatorComponent: {
             /** Id */
@@ -1036,6 +1260,46 @@ export interface components {
             indicator_id?: string | null;
             /** Percentile */
             percentile?: number | null;
+        };
+        /**
+         * LiveMetrics
+         * @description Performance and risk statistics computed on net NAV (with gross return reference).
+         */
+        LiveMetrics: {
+            returns?: components["schemas"]["PeriodReturns"];
+            /** Gross Inception Return */
+            gross_inception_return?: number | null;
+            /** Cagr */
+            cagr?: number | null;
+            /** Volatility */
+            volatility?: number | null;
+            /** Sharpe */
+            sharpe?: number | null;
+            /** Sortino */
+            sortino?: number | null;
+            /** Max Drawdown */
+            max_drawdown?: number | null;
+            /** Current Drawdown */
+            current_drawdown?: number | null;
+            /** Calmar */
+            calmar?: number | null;
+            /**
+             * Observations
+             * @default 0
+             */
+            observations: number;
+            /** Benchmark Return */
+            benchmark_return?: number | null;
+            /** Excess Return */
+            excess_return?: number | null;
+            /** Tracking Error */
+            tracking_error?: number | null;
+            /** Information Ratio */
+            information_ratio?: number | null;
+            /** Beta */
+            beta?: number | null;
+            /** Alpha */
+            alpha?: number | null;
         };
         /** MetricConstraint */
         MetricConstraint: {
@@ -1250,6 +1514,26 @@ export interface components {
             /** Label */
             label: string;
         };
+        /**
+         * PeriodReturns
+         * @description Trailing returns on net NAV.
+         */
+        PeriodReturns: {
+            /** D1 */
+            d1?: number | null;
+            /** W1 */
+            w1?: number | null;
+            /** Mtd */
+            mtd?: number | null;
+            /** Ytd */
+            ytd?: number | null;
+            /** Y1 */
+            y1?: number | null;
+            /** Y3 */
+            y3?: number | null;
+            /** Inception */
+            inception?: number | null;
+        };
         /** Periods */
         Periods: {
             /** Research */
@@ -1258,6 +1542,156 @@ export interface components {
             validation: string[];
             /** Test */
             test: string[];
+        };
+        /**
+         * PortfolioDetailResponse
+         * @description Full factsheet payload for one live strategy portfolio.
+         */
+        PortfolioDetailResponse: {
+            portfolio: components["schemas"]["PortfolioSummary"];
+            /** Notes */
+            notes?: string | null;
+            /** Signal Rule Id */
+            signal_rule_id?: string | null;
+            /** Indicator Ids */
+            indicator_ids?: string[];
+            /** Drift Threshold Bps */
+            drift_threshold_bps?: number | null;
+            metrics: components["schemas"]["LiveMetrics"];
+            /** Valuations */
+            valuations?: components["schemas"]["ValuationPoint"][];
+            /** Benchmark Series */
+            benchmark_series?: [
+                string,
+                number
+            ][];
+            /** Drawdown Series */
+            drawdown_series?: [
+                string,
+                number
+            ][];
+            /** Calendar Returns */
+            calendar_returns?: components["schemas"]["CalendarReturnRow"][];
+            /** Current Positions */
+            current_positions?: components["schemas"]["PositionSnapshot"][];
+            /**
+             * Cash Weight
+             * @default 0
+             */
+            cash_weight: number;
+            /** Rebalances */
+            rebalances?: components["schemas"]["RebalanceEventResponse"][];
+        };
+        /**
+         * PortfolioSummary
+         * @description Compact row for the Live Portfolio catalog view.
+         */
+        PortfolioSummary: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Management Type
+             * @enum {string}
+             */
+            management_type: "classic" | "benchmarked" | "profiled";
+            /** Lineup */
+            lineup?: string | null;
+            /** Profile Label */
+            profile_label?: string | null;
+            /** Currency */
+            currency: string;
+            /** Inception Date */
+            inception_date: string;
+            /** Management Fee Bps */
+            management_fee_bps: number;
+            /** Transaction Fee Bps */
+            transaction_fee_bps: number;
+            /** Benchmark Id */
+            benchmark_id?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "active" | "archived";
+            /** Last Val Date */
+            last_val_date?: string | null;
+            /** Nav Net */
+            nav_net?: number | null;
+            /** Nav Gross */
+            nav_gross?: number | null;
+            /**
+             * Is Provisional
+             * @default false
+             */
+            is_provisional: boolean;
+            /**
+             * Max Staleness Days
+             * @default 0
+             */
+            max_staleness_days: number;
+            /** Max Abs Drift */
+            max_abs_drift?: number | null;
+            /**
+             * Status Badge
+             * @default unvalued
+             * @enum {string}
+             */
+            status_badge: "ok" | "provisional" | "drift" | "unvalued";
+            returns?: components["schemas"]["PeriodReturns"];
+            /** Volatility */
+            volatility?: number | null;
+            /** Max Drawdown */
+            max_drawdown?: number | null;
+            /** Excess Return */
+            excess_return?: number | null;
+            /**
+             * Sleeve Count
+             * @default 0
+             */
+            sleeve_count: number;
+            /**
+             * Holding Count
+             * @default 0
+             */
+            holding_count: number;
+        };
+        /**
+         * PositionSnapshot
+         * @description Current or historical holding line inside a daily valuation.
+         */
+        PositionSnapshot: {
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "fund" | "sleeve";
+            /** Label */
+            label: string;
+            /** Shares */
+            shares: number;
+            /** Price */
+            price: number;
+            /** Price Date */
+            price_date: string;
+            /** Staleness Days */
+            staleness_days: number;
+            /**
+             * Fx Rate
+             * @default 1
+             */
+            fx_rate: number;
+            /** Value */
+            value: number;
+            /** Weight */
+            weight: number;
+            /** Target Weight */
+            target_weight?: number | null;
+            /** Drift */
+            drift?: number | null;
         };
         /** ProfileSelection */
         ProfileSelection: {
@@ -1274,6 +1708,50 @@ export interface components {
             max: number;
             /** Step */
             step?: (number) | null;
+        };
+        /**
+         * RebalanceEventResponse
+         * @description One recorded rebalance or initial allocation event.
+         */
+        RebalanceEventResponse: {
+            /** Id */
+            id: string;
+            /** Portfolio Id */
+            portfolio_id: string;
+            /** Trade Date */
+            trade_date: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "inception" | "rule_proposal" | "manual";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "proposed" | "executed" | "rejected";
+            /** Holdings */
+            holdings: components["schemas"]["HoldingTarget"][];
+            /** Cash Weight */
+            cash_weight: number;
+            /** Rationale */
+            rationale?: string | null;
+            /** Created At */
+            created_at: string;
+            /** Executed At */
+            executed_at?: string | null;
+        };
+        /**
+         * RebalanceRequest
+         * @description Record a manual live rebalance (strictly non-retroactive).
+         */
+        RebalanceRequest: {
+            /** Trade Date */
+            trade_date: string;
+            /** Holdings */
+            holdings: components["schemas"]["HoldingTarget"][];
+            /** Rationale */
+            rationale?: string | null;
         };
         /** RecordedAnalytics */
         RecordedAnalytics: {
@@ -1293,6 +1771,51 @@ export interface components {
             comparison_warning: string | null;
             /** Provenance Warning */
             provenance_warning: string | null;
+        };
+        /**
+         * RefreshPortfolioResult
+         * @description Per-portfolio status from a DAG refresh run.
+         */
+        RefreshPortfolioResult: {
+            /** Portfolio Id */
+            portfolio_id: string;
+            /** Name */
+            name: string;
+            /** Days Computed */
+            days_computed: number;
+            /** Last Val Date */
+            last_val_date?: string | null;
+            /** Nav Net */
+            nav_net?: number | null;
+            /**
+             * Is Provisional
+             * @default false
+             */
+            is_provisional: boolean;
+            /** Error */
+            error?: string | null;
+        };
+        /**
+         * RefreshRequest
+         * @description Trigger DAG valuation catch-up up to the latest available prices.
+         */
+        RefreshRequest: {
+            /** Portfolio Ids */
+            portfolio_ids?: string[] | null;
+            /** As Of */
+            as_of?: string | null;
+        };
+        /**
+         * RefreshResponse
+         * @description Summary of a live DAG valuation refresh.
+         */
+        RefreshResponse: {
+            /** Refreshed At */
+            refreshed_at: string;
+            /** As Of */
+            as_of?: string | null;
+            /** Results */
+            results?: components["schemas"]["RefreshPortfolioResult"][];
         };
         /** RegimeData */
         RegimeData: {
@@ -2050,6 +2573,34 @@ export interface components {
             /** Warnings */
             warnings?: string[];
         };
+        /**
+         * UpdatePortfolioRequest
+         * @description Update mutable metadata on an existing live portfolio.
+         */
+        UpdatePortfolioRequest: {
+            /** Name */
+            name?: string | null;
+            /** Lineup */
+            lineup?: string | null;
+            /** Profile Label */
+            profile_label?: string | null;
+            /** Management Fee Bps */
+            management_fee_bps?: number | null;
+            /** Transaction Fee Bps */
+            transaction_fee_bps?: number | null;
+            /** Benchmark Id */
+            benchmark_id?: string | null;
+            /** Signal Rule Id */
+            signal_rule_id?: string | null;
+            /** Indicator Ids */
+            indicator_ids?: string[] | null;
+            /** Drift Threshold Bps */
+            drift_threshold_bps?: number | null;
+            /** Status */
+            status?: ("active" | "archived") | null;
+            /** Notes */
+            notes?: string | null;
+        };
         /** ValidateConfig */
         ValidateConfig: {
             base_config: components["schemas"]["StudyBase"];
@@ -2116,6 +2667,24 @@ export interface components {
              */
             kind: "validate";
             config: components["schemas"]["ValidateConfig"];
+        };
+        /**
+         * ValuationPoint
+         * @description One daily NAV observation.
+         */
+        ValuationPoint: {
+            /** Date */
+            date: string;
+            /** Nav Gross */
+            nav_gross: number;
+            /** Nav Net */
+            nav_net: number;
+            /** Cash Weight */
+            cash_weight: number;
+            /** Is Provisional */
+            is_provisional: boolean;
+            /** Max Staleness Days */
+            max_staleness_days: number;
         };
         /** WalkForward */
         WalkForward: {
@@ -3894,6 +4463,625 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IndicatorDetailResponse"];
+                };
+            };
+            /** @description Unknown series or experiment */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Final test protocol conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid input or local workload limit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local calculation already running */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local storage unavailable or busy */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_live_portfolios_api_v1_live_portfolios_get: {
+        parameters: {
+            query?: {
+                management_type?: ("classic" | "benchmarked" | "profiled") | null;
+                lineup?: string | null;
+                status?: ("active" | "archived") | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortfolioSummary"][];
+                };
+            };
+            /** @description Unknown series or experiment */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Final test protocol conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid input or local workload limit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local calculation already running */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local storage unavailable or busy */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    create_live_portfolio_api_v1_live_portfolios_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatePortfolioRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortfolioDetailResponse"];
+                };
+            };
+            /** @description Unknown series or experiment */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Final test protocol conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid input or local workload limit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local calculation already running */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local storage unavailable or busy */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_live_portfolio_api_v1_live_portfolios__portfolio_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                portfolio_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortfolioDetailResponse"];
+                };
+            };
+            /** @description Unknown series or experiment */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Final test protocol conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid input or local workload limit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local calculation already running */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local storage unavailable or busy */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_live_portfolio_api_v1_live_portfolios__portfolio_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                portfolio_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unknown series or experiment */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Final test protocol conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid input or local workload limit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local calculation already running */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local storage unavailable or busy */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    update_live_portfolio_api_v1_live_portfolios__portfolio_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                portfolio_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdatePortfolioRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortfolioDetailResponse"];
+                };
+            };
+            /** @description Unknown series or experiment */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Final test protocol conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid input or local workload limit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local calculation already running */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local storage unavailable or busy */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    rebalance_live_portfolio_api_v1_live_portfolios__portfolio_id__rebalances_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                portfolio_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RebalanceRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RebalanceEventResponse"];
+                };
+            };
+            /** @description Unknown series or experiment */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Final test protocol conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid input or local workload limit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local calculation already running */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local storage unavailable or busy */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    refresh_live_portfolios_api_v1_live_refresh_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RefreshRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefreshResponse"];
+                };
+            };
+            /** @description Unknown series or experiment */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Final test protocol conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid input or local workload limit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local calculation already running */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local storage unavailable or busy */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_live_fund_metadata_api_v1_live_funds__series_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                series_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FundMetadataResponse"];
+                };
+            };
+            /** @description Unknown series or experiment */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Final test protocol conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid input or local workload limit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local calculation already running */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local storage unavailable or busy */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    put_live_fund_metadata_api_v1_live_funds__series_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                series_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FundMetadataRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FundMetadataResponse"];
                 };
             };
             /** @description Unknown series or experiment */

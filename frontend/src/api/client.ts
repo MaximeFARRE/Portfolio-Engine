@@ -33,13 +33,22 @@ export type IndicatorDetail = components["schemas"]["IndicatorDetailResponse"];
 export type CatalogIndicator = components["schemas"]["CatalogIndicator"];
 export type TerminalPeriod = TerminalPanel["effective_period"];
 export type TerminalGeoMode = TerminalView["geo_mode"];
+export type LivePortfolioSummary = components["schemas"]["PortfolioSummary"];
+export type LivePortfolioDetail = components["schemas"]["PortfolioDetailResponse"];
+export type LiveCreatePortfolioRequest = components["schemas"]["CreatePortfolioRequest"];
+export type LiveUpdatePortfolioRequest = components["schemas"]["UpdatePortfolioRequest"];
+export type LiveRebalanceRequest = components["schemas"]["RebalanceRequest"];
+export type LiveRebalanceEvent = components["schemas"]["RebalanceEventResponse"];
+export type LiveRefreshResponse = components["schemas"]["RefreshResponse"];
+export type LiveHoldingTarget = components["schemas"]["HoldingTarget"];
 
 async function request<T>(
   path: string,
-  options?: { body?: unknown; signal?: AbortSignal },
+  options?: { method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE"; body?: unknown; signal?: AbortSignal },
 ): Promise<T> {
+  const method = options?.method ?? (options?.body === undefined ? "GET" : "POST");
   const response = await fetch(path, {
-    method: options?.body === undefined ? "GET" : "POST",
+    method,
     headers: options?.body === undefined ? undefined : { "Content-Type": "application/json" },
     body: options?.body === undefined ? undefined : JSON.stringify(options.body),
     signal: options?.signal,
@@ -58,6 +67,9 @@ async function request<T>(
       /* Preserve HTTP status. */
     }
     throw new Error(message);
+  }
+  if (response.status === 204) {
+    return undefined as T;
   }
   return response.json() as Promise<T>;
 }
@@ -189,3 +201,45 @@ export const getDataRefreshStatus = (signal?: AbortSignal) =>
 
 export const startDataRefresh = (dueOnly = true) =>
   request<DataRefreshStatus>("/api/v1/data/refresh", { body: { due_only: dueOnly } });
+
+export const listLivePortfolios = (
+  filters?: { management_type?: string; lineup?: string; status?: string },
+  signal?: AbortSignal,
+) => {
+  const qs = new URLSearchParams();
+  if (filters?.management_type) qs.set("management_type", filters.management_type);
+  if (filters?.lineup) qs.set("lineup", filters.lineup);
+  if (filters?.status) qs.set("status", filters.status);
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return request<LivePortfolioSummary[]>(`/api/v1/live/portfolios${suffix}`, { signal });
+};
+
+export const getLivePortfolio = (id: string, signal?: AbortSignal) =>
+  request<LivePortfolioDetail>(`/api/v1/live/portfolios/${encodeURIComponent(id)}`, { signal });
+
+export const createLivePortfolio = (payload: LiveCreatePortfolioRequest) =>
+  request<LivePortfolioDetail>("/api/v1/live/portfolios", { method: "POST", body: payload });
+
+export const updateLivePortfolio = (id: string, payload: LiveUpdatePortfolioRequest) =>
+  request<LivePortfolioDetail>(`/api/v1/live/portfolios/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: payload,
+  });
+
+export const deleteLivePortfolio = (id: string) =>
+  request<void>(`/api/v1/live/portfolios/${encodeURIComponent(id)}`, { method: "DELETE" });
+
+export const rebalanceLivePortfolio = (id: string, payload: LiveRebalanceRequest) =>
+  request<LiveRebalanceEvent>(`/api/v1/live/portfolios/${encodeURIComponent(id)}/rebalances`, {
+    method: "POST",
+    body: payload,
+  });
+
+export const refreshLivePortfolios = (portfolioIds?: string[], asOf?: string) =>
+  request<LiveRefreshResponse>("/api/v1/live/refresh", {
+    method: "POST",
+    body: {
+      ...(portfolioIds?.length ? { portfolio_ids: portfolioIds } : {}),
+      ...(asOf ? { as_of: asOf } : {}),
+    },
+  });

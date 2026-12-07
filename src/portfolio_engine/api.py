@@ -25,6 +25,22 @@ from portfolio_engine.strategy_lab.periods import auto_train_test_split, common_
 from portfolio_engine.strategy_lab.runs import KINDS, ExperimentStore, ProtocolConflict, json_ready
 from portfolio_engine.strategy_lab.strategies import STRATEGIES, describe_strategy
 from portfolio_engine.strategy_lab.validation import strategy_robustness
+from portfolio_engine.live import (
+    CreatePortfolioRequest,
+    FundMetadataRequest,
+    FundMetadataResponse,
+    LiveStore,
+    PortfolioDetailResponse,
+    PortfolioSummary,
+    RebalanceEventResponse,
+    RebalanceRequest,
+    RefreshRequest,
+    RefreshResponse,
+    UpdatePortfolioRequest,
+    build_portfolio_detail,
+    build_portfolio_summary,
+    refresh_portfolios,
+)
 from portfolio_engine.terminal import get_catalog, get_indicator_detail, get_view
 from portfolio_engine.terminal import store as terminal_store
 from portfolio_engine.terminal.calc import PERIOD_ORDER
@@ -318,7 +334,10 @@ def _sqlite_error(_request, exc):
     return _error(500, "Experiment registry unavailable")
 
 
-def create_app(store: ExperimentStore | None = None) -> FastAPI:
+def create_app(
+    store: ExperimentStore | None = None,
+    live_store: LiveStore | None = None,
+) -> FastAPI:
     app = FastAPI(title="Portfolio Engine V2", version="1.0.0")
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
     app.add_exception_handler(RequestValidationError, _validation_error)
@@ -331,6 +350,7 @@ def create_app(store: ExperimentStore | None = None) -> FastAPI:
     app.add_exception_handler(sqlite3.Error, _sqlite_error)
 
     registry = store if store is not None else ExperimentStore()
+    live_registry = live_store if live_store is not None else LiveStore()
     # Python 3.12 warning capture is process-global. Keep one engine run at a time.
     calculations = BoundedSemaphore(1)
     refresh_lock = Lock()
@@ -647,6 +667,84 @@ def create_app(store: ExperimentStore | None = None) -> FastAPI:
     @api.get("/terminal/indicators/{indicator_id}", tags=["Terminal"])
     def terminal_indicator(indicator_id: Name, period: Period = "MAX") -> IndicatorDetailResponse:
         return get_indicator_detail(indicator_id, period=period)
+
+    @api.get("/live/portfolios", tags=["Live"])
+    def list_live_portfolios(
+        management_type: Literal["classic", "benchmarked", "profiled"] | None = None,
+        lineup: str | None = None,
+        status: Literal["active", "archived"] | None = None,
+    ) -> list[PortfolioSummary]:
+        items = live_registry.list_portfolios(
+            management_type=management_type, lineup=lineup, status=status
+        )
+        return [build_portfolio_summary(live_registry, p) for p in items]
+
+    @api.post("/live/portfolios", status_code=201, tags=["Live"])
+    def create_live_portfolio(request: CreatePortfolioRequest) -> PortfolioDetailResponse:
+        created = live_registry.create_portfolio(request)
+        refresh_portfolios(live_registry, portfolio_ids=[created["id"]])
+        return build_portfolio_detail(live_registry, created["id"])
+
+    @api.get("/live/portfolios/{portfolio_id}", tags=["Live"])
+    def get_live_portfolio(portfolio_id: Identifier) -> PortfolioDetailResponse:
+        return build_portfolio_detail(live_registry, portfolio_id)
+
+    @api.patch("/live/portfolios/{portfolio_id}", tags=["Live"])
+    def update_live_portfolio(
+        portfolio_id: Identifier, request: UpdatePortfolioRequest
+    ) -> PortfolioDetailResponse:
+        live_registry.update_portfolio(portfolio_id, request)
+        return build_portfolio_detail(live_registry, portfolio_id)
+
+    @api.delete("/live/portfolios/{portfolio_id}", status_code=204, tags=["Live"])
+    def delete_live_portfolio(portfolio_id: Identifier) -> Response:
+        live_registry.delete_portfolio(portfolio_id)
+        return Response(status_code=204)
+
+    @api.post("/live/portfolios/{portfolio_id}/rebalances", status_code=201, tags=["Live"])
+    def rebalance_live_portfolio(
+        portfolio_id: Identifier, request: RebalanceRequest
+    ) -> RebalanceEventResponse:
+        event = live_registry.record_rebalance(portfolio_id, request)
+        refresh_portfolios(live_registry, portfolio_ids=[portfolio_id])
+        return RebalanceEventResponse(**event)
+
+    @api.post("/live/refresh", tags=["Live"])
+    def refresh_live_portfolios(request: RefreshRequest | None = None) -> RefreshResponse:
+        req = request or RefreshRequest()
+        return refresh_portfolios(
+            live_registry, portfolio_ids=req.portfolio_ids, as_of=req.as_of
+        )
+
+    @api.get("/live/funds/{series_id}", tags=["Live"])
+    def get_live_fund_metadata(series_id: Name) -> FundMetadataResponse:
+        local = live_registry.get_fund_metadata(series_id) or {}
+        try:
+            fde_meta = data.metadata(series_id)
+        except Exception:
+            fde_meta = {}
+        return FundMetadataResponse(
+            series_id=series_id,
+            name=fde_meta.get("name"),
+            currency=fde_meta.get("currency"),
+            provider=fde_meta.get("provider"),
+            frequency=fde_meta.get("frequency"),
+            isin=local.get("isin"),
+            asset_class=local.get("asset_class"),
+            region=local.get("region"),
+            category=local.get("category"),
+            ter_bps=local.get("ter_bps"),
+            srri=local.get("srri"),
+            manager=local.get("manager"),
+            notes=local.get("notes"),
+        )
+
+    @api.put("/live/funds/{series_id}", tags=["Live"])
+    def put_live_fund_metadata(
+        series_id: Name, request: FundMetadataRequest
+    ) -> FundMetadataResponse:
+        live_registry.upsert_fund_metadata(series_id, request)
+        return get_live_fund_metadata(series_id)
 
     app.include_router(api, responses={
         code: {"description": description, "model": ErrorResponse}
