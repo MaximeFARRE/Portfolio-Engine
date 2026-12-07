@@ -434,6 +434,40 @@ export interface paths {
         patch: operations["update_live_portfolio_api_v1_live_portfolios__portfolio_id__patch"];
         trace?: never;
     };
+    "/api/v1/live/portfolios/{portfolio_id}/composition": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Live Portfolio Composition */
+        get: operations["get_live_portfolio_composition_api_v1_live_portfolios__portfolio_id__composition_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/live/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Compare Live Portfolios */
+        post: operations["compare_live_portfolios_api_v1_live_compare_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/live/portfolios/{portfolio_id}/rebalances": {
         parameters: {
             query?: never;
@@ -674,6 +708,16 @@ export interface components {
             assumption?: string | null;
         };
         /**
+         * BreakdownSlice
+         * @description One slice of a portfolio breakdown (asset class, region, currency, category).
+         */
+        BreakdownSlice: {
+            /** Label */
+            label: string;
+            /** Weight */
+            weight: number;
+        };
+        /**
          * CalendarReturnRow
          * @description Annual return row for factsheet display.
          */
@@ -729,6 +773,48 @@ export interface components {
             /** Assets */
             assets: string[];
         };
+        /**
+         * ComparePortfolioEntry
+         * @description One portfolio's summary, metrics, normalized base-100 curve and look-through.
+         */
+        ComparePortfolioEntry: {
+            portfolio: components["schemas"]["PortfolioSummary"];
+            metrics: components["schemas"]["LiveMetrics"];
+            /** Base 100 Series */
+            base_100_series?: [
+                string,
+                number
+            ][];
+            /** Lookthrough */
+            lookthrough?: components["schemas"]["LookThroughHolding"][];
+            /**
+             * Lookthrough Cash Weight
+             * @default 0
+             */
+            lookthrough_cash_weight: number;
+            /** Weighted Ter Bps */
+            weighted_ter_bps?: number | null;
+        };
+        /**
+         * ComparePortfoliosRequest
+         * @description Compare 2 to 12 live portfolios side by side.
+         */
+        ComparePortfoliosRequest: {
+            /** Portfolio Ids */
+            portfolio_ids: string[];
+        };
+        /**
+         * ComparePortfoliosResponse
+         * @description Side-by-side comparison payload for multiple live strategies/profiles.
+         */
+        ComparePortfoliosResponse: {
+            /** Common Start */
+            common_start?: string | null;
+            /** Common End */
+            common_end?: string | null;
+            /** Entries */
+            entries?: components["schemas"]["ComparePortfolioEntry"][];
+        };
         /** Comparison */
         Comparison: {
             /** Experiments */
@@ -740,6 +826,63 @@ export interface components {
         ComparisonRequest: {
             /** Ids */
             ids: string[];
+        };
+        /**
+         * CompositionResponse
+         * @description Direct positions, recursive look-through, breakdowns and weighted TER.
+         */
+        CompositionResponse: {
+            /** Portfolio Id */
+            portfolio_id: string;
+            /** As Of */
+            as_of?: string | null;
+            /** Direct Positions */
+            direct_positions?: components["schemas"]["PositionSnapshot"][];
+            /**
+             * Direct Cash Weight
+             * @default 0
+             */
+            direct_cash_weight: number;
+            /** Lookthrough Holdings */
+            lookthrough_holdings?: components["schemas"]["LookThroughHolding"][];
+            /**
+             * Lookthrough Cash Weight
+             * @default 0
+             */
+            lookthrough_cash_weight: number;
+            /** Weighted Ter Bps */
+            weighted_ter_bps?: number | null;
+            /** By Asset Class */
+            by_asset_class?: components["schemas"]["BreakdownSlice"][];
+            /** By Region */
+            by_region?: components["schemas"]["BreakdownSlice"][];
+            /** By Currency */
+            by_currency?: components["schemas"]["BreakdownSlice"][];
+            /** By Category */
+            by_category?: components["schemas"]["BreakdownSlice"][];
+            /** Contributions */
+            contributions?: components["schemas"]["ContributionRow"][];
+        };
+        /**
+         * ContributionRow
+         * @description Approximate period return contribution for one direct holding.
+         */
+        ContributionRow: {
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "fund" | "sleeve";
+            /** Label */
+            label: string;
+            /** Weight */
+            weight: number;
+            /** Return Pct */
+            return_pct?: number | null;
+            /** Contribution */
+            contribution?: number | null;
         };
         /** CoverageRequest */
         CoverageRequest: {
@@ -1300,6 +1443,47 @@ export interface components {
             beta?: number | null;
             /** Alpha */
             alpha?: number | null;
+            /** Up Capture */
+            up_capture?: number | null;
+            /** Down Capture */
+            down_capture?: number | null;
+        };
+        /**
+         * LookThroughHolding
+         * @description One aggregated underlying fund line after recursive sleeve look-through.
+         */
+        LookThroughHolding: {
+            /** Series Id */
+            series_id: string;
+            /** Label */
+            label: string;
+            /** Weight */
+            weight: number;
+            /** Sources */
+            sources?: string[];
+            /** Currency */
+            currency?: string | null;
+            /** Isin */
+            isin?: string | null;
+            /** Asset Class */
+            asset_class?: string | null;
+            /** Region */
+            region?: string | null;
+            /** Category */
+            category?: string | null;
+            /** Ter Bps */
+            ter_bps?: number | null;
+            /** Srri */
+            srri?: number | null;
+            /** Manager */
+            manager?: string | null;
+            /** Price Date */
+            price_date?: string | null;
+            /**
+             * Staleness Days
+             * @default 0
+             */
+            staleness_days: number;
         };
         /** MetricConstraint */
         MetricConstraint: {
@@ -4804,6 +4988,142 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PortfolioDetailResponse"];
+                };
+            };
+            /** @description Unknown series or experiment */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Final test protocol conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid input or local workload limit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local calculation already running */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local storage unavailable or busy */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_live_portfolio_composition_api_v1_live_portfolios__portfolio_id__composition_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                portfolio_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompositionResponse"];
+                };
+            };
+            /** @description Unknown series or experiment */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Final test protocol conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid input or local workload limit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local calculation already running */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local storage unavailable or busy */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    compare_live_portfolios_api_v1_live_compare_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ComparePortfoliosRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComparePortfoliosResponse"];
                 };
             };
             /** @description Unknown series or experiment */

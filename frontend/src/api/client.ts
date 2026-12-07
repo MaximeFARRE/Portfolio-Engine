@@ -41,6 +41,10 @@ export type LiveRebalanceRequest = components["schemas"]["RebalanceRequest"];
 export type LiveRebalanceEvent = components["schemas"]["RebalanceEventResponse"];
 export type LiveRefreshResponse = components["schemas"]["RefreshResponse"];
 export type LiveHoldingTarget = components["schemas"]["HoldingTarget"];
+export type LiveCompositionResponse = components["schemas"]["CompositionResponse"];
+export type LiveCompareResponse = components["schemas"]["ComparePortfoliosResponse"];
+export type LiveFundMetadata = components["schemas"]["FundMetadataResponse"];
+export type LiveFundMetadataRequest = components["schemas"]["FundMetadataRequest"];
 
 async function request<T>(
   path: string,
@@ -242,4 +246,26 @@ export const refreshLivePortfolios = (portfolioIds?: string[], asOf?: string) =>
       ...(portfolioIds?.length ? { portfolio_ids: portfolioIds } : {}),
       ...(asOf ? { as_of: asOf } : {}),
     },
+  });
+
+export const getLivePortfolioComposition = (id: string, signal?: AbortSignal) =>
+  request<LiveCompositionResponse>(
+    `/api/v1/live/portfolios/${encodeURIComponent(id)}/composition`,
+    { signal },
+  );
+
+export const compareLivePortfolios = (portfolioIds: string[], signal?: AbortSignal) =>
+  request<LiveCompareResponse>("/api/v1/live/compare", {
+    method: "POST",
+    body: { portfolio_ids: portfolioIds },
+    signal,
+  });
+
+export const getLiveFundMetadata = (seriesId: string, signal?: AbortSignal) =>
+  request<LiveFundMetadata>(`/api/v1/live/funds/${encodeURIComponent(seriesId)}`, { signal });
+
+export const putLiveFundMetadata = (seriesId: string, payload: LiveFundMetadataRequest) =>
+  request<LiveFundMetadata>(`/api/v1/live/funds/${encodeURIComponent(seriesId)}`, {
+    method: "PUT",
+    body: payload,
   });

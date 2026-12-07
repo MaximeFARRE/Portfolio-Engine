@@ -26,6 +26,9 @@ from portfolio_engine.strategy_lab.runs import KINDS, ExperimentStore, ProtocolC
 from portfolio_engine.strategy_lab.strategies import STRATEGIES, describe_strategy
 from portfolio_engine.strategy_lab.validation import strategy_robustness
 from portfolio_engine.live import (
+    ComparePortfoliosRequest,
+    ComparePortfoliosResponse,
+    CompositionResponse,
     CreatePortfolioRequest,
     FundMetadataRequest,
     FundMetadataResponse,
@@ -37,8 +40,10 @@ from portfolio_engine.live import (
     RefreshRequest,
     RefreshResponse,
     UpdatePortfolioRequest,
+    build_portfolio_composition,
     build_portfolio_detail,
     build_portfolio_summary,
+    compare_portfolios,
     refresh_portfolios,
 )
 from portfolio_engine.terminal import get_catalog, get_indicator_detail, get_view
@@ -688,6 +693,14 @@ def create_app(
     @api.get("/live/portfolios/{portfolio_id}", tags=["Live"])
     def get_live_portfolio(portfolio_id: Identifier) -> PortfolioDetailResponse:
         return build_portfolio_detail(live_registry, portfolio_id)
+
+    @api.get("/live/portfolios/{portfolio_id}/composition", tags=["Live"])
+    def get_live_portfolio_composition(portfolio_id: Identifier) -> CompositionResponse:
+        return build_portfolio_composition(live_registry, portfolio_id)
+
+    @api.post("/live/compare", tags=["Live"])
+    def compare_live_portfolios(request: ComparePortfoliosRequest) -> ComparePortfoliosResponse:
+        return compare_portfolios(live_registry, request.portfolio_ids)
 
     @api.patch("/live/portfolios/{portfolio_id}", tags=["Live"])
     def update_live_portfolio(
