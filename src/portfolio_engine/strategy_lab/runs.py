@@ -515,7 +515,7 @@ class ExperimentStore:
         """Read the saved record and optionally its compressed result."""
         columns = f"{_EXPERIMENT_COLUMNS}, result" if details else _EXPERIMENT_COLUMNS
         with self._connect() as conn:
-            row = conn.execute(f"SELECT {columns} FROM experiments WHERE id = ?", (identifier,)).fetchone()
+            row = conn.execute(f"SELECT {columns} FROM experiments WHERE id = ?", (identifier,)).fetchone()  # noqa: S608
         if row is None:
             raise KeyError(identifier)
         return self._decode(row)
@@ -533,7 +533,7 @@ class ExperimentStore:
                 FROM experiments WHERE (? IS NULL OR kind = ?)
                 AND (? IS NULL OR instr(lower(id || ' ' || name || ' ' || config), lower(?)) > 0)
                 AND (? IS NULL OR created_at >= ?)
-                ORDER BY created_at DESC, id DESC LIMIT ?""",
+                ORDER BY created_at DESC, id DESC LIMIT ?""",  # noqa: S608
                 (kind, kind, query, query, since, since, limit)).fetchall()
         return [self._decode(row) for row in rows]
 
@@ -544,7 +544,7 @@ class ExperimentStore:
         with self._connect() as conn:
             conn.execute("BEGIN")
             rows = [conn.execute(f"""SELECT {_EXPERIMENT_COLUMNS}
-                FROM experiments WHERE id = ?""", (identifier,)).fetchone() for identifier in identifiers]
+                FROM experiments WHERE id = ?""", (identifier,)).fetchone() for identifier in identifiers]  # noqa: S608
         if any(row is None for row in rows):
             raise KeyError(identifiers[rows.index(None)])
         return {"experiments": [self._decode(row) for row in rows],

@@ -1,20 +1,27 @@
-name: V2 tests
+name: CI
 
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
+
 jobs:
-  tests:
+  python:
+    name: Python lint & tests
     runs-on: ubuntu-24.04
-    defaults:
-      run:
-        working-directory: Portfolio-Engine
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          path: Portfolio-Engine
           persist-credentials: false
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
@@ -33,20 +40,93 @@ jobs:
           export GIT_SSH_COMMAND="ssh -i $key_file -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$known_hosts"
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=url.ssh://git@github.com/.insteadOf GIT_CONFIG_VALUE_0=https://github.com/
           uv sync --locked --python 3.12.9
-      - run: uv run --locked ruff check src tests
-      - run: uv run --locked pytest -q
+      - name: Lint & static security checks (Ruff + Bandit rules)
+        run: uv run --locked ruff check src tests
+      - name: Unit & integration tests
+        run: uv run --locked pytest -q
       - name: Test future Pandas frequency behavior
         run: uv run --locked python -c 'import pandas as pd, pytest; pd.set_option("future.infer_freq_returns_offset", True); raise SystemExit(pytest.main(["-q"]))'
+
+  frontend:
+    name: Frontend tests, lint & build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: Portfolio-Engine/frontend/package-lock.json
+          cache-dependency-path: frontend/package-lock.json
       - run: npm ci
-        working-directory: Portfolio-Engine/frontend
       - run: npm test && npm run lint && npm run build
-        working-directory: Portfolio-Engine/frontend
+
+  security:
+    name: Dependency & static security audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12.9'
+      - run: python -m pip install uv==0.11.16
+      - name: Python static security (Ruff S)
+        run: uvx ruff==0.17.6 check --select S src
+      - name: Python dependency audit (pip-audit)
+        run: |
+          uv export --locked --no-hashes --no-emit-project --no-dev | grep -v 'financial-data-engine' > /tmp/requirements-audit.txt
+          uvx pip-audit -r /tmp/requirements-audit.txt --strict
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Frontend dependency audit (npm audit)
+        working-directory: frontend
+        run: npm audit --audit-level=high
+
+  e2e:
+    name: Browser E2E tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    needs: [python, frontend]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12.9'
+      - run: python -m pip install uv==0.11.16
+      - name: Install locked dependencies
+        env:
+          DATA_ENGINE_KEY: ${{ secrets.FINANCIAL_DATA_ENGINE_READ_SSH_KEY }}
+        run: |
+          key_file="$(mktemp)"
+          known_hosts="$(mktemp)"
+          trap 'rm -f "$key_file" "$known_hosts"' EXIT
+          printf '%s\n' "$DATA_ENGINE_KEY" > "$key_file"
+          chmod 600 "$key_file"
+          curl --fail --silent --show-error https://api.github.com/meta | jq -r '.ssh_keys[] | "github.com " + .' > "$known_hosts"
+          export GIT_SSH_COMMAND="ssh -i $key_file -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$known_hosts"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=url.ssh://git@github.com/.insteadOf GIT_CONFIG_VALUE_0=https://github.com/
+          uv sync --locked --python 3.12.9
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+        working-directory: frontend
       - run: npx playwright install --with-deps chromium
-        working-directory: Portfolio-Engine/frontend
+        working-directory: frontend
       - run: npm run test:e2e
-        working-directory: Portfolio-Engine/frontend
+        working-directory: frontend

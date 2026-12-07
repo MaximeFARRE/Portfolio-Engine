@@ -569,7 +569,7 @@ def search_strategies(base_config: dict, space: dict, periods: dict, *, objectiv
                 if not centers:
                     break
                 neighbors = set()
-                for center, center_key in centers:
+                for _center, center_key in centers:
                     expanded.add(center_key)
                     row = np.array(center_key, dtype=int)
                     for source in range(len(assets)):

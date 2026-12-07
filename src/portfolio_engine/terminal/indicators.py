@@ -1198,10 +1198,10 @@ INDICATOR_SPECS: tuple[IndicatorSpec, ...] = (
     ),
 )
 
-from portfolio_engine.terminal.specs_econ1 import WAVE3_SPECS
-from portfolio_engine.terminal.specs_econ2 import WAVE4_SPECS
-from portfolio_engine.terminal.specs_equities import WAVE1_SPECS
-from portfolio_engine.terminal.specs_markets2 import WAVE2_SPECS
+from portfolio_engine.terminal.specs_econ1 import WAVE3_SPECS  # noqa: E402
+from portfolio_engine.terminal.specs_econ2 import WAVE4_SPECS  # noqa: E402
+from portfolio_engine.terminal.specs_equities import WAVE1_SPECS  # noqa: E402
+from portfolio_engine.terminal.specs_markets2 import WAVE2_SPECS  # noqa: E402
 
 ALL_SPECS: tuple[IndicatorSpec, ...] = (*INDICATOR_SPECS, *WAVE1_SPECS, *WAVE2_SPECS, *WAVE3_SPECS, *WAVE4_SPECS)
 SPECS_BY_ID: dict[str, IndicatorSpec] = {spec.id: spec for spec in ALL_SPECS}

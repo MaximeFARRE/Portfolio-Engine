@@ -6,7 +6,7 @@
 
 ![Python](https://img.shields.io/badge/Python-3.12%2B-blue?style=for-the-badge&logo=python&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-087ea4?style=for-the-badge&logo=react&logoColor=white)
-![Version](https://img.shields.io/badge/version-0.2.0-green?style=for-the-badge)
+![Version](https://img.shields.io/badge/version-2.0.0-green?style=for-the-badge)
 
 [En un coup d’œil](#-en-un-coup-dœil) · [Architecture](#-architecture) · [Démarrage](#-démarrage) · [Commandes](#-commandes-et-usage) · [Documentation](#-documentation)
 

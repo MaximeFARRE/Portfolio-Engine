@@ -80,7 +80,7 @@ def _health_map() -> dict[str, list[str]]:
                         issues.append(f"{col}: {val}")
                 if sid and issues:
                     warnings_by_id[sid] = issues
-    except Exception:
+    except Exception:  # noqa: S110
         # Health inspection is advisory; never invent warnings if unavailable.
         pass
     with _LOCK:

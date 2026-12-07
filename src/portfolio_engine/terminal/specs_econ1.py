@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import pandas as pd
-
 from portfolio_engine.terminal import calc
 from portfolio_engine.terminal.contracts import IndicatorComponent
 from portfolio_engine.terminal.indicators import IndicatorSpec, ResolvedIndicator, _loaded
