@@ -12,6 +12,7 @@ import { KpiStrip } from "../../ui/KpiStrip";
 import { Panel } from "../../ui/Panel";
 import { SeriesSearch } from "../../ui/SeriesSearch";
 import { TimeSeriesChart } from "../../ui/TimeSeriesChart";
+import { CompositionTab } from "./CompositionTab";
 import {
   MANAGEMENT_TYPE_LABELS,
   STATUS_BADGE_META,
@@ -21,7 +22,7 @@ import {
   todayIso,
 } from "./model";
 
-type SubTab = "factsheet" | "rebalances";
+type SubTab = "factsheet" | "composition" | "rebalances";
 
 export function PortfolioDetailView({
   detail,
@@ -162,6 +163,7 @@ export function PortfolioDetailView({
           { label: "Excès vs Bench", value: fmtPct(metrics.excess_return) },
           { label: "Tracking Error", value: fmtPct(metrics.tracking_error, 2, false) },
           { label: "Info Ratio", value: fmtRatio(metrics.information_ratio) },
+          { label: "Up / Down Capture", value: `${fmtPct(metrics.up_capture, 0, false)} / ${fmtPct(metrics.down_capture, 0, false)}` },
         ]
       : []),
   ];
@@ -208,7 +210,14 @@ export function PortfolioDetailView({
           className={`tab ${tab === "factsheet" ? "active" : ""}`}
           onClick={() => setTab("factsheet")}
         >
-          Factsheet &amp; Positions
+          Factsheet &amp; Risque
+        </button>
+        <button
+          type="button"
+          className={`tab ${tab === "composition" ? "active" : ""}`}
+          onClick={() => setTab("composition")}
+        >
+          Composition &amp; Fonds
         </button>
         <button
           type="button"
@@ -218,6 +227,8 @@ export function PortfolioDetailView({
           Arbitrages &amp; Journal ({rebalances.length})
         </button>
       </div>
+
+      {tab === "composition" && <CompositionTab portfolioId={portfolio.id} />}
 
       {tab === "factsheet" && (
         <div className="stack" style={{ gap: 16 }}>
