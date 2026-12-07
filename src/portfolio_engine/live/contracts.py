@@ -174,6 +174,8 @@ class LiveMetrics(BaseModel):
     information_ratio: float | None = None
     beta: float | None = None
     alpha: float | None = None
+    up_capture: float | None = None
+    down_capture: float | None = None
 
 
 class PortfolioSummary(BaseModel):
@@ -268,6 +270,85 @@ class FundMetadataResponse(BaseModel):
     srri: int | None = None
     manager: str | None = None
     notes: str | None = None
+
+
+class LookThroughHolding(BaseModel):
+    """One aggregated underlying fund line after recursive sleeve look-through."""
+
+    series_id: str
+    label: str
+    weight: float
+    sources: list[str] = Field(default_factory=list)
+    currency: str | None = None
+    isin: str | None = None
+    asset_class: str | None = None
+    region: str | None = None
+    category: str | None = None
+    ter_bps: float | None = None
+    srri: int | None = None
+    manager: str | None = None
+    price_date: str | None = None
+    staleness_days: int = 0
+
+
+class BreakdownSlice(BaseModel):
+    """One slice of a portfolio breakdown (asset class, region, currency, category)."""
+
+    label: str
+    weight: float
+
+
+class ContributionRow(BaseModel):
+    """Approximate period return contribution for one direct holding."""
+
+    id: str
+    kind: HoldingKind
+    label: str
+    weight: float
+    return_pct: float | None = None
+    contribution: float | None = None
+
+
+class CompositionResponse(BaseModel):
+    """Direct positions, recursive look-through, breakdowns and weighted TER."""
+
+    portfolio_id: str
+    as_of: str | None = None
+    direct_positions: list[PositionSnapshot] = Field(default_factory=list)
+    direct_cash_weight: float = 0.0
+    lookthrough_holdings: list[LookThroughHolding] = Field(default_factory=list)
+    lookthrough_cash_weight: float = 0.0
+    weighted_ter_bps: float | None = None
+    by_asset_class: list[BreakdownSlice] = Field(default_factory=list)
+    by_region: list[BreakdownSlice] = Field(default_factory=list)
+    by_currency: list[BreakdownSlice] = Field(default_factory=list)
+    by_category: list[BreakdownSlice] = Field(default_factory=list)
+    contributions: list[ContributionRow] = Field(default_factory=list)
+
+
+class ComparePortfoliosRequest(_StrictInput):
+    """Compare 2 to 12 live portfolios side by side."""
+
+    portfolio_ids: list[str] = Field(min_length=2, max_length=12)
+
+
+class ComparePortfolioEntry(BaseModel):
+    """One portfolio's summary, metrics, normalized base-100 curve and look-through."""
+
+    portfolio: PortfolioSummary
+    metrics: LiveMetrics
+    base_100_series: list[tuple[str, float]] = Field(default_factory=list)
+    lookthrough: list[LookThroughHolding] = Field(default_factory=list)
+    lookthrough_cash_weight: float = 0.0
+    weighted_ter_bps: float | None = None
+
+
+class ComparePortfoliosResponse(BaseModel):
+    """Side-by-side comparison payload for multiple live strategies/profiles."""
+
+    common_start: str | None = None
+    common_end: str | None = None
+    entries: list[ComparePortfolioEntry] = Field(default_factory=list)
 
 
 def _validate_holdings(holdings: list[HoldingTarget]) -> None:

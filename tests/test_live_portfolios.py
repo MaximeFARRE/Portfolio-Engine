@@ -9,9 +9,12 @@ import pytest
 from portfolio_engine.api import create_app
 from portfolio_engine.live import (
     CreatePortfolioRequest,
+    FundMetadataRequest,
     LiveStore,
     RebalanceRequest,
+    build_portfolio_composition,
     build_portfolio_detail,
+    compare_portfolios,
     refresh_portfolios,
 )
 from portfolio_engine.live.contracts import HoldingTarget
@@ -264,3 +267,118 @@ def test_live_api_endpoints_crud_and_validation(tmp_path):
     listed = client.get("/api/v1/live/portfolios")
     assert listed.status_code == 200
     assert listed.json() == []
+
+
+def test_recursive_lookthrough_breakdowns_and_weighted_ter(tmp_path):
+    """Look-through aggregates underlying FDE funds across sleeves, computes cash, breakdowns & TER."""
+    store = LiveStore(tmp_path / "live_lt.db")
+
+    # Sleeve holds 70% EQ_A, 20% BOND_B, 10% cash
+    sleeve = store.create_portfolio(
+        CreatePortfolioRequest(
+            name="Poche Actions",
+            management_type="benchmarked",
+            benchmark_id="BENCH",
+            inception_date="2026-04-01",
+            initial_holdings=[
+                HoldingTarget(id="EQ_A", kind="fund", weight=0.7),
+                HoldingTarget(id="BOND_B", kind="fund", weight=0.2),
+            ],
+        )
+    )
+    # Parent profile holds 50% Sleeve, 40% BOND_B, 10% cash
+    # Expected look-through:
+    #   EQ_A   = 0.50 * 0.70 = 0.35
+    #   BOND_B = 0.50 * 0.20 + 0.40 = 0.50
+    #   Cash   = 0.10 + 0.50 * 0.10 = 0.15
+    profile = store.create_portfolio(
+        CreatePortfolioRequest(
+            name="Profil Équilibré",
+            management_type="profiled",
+            lineup="Gamme V4",
+            inception_date="2026-04-01",
+            initial_holdings=[
+                HoldingTarget(id=sleeve["id"], kind="sleeve", weight=0.5),
+                HoldingTarget(id="BOND_B", kind="fund", weight=0.4),
+            ],
+        )
+    )
+
+    store.upsert_fund_metadata(
+        "EQ_A", FundMetadataRequest(asset_class="Actions", region="Monde", ter_bps=20.0)
+    )
+    store.upsert_fund_metadata(
+        "BOND_B", FundMetadataRequest(asset_class="Obligations", region="Europe", ter_bps=40.0)
+    )
+
+    prices = {
+        "EQ_A": _series([("2026-04-01", 100.0), ("2026-04-02", 100.0)]),
+        "BOND_B": _series([("2026-04-01", 100.0), ("2026-04-02", 100.0)]),
+        "BENCH": _series([("2026-04-01", 100.0), ("2026-04-02", 100.0)]),
+    }
+    refresh_portfolios(store, price_loader=_loader_from_map(prices))
+
+    comp = build_portfolio_composition(store, profile["id"])
+    lt_map = {h.series_id: h for h in comp.lookthrough_holdings}
+    assert lt_map["EQ_A"].weight == pytest.approx(0.35, rel=1e-6)
+    assert lt_map["BOND_B"].weight == pytest.approx(0.50, rel=1e-6)
+    assert set(lt_map["BOND_B"].sources) == {"Direct", "Poche Actions"}
+    assert comp.lookthrough_cash_weight == pytest.approx(0.15, rel=1e-6)
+
+    # Weighted TER on invested funds = (0.35*20 + 0.50*40) / 0.85 = 27 / 0.85 = 31.7647 bps
+    assert comp.weighted_ter_bps == pytest.approx(27.0 / 0.85, rel=1e-4)
+
+    ac_map = {s.label: s.weight for s in comp.by_asset_class}
+    assert ac_map["Actions"] == pytest.approx(0.35, rel=1e-6)
+    assert ac_map["Obligations"] == pytest.approx(0.50, rel=1e-6)
+    assert ac_map["Trésorerie"] == pytest.approx(0.15, rel=1e-6)
+
+
+def test_compare_portfolios_and_capture_ratios(tmp_path):
+    """Compare normalizes independent profiles on common window and computes up/down capture."""
+    store = LiveStore(tmp_path / "live_cmp.db")
+    p_prudent = store.create_portfolio(
+        CreatePortfolioRequest(
+            name="Prudent V4",
+            management_type="profiled",
+            lineup="V4",
+            inception_date="2026-05-01",
+            benchmark_id="BENCH",
+            initial_holdings=[HoldingTarget(id="SAFE", kind="fund", weight=1.0)],
+        )
+    )
+    p_dyn = store.create_portfolio(
+        CreatePortfolioRequest(
+            name="Dynamique V4",
+            management_type="profiled",
+            lineup="V4",
+            inception_date="2026-05-04",
+            benchmark_id="BENCH",
+            initial_holdings=[HoldingTarget(id="RISKY", kind="fund", weight=1.0)],
+        )
+    )
+
+    prices = {
+        "SAFE": _series(
+            [("2026-05-01", 100.0), ("2026-05-04", 100.5), ("2026-05-05", 101.0), ("2026-05-06", 100.5)]
+        ),
+        "RISKY": _series(
+            [("2026-05-04", 100.0), ("2026-05-05", 106.0), ("2026-05-06", 100.7)]
+        ),
+        "BENCH": _series(
+            [("2026-05-01", 100.0), ("2026-05-04", 100.0), ("2026-05-05", 104.0), ("2026-05-06", 101.92)]
+        ),
+    }
+    refresh_portfolios(store, price_loader=_loader_from_map(prices))
+
+    cmp = compare_portfolios(store, [p_prudent["id"], p_dyn["id"]], price_loader=_loader_from_map(prices))
+    assert cmp.common_start == "2026-05-04"
+    assert cmp.common_end == "2026-05-06"
+    assert len(cmp.entries) == 2
+    for entry in cmp.entries:
+        assert entry.base_100_series[0] == ("2026-05-04", 100.0)
+
+    # Dynamique went +6% when bench went +4% (up_capture = 1.5), and -5% when bench went -2% (down_capture = 2.5)
+    dyn_entry = cmp.entries[1]
+    assert dyn_entry.metrics.up_capture == pytest.approx(1.5, rel=1e-4)
+    assert dyn_entry.metrics.down_capture == pytest.approx(2.5, rel=1e-4)

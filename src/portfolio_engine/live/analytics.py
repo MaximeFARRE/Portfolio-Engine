@@ -6,9 +6,16 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from portfolio_engine import data
 from portfolio_engine.live.contracts import (
+    BreakdownSlice,
     CalendarReturnRow,
+    ComparePortfolioEntry,
+    ComparePortfoliosResponse,
+    CompositionResponse,
+    ContributionRow,
     LiveMetrics,
+    LookThroughHolding,
     PeriodReturns,
     PortfolioDetailResponse,
     PortfolioSummary,
@@ -103,6 +110,8 @@ def _compute_metrics(
     ir = None
     beta = None
     alpha = None
+    up_capture = None
+    down_capture = None
 
     if benchmark is not None and len(benchmark) >= 2:
         aligned = pd.DataFrame({"p": nav_net, "b": benchmark}).dropna()
@@ -123,6 +132,16 @@ def _compute_metrics(
                     beta = _finite(cov / b_var)
                     if beta is not None:
                         alpha = _finite((float(r["p"].mean()) - beta * float(r["b"].mean())) * 252.0)
+                up_mask = r["b"] > 0.0
+                if up_mask.any():
+                    b_up = float(r.loc[up_mask, "b"].mean())
+                    if b_up > 0:
+                        up_capture = _finite(float(r.loc[up_mask, "p"].mean()) / b_up)
+                down_mask = r["b"] < 0.0
+                if down_mask.any():
+                    b_down = float(r.loc[down_mask, "b"].mean())
+                    if b_down < 0:
+                        down_capture = _finite(float(r.loc[down_mask, "p"].mean()) / b_down)
 
     metrics = LiveMetrics(
         returns=_period_returns(nav_net),
@@ -141,6 +160,8 @@ def _compute_metrics(
         information_ratio=ir,
         beta=beta,
         alpha=alpha,
+        up_capture=up_capture,
+        down_capture=down_capture,
     )
     return metrics, drawdown
 
@@ -403,4 +424,299 @@ def build_portfolio_detail(
         current_positions=positions,
         cash_weight=float(last_val["cash_weight"]) if last_val else 0.0,
         rebalances=[RebalanceEventResponse(**r) for r in rebalances],
+    )
+
+
+def _fde_meta_safe(series_id: str) -> dict[str, Any]:
+    try:
+        meta = data.metadata(series_id)
+        return meta if isinstance(meta, dict) else {}
+    except Exception:
+        return {}
+
+
+def _compute_lookthrough_raw(
+    store: LiveStore,
+    portfolio_id: str,
+    scale: float = 1.0,
+    source_label: str = "Direct",
+    visited: set[str] | None = None,
+) -> tuple[dict[str, dict[str, Any]], float]:
+    """Recursively expand sleeves into underlying FDE funds + aggregated cash."""
+    seen = set() if visited is None else set(visited)
+    if portfolio_id in seen:
+        return {}, 0.0
+    seen.add(portfolio_id)
+
+    vals = store.get_valuations(portfolio_id)
+    if vals:
+        last = vals[-1]
+        positions = last["positions"]
+        cash_w = float(last["cash_weight"])
+    else:
+        rebs = store.list_rebalances(portfolio_id, executed_only=True)
+        if not rebs:
+            return {}, scale
+        positions = [
+            {
+                "id": h["id"],
+                "kind": h["kind"],
+                "label": h["id"],
+                "weight": float(h["weight"]),
+                "price_date": None,
+                "staleness_days": 0,
+            }
+            for h in rebs[-1]["holdings"]
+        ]
+        cash_w = float(rebs[-1]["cash_weight"])
+
+    agg_funds: dict[str, dict[str, Any]] = {}
+    agg_cash = scale * cash_w
+
+    for pos in positions:
+        w = scale * float(pos["weight"])
+        if w <= 0:
+            continue
+        if pos["kind"] == "sleeve":
+            sleeve_meta = store.get_portfolio(pos["id"])
+            child_funds, child_cash = _compute_lookthrough_raw(
+                store,
+                pos["id"],
+                scale=w,
+                source_label=sleeve_meta["name"],
+                visited=seen,
+            )
+            agg_cash += child_cash
+            for fid, finfo in child_funds.items():
+                if fid not in agg_funds:
+                    agg_funds[fid] = {
+                        "label": finfo["label"],
+                        "weight": finfo["weight"],
+                        "sources": list(finfo["sources"]),
+                        "price_date": finfo["price_date"],
+                        "staleness_days": finfo["staleness_days"],
+                    }
+                else:
+                    agg_funds[fid]["weight"] += finfo["weight"]
+                    for src in finfo["sources"]:
+                        if src not in agg_funds[fid]["sources"]:
+                            agg_funds[fid]["sources"].append(src)
+                    agg_funds[fid]["staleness_days"] = max(
+                        agg_funds[fid]["staleness_days"], finfo["staleness_days"]
+                    )
+        else:
+            fid = pos["id"]
+            if fid not in agg_funds:
+                agg_funds[fid] = {
+                    "label": pos.get("label") or fid,
+                    "weight": w,
+                    "sources": [source_label],
+                    "price_date": pos.get("price_date"),
+                    "staleness_days": int(pos.get("staleness_days", 0)),
+                }
+            else:
+                agg_funds[fid]["weight"] += w
+                if source_label not in agg_funds[fid]["sources"]:
+                    agg_funds[fid]["sources"].append(source_label)
+                agg_funds[fid]["staleness_days"] = max(
+                    agg_funds[fid]["staleness_days"], int(pos.get("staleness_days", 0))
+                )
+
+    return agg_funds, agg_cash
+
+
+def _build_lookthrough_holdings(
+    store: LiveStore, portfolio_id: str
+) -> tuple[list[LookThroughHolding], float, float | None]:
+    raw_funds, cash_w = _compute_lookthrough_raw(store, portfolio_id)
+    holdings: list[LookThroughHolding] = []
+    ter_weighted_sum = 0.0
+    ter_covered_weight = 0.0
+
+    for sid, info in raw_funds.items():
+        local = store.get_fund_metadata(sid) or {}
+        fde = _fde_meta_safe(sid)
+        ter = local.get("ter_bps")
+        if ter is not None and np.isfinite(float(ter)):
+            ter_weighted_sum += float(ter) * info["weight"]
+            ter_covered_weight += info["weight"]
+        holdings.append(
+            LookThroughHolding(
+                series_id=sid,
+                label=str(fde.get("name") or info["label"] or sid),
+                weight=float(info["weight"]),
+                sources=info["sources"],
+                currency=fde.get("currency"),
+                isin=local.get("isin"),
+                asset_class=local.get("asset_class"),
+                region=local.get("region"),
+                category=local.get("category"),
+                ter_bps=float(ter) if ter is not None else None,
+                srri=int(local["srri"]) if local.get("srri") is not None else None,
+                manager=local.get("manager"),
+                price_date=info["price_date"],
+                staleness_days=int(info["staleness_days"]),
+            )
+        )
+    holdings.sort(key=lambda h: h.weight, reverse=True)
+    weighted_ter = _finite(ter_weighted_sum / ter_covered_weight) if ter_covered_weight > 0 else None
+    return holdings, float(cash_w), weighted_ter
+
+
+def _breakdown(
+    holdings: list[LookThroughHolding],
+    cash_weight: float,
+    attr: str,
+    cash_label: str = "Trésorerie",
+    fallback: str = "Non classé",
+) -> list[BreakdownSlice]:
+    buckets: dict[str, float] = {}
+    for h in holdings:
+        key = getattr(h, attr) or fallback
+        buckets[key] = buckets.get(key, 0.0) + h.weight
+    if cash_weight > 1e-6:
+        buckets[cash_label] = buckets.get(cash_label, 0.0) + cash_weight
+    slices = [BreakdownSlice(label=k, weight=float(v)) for k, v in buckets.items()]
+    slices.sort(key=lambda s: s.weight, reverse=True)
+    return slices
+
+
+def _direct_contributions(vals: list[dict[str, Any]]) -> list[ContributionRow]:
+    """Compute approximate return contribution of each direct holding since first valuation."""
+    if len(vals) < 2:
+        return []
+    first_pos = {(p["kind"], p["id"]): p for p in vals[0]["positions"]}
+    last_pos = vals[-1]["positions"]
+    rows: list[ContributionRow] = []
+    for pos in last_pos:
+        key = (pos["kind"], pos["id"])
+        w_last = float(pos["weight"])
+        start = first_pos.get(key)
+        ret = None
+        contrib = None
+        if start is not None and float(start["price"]) > 0:
+            ret = _finite(float(pos["price"]) / float(start["price"]) - 1.0)
+            avg_w = 0.5 * (float(start["weight"]) + w_last)
+            contrib = _finite(avg_w * ret) if ret is not None else None
+        rows.append(
+            ContributionRow(
+                id=pos["id"],
+                kind=pos["kind"],
+                label=pos.get("label") or pos["id"],
+                weight=w_last,
+                return_pct=ret,
+                contribution=contrib,
+            )
+        )
+    rows.sort(key=lambda r: abs(r.contribution or 0.0), reverse=True)
+    return rows
+
+
+def build_portfolio_composition(
+    store: LiveStore, portfolio_id: str
+) -> CompositionResponse:
+    """Build direct positions, recursive look-through, breakdowns and weighted TER."""
+    portfolio = store.get_portfolio(portfolio_id)
+    vals = store.get_valuations(portfolio_id)
+    executed = store.list_rebalances(portfolio_id, executed_only=True)
+    latest_reb = executed[-1] if executed else None
+    last_val = vals[-1] if vals else None
+
+    direct_positions, _ = _drift_and_positions(last_val, latest_reb)
+    lt_holdings, lt_cash, weighted_ter = _build_lookthrough_holdings(store, portfolio_id)
+
+    return CompositionResponse(
+        portfolio_id=portfolio["id"],
+        as_of=last_val["val_date"] if last_val else None,
+        direct_positions=direct_positions,
+        direct_cash_weight=float(last_val["cash_weight"]) if last_val else 0.0,
+        lookthrough_holdings=lt_holdings,
+        lookthrough_cash_weight=lt_cash,
+        weighted_ter_bps=weighted_ter,
+        by_asset_class=_breakdown(lt_holdings, lt_cash, "asset_class"),
+        by_region=_breakdown(lt_holdings, lt_cash, "region"),
+        by_currency=_breakdown(lt_holdings, lt_cash, "currency", cash_label=portfolio["currency"]),
+        by_category=_breakdown(lt_holdings, lt_cash, "category"),
+        contributions=_direct_contributions(vals),
+    )
+
+
+def compare_portfolios(
+    store: LiveStore,
+    portfolio_ids: list[str],
+    *,
+    price_loader: PriceLoader = fde_price_loader,
+) -> ComparePortfoliosResponse:
+    """Compare 2 to N live portfolios side by side on normalized base 100 and look-through."""
+    unique_ids = list(dict.fromkeys(portfolio_ids))
+    if len(unique_ids) < 2:
+        raise ValueError("Select at least two distinct portfolios to compare")
+
+    val_series: dict[str, pd.Series] = {}
+    gross_series: dict[str, pd.Series] = {}
+    portfolios: dict[str, dict[str, Any]] = {}
+    for pid in unique_ids:
+        p = store.get_portfolio(pid)
+        portfolios[pid] = p
+        vals = store.get_valuations(pid)
+        if vals:
+            dates = [date.fromisoformat(v["val_date"]) for v in vals]
+            val_series[pid] = pd.Series([v["nav_net"] for v in vals], index=dates)
+            gross_series[pid] = pd.Series([v["nav_gross"] for v in vals], index=dates)
+        else:
+            val_series[pid] = pd.Series(dtype=float)
+            gross_series[pid] = pd.Series(dtype=float)
+
+    # Determine common date window when all portfolios have overlapping valuations.
+    non_empty = [s for s in val_series.values() if not s.empty]
+    common_start: date | None = None
+    common_end: date | None = None
+    if len(non_empty) == len(unique_ids):
+        start_c = max(s.index[0] for s in non_empty)
+        end_c = min(s.index[-1] for s in non_empty)
+        if start_c <= end_c:
+            common_start, common_end = start_c, end_c
+
+    entries: list[ComparePortfolioEntry] = []
+    for pid in unique_ids:
+        p = portfolios[pid]
+        summary = build_portfolio_summary(store, p, price_loader=price_loader)
+        net_s = val_series[pid]
+        gross_s = gross_series[pid]
+        if common_start is not None and common_end is not None and not net_s.empty:
+            sliced_net = net_s[(net_s.index >= common_start) & (net_s.index <= common_end)]
+            sliced_gross = gross_s[(gross_s.index >= common_start) & (gross_s.index <= common_end)]
+        else:
+            sliced_net = net_s
+            sliced_gross = gross_s
+
+        bench = _load_benchmark_aligned(
+            p["benchmark_id"],
+            p["currency"],
+            list(sliced_net.index),
+            100.0,
+            price_loader,
+        )
+        metrics, _ = _compute_metrics(sliced_net, sliced_gross, bench)
+        base_100: list[tuple[str, float]] = []
+        if not sliced_net.empty and float(sliced_net.iloc[0]) > 0:
+            norm = sliced_net / float(sliced_net.iloc[0]) * 100.0
+            base_100 = [(d.isoformat(), float(v)) for d, v in norm.items()]
+
+        lt_holdings, lt_cash, weighted_ter = _build_lookthrough_holdings(store, pid)
+        entries.append(
+            ComparePortfolioEntry(
+                portfolio=summary,
+                metrics=metrics,
+                base_100_series=base_100,
+                lookthrough=lt_holdings,
+                lookthrough_cash_weight=lt_cash,
+                weighted_ter_bps=weighted_ter,
+            )
+        )
+
+    return ComparePortfoliosResponse(
+        common_start=common_start.isoformat() if common_start else None,
+        common_end=common_end.isoformat() if common_end else None,
+        entries=entries,
     )
