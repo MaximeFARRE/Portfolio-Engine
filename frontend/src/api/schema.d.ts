@@ -2831,6 +2831,11 @@ export interface components {
             kind: "line" | "area" | "baseline" | "histogram";
             /** Baseline Value */
             baseline_value?: number | null;
+            /**
+             * Invert Colors
+             * @default false
+             */
+            invert_colors: boolean;
             /** Currency */
             currency?: string | null;
             /** Unit */

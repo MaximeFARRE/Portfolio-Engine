@@ -359,6 +359,7 @@ def build_commodities_panels(
                             color="#ff9800",
                             kind="baseline",
                             baseline_value=0.0,
+                            invert_colors=True,
                             indicator_id="nyfed_gscpi",
                         )
                     ],

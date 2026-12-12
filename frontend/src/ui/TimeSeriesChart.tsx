@@ -160,14 +160,15 @@ export function TimeSeriesChart({
         api = hist;
       } else if (kind === "baseline") {
         const baseVal = line.baselineValue ?? referenceLine ?? 0;
+        const inv = Boolean(line.invertColors);
         const base = chart.addSeries(BaselineSeries, {
           baseValue: { type: "price", price: baseVal },
-          topLineColor: "#22c55e",
-          topFillColor1: "rgba(34, 197, 94, 0.28)",
-          topFillColor2: "rgba(34, 197, 94, 0.03)",
-          bottomLineColor: "#ff5c5c",
-          bottomFillColor1: "rgba(255, 92, 92, 0.03)",
-          bottomFillColor2: "rgba(255, 92, 92, 0.28)",
+          topLineColor: inv ? "#ff5c5c" : "#22c55e",
+          topFillColor1: inv ? "rgba(255, 92, 92, 0.28)" : "rgba(34, 197, 94, 0.28)",
+          topFillColor2: inv ? "rgba(255, 92, 92, 0.03)" : "rgba(34, 197, 94, 0.03)",
+          bottomLineColor: inv ? "#22c55e" : "#ff5c5c",
+          bottomFillColor1: inv ? "rgba(34, 197, 94, 0.03)" : "rgba(255, 92, 92, 0.03)",
+          bottomFillColor2: inv ? "rgba(34, 197, 94, 0.28)" : "rgba(255, 92, 92, 0.28)",
           lineWidth: 2,
           priceFormat,
           lastValueVisible: validLines.length <= 4,

@@ -6,7 +6,7 @@ type Curve = NonNullable<TerminalPanel["curves"]>[number];
 
 const WIDTH = 680;
 const HEIGHT = 260;
-const PAD = { top: 20, right: 20, bottom: 32, left: 48 };
+const PAD = { top: 20, right: 36, bottom: 42, left: 64 };
 
 export function YieldCurveChart({
   curves,
@@ -177,7 +177,7 @@ export function YieldCurveChart({
             <g key={tenor}>
               <text
                 x={x}
-                y={HEIGHT - 10}
+                y={xLabel ? HEIGHT - 18 : HEIGHT - 10}
                 textAnchor="middle"
                 fill={hoverIdx === idx ? "#f0f2f5" : CHART_THEME.text}
                 fontWeight={hoverIdx === idx ? 600 : 400}
@@ -200,7 +200,7 @@ export function YieldCurveChart({
         {xLabel && (
           <text
             x={PAD.left + plotW / 2}
-            y={HEIGHT - 1}
+            y={HEIGHT - 3}
             textAnchor="middle"
             fill={CHART_THEME.text}
             fontSize={9}

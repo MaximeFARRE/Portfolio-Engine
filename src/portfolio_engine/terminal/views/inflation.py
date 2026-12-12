@@ -449,7 +449,7 @@ def build_inflation_panels(
                     indicator_id="nyfed_gscpi",
                     reference_line=0.0,
                     recession_spans=rec_spans,
-                    series=[SeriesLine(name="NY Fed GSCPI (σ)", points=calc.downsample_points(w_g), color="#26c6da", kind="baseline", baseline_value=0.0, indicator_id="nyfed_gscpi")],
+                    series=[SeriesLine(name="NY Fed GSCPI (σ)", points=calc.downsample_points(w_g), color="#26c6da", kind="baseline", baseline_value=0.0, invert_colors=True, indicator_id="nyfed_gscpi")],
                 )
             )
 

@@ -235,6 +235,7 @@ def build_risk_panels(
                     color="#ff9800",
                     kind="baseline",
                     baseline_value=0.0,
+                    invert_colors=True,
                     indicator_id="equity_bond_corr_63d",
                 )
             )
@@ -352,6 +353,7 @@ def build_risk_panels(
                             color="#ff9800",
                             kind="baseline",
                             baseline_value=0.0,
+                            invert_colors=True,
                             indicator_id="nfci_chicago",
                         )
                     ],
@@ -367,12 +369,18 @@ def build_risk_panels(
     skew_res = resolve_indicator("cboe_skew")
     if skew_res is not None:
         geo_lines.append(SeriesLine(name="Cboe SKEW (Tail Risk)", points=calc.downsample_points(calc.slice_period(skew_res.values, p_geo)), color="#ffd54f", dashed=True, indicator_id="cboe_skew"))
+    epu = load_series("FRED_PUBLIC_USEPUINDXD")
+    if epu is not None:
+        epu_ma = epu.values.rolling(30).mean().dropna()
+        w_epu = calc.slice_period(epu_ma, p_geo)
+        if not w_epu.empty:
+            geo_lines.append(SeriesLine(name="Incertitude Politique US EPU (Moy. 30J)", points=calc.downsample_points(w_epu), color="#b388ff", dashed=True, indicator_id="us_epu_ma30"))
     if geo_lines:
         panels.append(
             TerminalPanel(
                 id="risk_geo_tail_chart",
-                title="Risque Géopolitique (GPR) & Tail Risk Options (Cboe SKEW)",
-                subtitle="Indice Caldara–Iacoviello (base 100) et prix des couvertures extrêmes SKEW (> 140 = forte couverture)",
+                title="Risque Géopolitique (GPR), Incertitude Politique (EPU) & SKEW",
+                subtitle="Caldara–Iacoviello GPR, Economic Policy Uncertainty (moy. 30J) et Cboe SKEW (tail risk options)",
                 kind="timeseries",
                 span=6,
                 default_period="10Y",
@@ -441,8 +449,10 @@ def build_risk_panels(
     cot_lines: list[SeriesLine] = []
     for label, sid, color in (
         ("S&P 500 (Leveraged)", "COT_SP500_LEV_NET_PCT_OI", "#ff9800"),
-        ("Nasdaq-100 (Leveraged)", "COT_NASDAQ_LEV_NET_PCT_OI", "#4da3ff"),
+        ("VIX Futures (Leveraged)", "COT_VIX_LEV_NET_PCT_OI", "#ff5c5c"),
         ("US 10Y (Leveraged)", "COT_UST10Y_LEV_NET_PCT_OI", "#26c6da"),
+        ("US 30Y (Leveraged)", "COT_UST30Y_LEV_NET_PCT_OI", "#b388ff"),
+        ("Dollar DXY (Leveraged)", "COT_DXY_LEV_NET_PCT_OI", "#4da3ff"),
         ("Or (Managed Money)", "COT_GOLD_MM_NET_PCT_OI", "#ffd54f"),
     ):
         src = load_series(sid)

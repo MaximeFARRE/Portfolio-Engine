@@ -572,8 +572,7 @@ def _hp_trend(values: np.ndarray, lamb: float) -> np.ndarray:
     n = len(values)
     if n < 4:
         return values.copy()
-    diags = np.array([np.ones(n - 2), -2.0 * np.ones(n - 2), np.ones(n - 2)])
-    d2 = sparse.spdiags(diags, [0, 1, 2], n - 2, n, format="csc")
+    d2 = sparse.diags([1.0, -2.0, 1.0], [0, 1, 2], shape=(n - 2, n), format="csc")
     eye = sparse.eye(n, format="csc")
     a = eye + lamb * (d2.T @ d2)
     return np.asarray(spsolve(a, values), dtype=float)

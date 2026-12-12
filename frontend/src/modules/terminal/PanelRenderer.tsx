@@ -149,7 +149,7 @@ function RegimeQuadrant({
         })}
       </svg>
       <div className="term-meta" style={{ textAlign: "right" }}>
-        Point orange : {shortDate(regime.as_of)} · Trajectoire 12 derniers mois
+        Point orange : {shortDate(regime.as_of)} · Trajectoire {traj.length} derniers mois
       </div>
     </div>
   );
@@ -273,6 +273,7 @@ export function PanelRenderer({
             dashed: Boolean(s.dashed),
             kind: s.kind ?? "line",
             baselineValue: s.baseline_value ?? undefined,
+            invertColors: Boolean(s.invert_colors),
           }))}
         />
       )}

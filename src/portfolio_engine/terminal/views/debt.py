@@ -250,6 +250,7 @@ def build_debt_panels(
                             color="#ff5c5c",
                             kind="baseline",
                             baseline_value=0.0,
+                            invert_colors=True,
                             currency="USD",
                             indicator_id="us_r_minus_g",
                         )
@@ -366,7 +367,7 @@ def build_debt_panels(
             )
         )
 
-    # 2d. BIS Private Debt Service Ratios (DSR % of income, span 12)
+    # 2d. BIS Private Debt Service Ratios (span 6) + BIS Real Residential Property Prices since 1970 (span 6)
     dsr_items: list[BarItem] = []
     for lbl, sid in (
         ("France", "BIS_DSR_FR"),
@@ -401,7 +402,7 @@ def build_debt_panels(
                 title="Ratio de Service de la Dette Privée — BIS DSR (% du Revenu)",
                 subtitle="Part du revenu du secteur privé absorbée par intérêts + amortissements (barres) vs médiane historique (repères blancs)",
                 kind="bar",
-                span=12,
+                span=6,
                 default_period="MAX",
                 effective_period="MAX",
                 unit="%",
@@ -413,6 +414,36 @@ def build_debt_panels(
                     primary_legend="DSR Actuel (% revenu)",
                     secondary_legend="Médiane historique",
                 ),
+            )
+        )
+
+    p_rpp = _p("debt_real_housing_chart", "MAX")
+    rpp_lines: list[SeriesLine] = []
+    for lbl, sid, color, ind_id in (
+        ("États-Unis", "BIS_RPP_REAL_US", "#ff9800", "bis_real_housing_us"),
+        ("Zone Euro", "BIS_RPP_REAL_XM", "#4da3ff", None),
+        ("France", "BIS_RPP_REAL_FR", "#22c55e", None),
+        ("Allemagne", "BIS_RPP_REAL_DE", "#ffd54f", None),
+    ):
+        src = load_series(sid)
+        if src is not None:
+            w = calc.slice_period(src.values, p_rpp)
+            if not w.empty:
+                rpp_lines.append(SeriesLine(name=lbl, points=calc.downsample_points(w), color=color, indicator_id=ind_id))
+    if rpp_lines:
+        panels.append(
+            TerminalPanel(
+                id="debt_real_housing_chart",
+                title="Cycle Immobilier Réel Long Terme (BRI · Base 2010 = 100)",
+                subtitle="Prix résidentiels corrigés de l'inflation depuis 1970 (US, Zone Euro, France, Allemagne)",
+                kind="timeseries",
+                span=6,
+                default_period="MAX",
+                effective_period=p_rpp,
+                indicator_id="bis_real_housing_us",
+                reference_line=100.0,
+                recession_spans=rec_spans,
+                series=rpp_lines,
             )
         )
 

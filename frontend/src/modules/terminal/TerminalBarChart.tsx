@@ -67,14 +67,14 @@ export function TerminalBarChart({
   if (data.orientation === "horizontal") {
     const vals = items.map((i) => i.value);
     const ref = data.reference_line ?? 0;
-    const maxAbs = Math.max(0.5, ...vals.map((v) => Math.abs(v - ref))) * 1.18;
+    const maxAbs = Math.max(0.5, ...vals.map((v) => Math.abs(v - ref))) * 1.38;
     const minV = ref - maxAbs;
     const maxV = ref + maxAbs;
     const span = maxV - minV;
 
-    const W = 560;
+    const W = 620;
     const rowH = 30;
-    const pad = { l: 118, r: 64, t: 12, b: 22 };
+    const pad = { l: 162, r: 58, t: 12, b: 24 };
     const H = pad.t + pad.b + items.length * rowH;
     const plotW = W - pad.l - pad.r;
     const xOf = (v: number) => pad.l + ((v - minV) / span) * plotW;
@@ -157,7 +157,7 @@ export function TerminalBarChart({
 
   const W = 640;
   const H = 250;
-  const pad = { l: 50, r: 16, t: 22, b: 42 };
+  const pad = { l: 50, r: 16, t: 24, b: 42 };
   const plotW = W - pad.l - pad.r;
   const plotH = H - pad.t - pad.b;
   const yOf = (v: number) => pad.t + plotH - ((v - minV) / span) * plotH;
@@ -255,7 +255,7 @@ export function TerminalBarChart({
               </rect>
               <text
                 x={cx}
-                y={y - 5}
+                y={Math.max(12, Math.min(y, secY ?? y) - 7)}
                 textAnchor="middle"
                 fill="#e5e9f0"
                 fontSize={9.5}

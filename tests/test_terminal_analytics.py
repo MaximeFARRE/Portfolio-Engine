@@ -150,14 +150,15 @@ def test_macro_liquidity_units_probit_and_causal_hp_gap():
     )
     assert float(g3["total_usd"].iloc[-1]) == pytest.approx(15.5, abs=1e-9)
 
-    # One-sided HP filter must be strictly causal (zero lookahead)
+    # One-sided HP filter must be strictly causal (zero lookahead) AND produce non-trivial cyclical gaps
     q_dates = pd.date_range("2010-03-31", periods=50, freq="QE")
-    base = pd.Series(100.0 + np.linspace(0.0, 30.0, 50) + np.sin(np.arange(50) / 4.0) * 5.0, index=q_dates)
+    base = pd.Series(100.0 + np.linspace(0.0, 30.0, 50) + np.sin(np.arange(50) / 4.0) * 10.0, index=q_dates)
     mutated = base.copy()
     mutated.iloc[35:] += 80.0
     g1 = am.hp_filter_one_sided_gap(base, lamb=400_000.0, min_periods=20)
     g2 = am.hp_filter_one_sided_gap(mutated, lamb=400_000.0, min_periods=20)
     pd.testing.assert_series_equal(g1.loc[: q_dates[34]], g2.loc[: q_dates[34]])
+    assert float(g1.abs().max()) > 2.0, f"HP gap should not be degenerate zero: max={g1.abs().max()}"
 
     # NY Fed Probit formula check
     sp = pd.Series([-1.0, 0.0, 2.0], index=m_dates[:3])
@@ -262,12 +263,13 @@ def test_lot4_math_and_api_panels():
 
     lot4_checks = (
         ({"tab": "markets", "subtab": "risk"}, {"risk_geo_tail_chart", "risk_vix_vstoxx_chart", "risk_vix_term_curve"}),
-        ({"tab": "markets", "subtab": "currencies"}, {"fx_reer_bar"}),
+        ({"tab": "markets", "subtab": "currencies"}, {"fx_reer_bar", "fx_usdjpy_rates"}),
         ({"tab": "markets", "subtab": "commodities"}, {"cmd_crude_stocks", "cmd_gscpi_chart"}),
+        ({"tab": "markets", "subtab": "fixed_income", "geo_mode": "compare", "regions": "US,EA"}, {"fi_yield_curve", "fi_curve_spreads"}),
         ({"tab": "economics", "subtab": "growth", "geo_mode": "focus", "regions": "US"}, {"gr_output_gap_chart", "gr_global_cli_chart"}),
         ({"tab": "economics", "subtab": "inflation", "geo_mode": "focus", "regions": "US"}, {"inf_sticky_us_chart", "inf_gscpi_chart"}),
         ({"tab": "economics", "subtab": "monetary"}, {"mon_taylor_rule"}),
-        ({"tab": "economics", "subtab": "debt"}, {"debt_us_fiscal_burden", "debt_eurostat_pub", "debt_bis_dsr_bar"}),
+        ({"tab": "economics", "subtab": "debt"}, {"debt_us_fiscal_burden", "debt_eurostat_pub", "debt_bis_dsr_bar", "debt_real_housing_chart"}),
     )
     for params, expected in lot4_checks:
         resp = client.get("/api/v1/terminal/view", params=params)

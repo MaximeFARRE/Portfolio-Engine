@@ -80,6 +80,7 @@ class SeriesLine(BaseModel):
     dashed: bool = False
     kind: SeriesKind = "line"
     baseline_value: float | None = None
+    invert_colors: bool = False
     currency: str | None = None
     unit: str | None = None
     indicator_id: str | None = None

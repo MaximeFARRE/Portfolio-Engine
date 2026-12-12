@@ -258,6 +258,7 @@ def build_employment_panels(
                     color="#b388ff",
                     kind="baseline",
                     baseline_value=0.5,
+                    invert_colors=True,
                     indicator_id="custom_sahm_us",
                 )
             )
@@ -403,7 +404,7 @@ def build_employment_panels(
             )
         )
 
-    p_nfp = _p("emp_nfp_chart", "10Y")
+    p_nfp = _p("emp_nfp_chart", "3Y")
     if payrolls is not None:
         ma3 = payrolls.values.rolling(3).mean().dropna()
         win_m = calc.slice_period(payrolls.values, p_nfp)
@@ -416,7 +417,7 @@ def build_employment_panels(
                     subtitle="Variation mensuelle brute (histogramme) et tendance lissée 3M (en milliers d'emplois, BLS)",
                     kind="timeseries",
                     span=6,
-                    default_period="10Y",
+                    default_period="3Y",
                     effective_period=p_nfp,
                     currency="USD",
                     unit="k",

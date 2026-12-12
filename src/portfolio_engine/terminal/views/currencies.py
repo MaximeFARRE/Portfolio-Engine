@@ -297,7 +297,39 @@ def build_currencies_panels(
                     )
                 )
 
-    # 3b. BIS Real Effective Exchange Rate (REER) Fundamental Valuation Deviation vs 20Y Mean (span 12)
+    # 3b. USD/JPY vs Daily US-JGB 10Y Spread (span 6) + BIS REER Fundamental Valuation (span 6)
+    p_jpy = _p("fx_usdjpy_rates", "5Y")
+    usdjpy_s = load_series("FRED_PUBLIC_DEXJPUS", currency_hint="JPY")
+    jgb10_s = load_series("JGB_10Y", currency_hint="JPY")
+    if usdjpy_s and us10_s and jgb10_s:
+        jdf = pd.concat({"fx": usdjpy_s.values, "us": us10_s.values, "jp": jgb10_s.values}, axis=1, sort=True).dropna()
+        if len(jdf) > 40:
+            us_jp = calc.slice_period(jdf["us"] - jdf["jp"], p_jpy)
+            jfx_w = calc.slice_period(jdf["fx"], p_jpy)
+            if len(us_jp) > 15 and len(jfx_w) > 15 and float(us_jp.std(ddof=0)) > 0 and float(jfx_w.std(ddof=0)) > 0:
+                z_jfx = (jfx_w - float(jfx_w.mean())) / float(jfx_w.std(ddof=0))
+                z_jsp = (us_jp - float(us_jp.mean())) / float(us_jp.std(ddof=0))
+                panels.append(
+                    TerminalPanel(
+                        id="fx_usdjpy_rates",
+                        title="USD / JPY vs Différentiel Quotidien US − JGB 10Y (Z-Score)",
+                        subtitle=f"Baromètre du carry trade en yen sur {calc.PERIOD_LABELS[p_jpy]} (taux MoF Japon quotidiens)",
+                        kind="timeseries",
+                        span=6,
+                        default_period="5Y",
+                        effective_period=p_jpy,
+                        unit="σ",
+                        y_suffix="σ",
+                        custom=True,
+                        indicator_id="us_jgb_10y_diff",
+                        reference_line=0.0,
+                        series=[
+                            SeriesLine(name="USD / JPY (Z-Score)", points=calc.downsample_points(z_jfx), color="#ffd54f"),
+                            SeriesLine(name="Spread US − JGB 10Y (Z-Score)", points=calc.downsample_points(z_jsp), color="#ff9800", dashed=True, indicator_id="us_jgb_10y_diff"),
+                        ],
+                    )
+                )
+
     reer_items: list[BarItem] = []
     for lbl, sid in (
         ("Dollar US (USD)", "BIS_REER_US"),
@@ -327,9 +359,9 @@ def build_currencies_panels(
             TerminalPanel(
                 id="fx_reer_bar",
                 title="Valorisation Fondamentale FX — BIS REER (Écart % vs Moyenne 20 Ans)",
-                subtitle="Taux de change effectif réel corrigé de l'inflation (BRI) : positif = devise historiquement chère, négatif = sous-évaluée",
+                subtitle="Taux de change effectif réel corrigé de l'inflation (BRI) : positif = devise chère, négatif = sous-évaluée",
                 kind="bar",
-                span=12,
+                span=6,
                 default_period="20Y",
                 effective_period="20Y",
                 custom=True,

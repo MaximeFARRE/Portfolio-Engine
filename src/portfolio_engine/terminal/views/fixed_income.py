@@ -77,6 +77,27 @@ _US_REAL_TENORS: tuple[tuple[str, str], ...] = (
     ("30Y", "UST_REAL_30Y"),
 )
 
+_BUND_TENORS: tuple[tuple[str, str], ...] = (
+    ("2Y", "BBK_BUND_2Y"),
+    ("5Y", "BBK_BUND_5Y"),
+    ("10Y", "BBK_BUND_10Y"),
+    ("30Y", "BBK_BUND_30Y"),
+)
+
+_GILT_TENORS: tuple[tuple[str, str], ...] = (
+    ("5Y", "BOE_GILT_5Y_PAR"),
+    ("10Y", "BOE_GILT_10Y_PAR"),
+    ("20Y", "BOE_GILT_20Y_PAR"),
+)
+
+_JGB_TENORS: tuple[tuple[str, str], ...] = (
+    ("2Y", "JGB_2Y"),
+    ("5Y", "JGB_5Y"),
+    ("10Y", "JGB_10Y"),
+    ("20Y", "JGB_20Y"),
+    ("30Y", "JGB_30Y"),
+)
+
 _COMMON_TENORS = ("1Y", "2Y", "5Y", "10Y", "20Y", "30Y")
 
 _CREDIT_TABLE = (
@@ -293,14 +314,15 @@ def build_fixed_income_panels(
     # 2. Yield Curves with Implied 1Y Forward Overlay (span 8) + Curve Shift Quadrant (span 4)
     curves: list[YieldCurveLine] = []
     if is_compare:
-        c_us = _curve_snapshot(_US_TENORS, name="USA Nominal (USD)", currency="USD", color="#ff9800", only_tenors=_COMMON_TENORS)
+        c_us = _curve_snapshot(_US_TENORS, name="USA Treasury (USD)", currency="USD", color="#ff9800", only_tenors=_COMMON_TENORS)
         c_ea = _curve_snapshot(_EA_AAA_TENORS, name="Zone Euro AAA (EUR)", currency="EUR", color="#4da3ff", only_tenors=_COMMON_TENORS)
-        c_ea_all = _curve_snapshot(_EA_ALL_TENORS, name="Zone Euro All-Issuers (EUR)", currency="EUR", color="#26c6da", dashed=True, only_tenors=_COMMON_TENORS)
-        c_us_real = _curve_snapshot(_US_REAL_TENORS, name="USA Réel TIPS (USD)", currency="USD", color="#22c55e", dashed=True, only_tenors=_COMMON_TENORS)
-        curves = [c for c in (c_us, c_ea, c_ea_all, c_us_real) if c is not None]
-        curve_title = "Comparaison des Courbes des Taux (USA vs Zone Euro)"
-        curve_sub = "Maturités communes 1A à 30A — nominaux USD/EUR, All-Issuers et taux réels TIPS (%)"
-        curve_ccy = "USD / EUR"
+        c_bund = _curve_snapshot(_BUND_TENORS, name="Allemagne Bund (EUR)", currency="EUR", color="#26c6da", dashed=True, only_tenors=_COMMON_TENORS)
+        c_gilt = _curve_snapshot(_GILT_TENORS, name="UK Gilt (GBP)", currency="GBP", color="#b388ff", only_tenors=_COMMON_TENORS)
+        c_jgb = _curve_snapshot(_JGB_TENORS, name="Japon JGB (JPY)", currency="JPY", color="#ffd54f", only_tenors=_COMMON_TENORS)
+        curves = [c for c in (c_us, c_ea, c_bund, c_gilt, c_jgb) if c is not None]
+        curve_title = "Comparaison des Courbes Souveraines G4 (US, Euro/Bund, UK Gilt, Japon JGB)"
+        curve_sub = "Maturités communes 1A à 30A — rendements nominaux quotidiens en devise native (%)"
+        curve_ccy = "G4"
     elif focus_region == "EA":
         fwd_ea = build_forward_curve_line(_EA_AAA_SPOT_TENORS, name="Forward Implicite 1A (AAA)", currency="EUR", already_spot=True, color="#b388ff")
         curves = [
@@ -389,10 +411,11 @@ def build_fixed_income_panels(
                 _series_line("us_10y_2y", p_spreads, name="US 10Y–2Y (USD)", color="#ff9800"),
                 _series_line("ea_10y_2y", p_spreads, name="Euro AAA 10Y–2Y (EUR)", color="#4da3ff"),
                 _series_line("us_ea_10y_diff", p_spreads, name="US − Euro 10Y", color="#26c6da", dashed=True),
+                _series_line("us_jgb_10y_diff", p_spreads, name="US − Japon JGB 10Y", color="#ffd54f", dashed=True),
             )
             if line is not None
         ]
-        spread_title = "Spreads de Courbe & Écart Transatlantique"
+        spread_title = "Spreads de Courbe & Écarts Internationaux G4"
     elif focus_region == "EA":
         s_ea = _series_line("ea_10y_2y", p_spreads, name="Euro AAA 10Y–2Y (EUR)", color="#ff9800")
         if s_ea is not None:

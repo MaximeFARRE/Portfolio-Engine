@@ -47,7 +47,7 @@ export function PhaseChart({
     const padY = Math.max(0.4, (rawMaxY - rawMinY) * 0.14);
     minX = rawMinX - padX;
     maxX = rawMaxX + padX;
-    minY = rawMinY - padY;
+    minY = rawMinY >= 0 ? Math.max(0, rawMinY - padY) : rawMinY - padY;
     maxY = rawMaxY + padY;
   }
 
@@ -55,6 +55,60 @@ export function PhaseChart({
   const yOf = (v: number) => PAD.t + (1 - (v - minY) / Math.max(1e-6, maxY - minY)) * plotH;
   const cx = Math.max(PAD.l, Math.min(W - PAD.r, xOf(xc)));
   const cy = Math.max(PAD.t, Math.min(H - PAD.b, yOf(yc)));
+
+  // Greedy 2D label placement to avoid text collisions on dense RRG / scatter plots
+  const showSeriesLabels = series.length > 1 || phase.mode === "scatter";
+  const labelPos = new Map<string, { x: number; y: number; anchor: "start" | "end" | "middle"; leader: boolean }>();
+  if (showSeriesLabels) {
+    const boxes: { x1: number; y1: number; x2: number; y2: number }[] = [];
+    const offsets: [number, number, "start" | "end" | "middle"][] = [
+      [8, 3, "start"],
+      [-8, 3, "end"],
+      [8, -9, "start"],
+      [-8, -9, "end"],
+      [8, 13, "start"],
+      [-8, 13, "end"],
+      [0, -11, "middle"],
+      [0, 15, "middle"],
+      [10, -20, "start"],
+      [-10, -20, "end"],
+      [10, 23, "start"],
+      [-10, 23, "end"],
+    ];
+    for (const s of series) {
+      const hx = xOf(s.current_x);
+      const hy = yOf(s.current_y);
+      const txt = s.label.length > 13 ? `${s.label.slice(0, 12)}…` : s.label;
+      const tw = txt.length * 5.6 + 4;
+      const th = 11;
+      let best = { x: hx + 8, y: hy + 3, anchor: "start" as "start" | "end" | "middle", score: 1e9, box: { x1: 0, y1: 0, x2: 0, y2: 0 } };
+      for (const [dx, dy, anchor] of offsets) {
+        const lx = hx + dx;
+        const ly = hy + dy;
+        const x1 = anchor === "start" ? lx : anchor === "end" ? lx - tw : lx - tw / 2;
+        const x2 = x1 + tw;
+        const y1 = ly - th + 2;
+        const y2 = ly + 2;
+        const outOfBounds = x1 < PAD.l + 2 || x2 > W - PAD.r - 2 || y1 < PAD.t + 2 || y2 > H - PAD.b - 2;
+        let overlaps = outOfBounds ? 100 : 0;
+        for (const b of boxes) {
+          if (x1 < b.x2 && x2 > b.x1 && y1 < b.y2 && y2 > b.y1) overlaps += 10;
+        }
+        const score = overlaps + Math.hypot(dx, dy) * 0.05;
+        if (score < best.score) {
+          best = { x: lx, y: ly, anchor, score, box: { x1, y1, x2, y2 } };
+          if (overlaps === 0) break;
+        }
+      }
+      boxes.push(best.box);
+      labelPos.set(s.id, {
+        x: best.x,
+        y: best.y,
+        anchor: best.anchor,
+        leader: Math.abs(best.y - (hy + 3)) >= 9,
+      });
+    }
+  }
 
   const activeSeries = activeId ? series.find((s) => s.id === activeId) : null;
   const xSuf = phase.x_suffix ?? "";
@@ -223,19 +277,36 @@ export function PhaseChart({
               >
                 <title>{`${s.label} (Actuel) : ${s.current_x}${xSuf} / ${s.current_y}${ySuf}`}</title>
               </circle>
-              {(series.length > 1 || phase.mode === "scatter") && (
-                <text
-                  x={headX + (headX > W - PAD.r - 58 ? -7 : 7)}
-                  y={headY + 3.5}
-                  textAnchor={headX > W - PAD.r - 58 ? "end" : "start"}
-                  fill={isActive ? "#ffffff" : "#d8dee9"}
-                  fontSize={isActive ? 10.5 : 9}
-                  fontWeight={isActive ? 700 : 500}
-                  fontFamily="IBM Plex Mono, monospace"
-                >
-                  {s.label.length > 13 ? `${s.label.slice(0, 12)}…` : s.label}
-                </text>
-              )}
+              {showSeriesLabels && (() => {
+                const pos = labelPos.get(s.id);
+                if (!pos) return null;
+                return (
+                  <g>
+                    {pos.leader && (
+                      <line
+                        x1={headX}
+                        y1={headY}
+                        x2={pos.x}
+                        y2={pos.y - 3}
+                        stroke={color}
+                        strokeOpacity={0.45}
+                        strokeWidth={0.8}
+                      />
+                    )}
+                    <text
+                      x={pos.x}
+                      y={pos.y}
+                      textAnchor={pos.anchor}
+                      fill={isActive ? "#ffffff" : "#d8dee9"}
+                      fontSize={isActive ? 10.5 : 9}
+                      fontWeight={isActive ? 700 : 500}
+                      fontFamily="IBM Plex Mono, monospace"
+                    >
+                      {s.label.length > 13 ? `${s.label.slice(0, 12)}…` : s.label}
+                    </text>
+                  </g>
+                );
+              })()}
               {pts.length >= 2 && series.length === 1 && (
                 <text
                   x={xOf(pts[0].x)}

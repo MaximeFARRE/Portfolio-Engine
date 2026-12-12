@@ -32,6 +32,7 @@ export type TimeSeriesLine = {
   dashed?: boolean;
   kind?: "line" | "area" | "baseline" | "histogram";
   baselineValue?: number;
+  invertColors?: boolean;
 };
 
 export type ReferenceBandItem = {
