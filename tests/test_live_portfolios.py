@@ -443,3 +443,126 @@ def test_signal_drift_proposal_and_approval_workflow(tmp_path):
     # Double decision on already-executed proposal must fail.
     with pytest.raises(ValueError, match="already 'executed'"):
         store.decide_proposal(p["id"], prop_id, action="reject", today=date(2026, 6, 10))
+
+
+def test_sleeve_refresh_cascades_to_parent_portfolios(tmp_path):
+    """Refreshing a single sleeve must also re-value active parent portfolios in topological order."""
+    store = LiveStore(tmp_path / "live.db")
+    sleeve = store.create_portfolio(
+        CreatePortfolioRequest(
+            name="Poche Actions",
+            management_type="classic",
+            inception_date="2026-06-01",
+            initial_nav=100.0,
+            initial_holdings=[HoldingTarget(id="ETF_A", kind="fund", weight=1.0)],
+        )
+    )
+    parent = store.create_portfolio(
+        CreatePortfolioRequest(
+            name="Profil Équilibré",
+            management_type="profiled",
+            inception_date="2026-06-01",
+            initial_nav=100.0,
+            initial_holdings=[HoldingTarget(id=sleeve["id"], kind="sleeve", weight=1.0)],
+        )
+    )
+
+    prices = {
+        "ETF_A": _series([("2026-06-01", 100.0), ("2026-06-02", 100.0), ("2026-06-03", 100.0)]),
+        "ETF_B": _series([("2026-06-01", 100.0), ("2026-06-02", 100.0), ("2026-06-03", 120.0)]),
+    }
+    refresh_portfolios(store, price_loader=_loader_from_map(prices))
+    assert store.get_valuations(parent["id"])[-1]["nav_gross"] == pytest.approx(100.0)
+
+    # Rebalance sleeve into ETF_B on 2026-06-02 (so on 2026-06-03 sleeve rises +20%)
+    # and refresh ONLY [sleeve["id"]]: parent must cascade automatically.
+    store.record_rebalance(
+        sleeve["id"],
+        RebalanceRequest(
+            trade_date="2026-06-02",
+            holdings=[HoldingTarget(id="ETF_B", kind="fund", weight=1.0)],
+        ),
+        today=date(2026, 6, 2),
+    )
+    res = refresh_portfolios(
+        store, portfolio_ids=[sleeve["id"]], price_loader=_loader_from_map(prices)
+    )
+    ids_in_order = [r.portfolio_id for r in res.results]
+    assert ids_in_order == [sleeve["id"], parent["id"]]
+    assert store.get_valuations(sleeve["id"])[-1]["nav_gross"] == pytest.approx(120.0)
+    assert store.get_valuations(parent["id"])[-1]["nav_gross"] == pytest.approx(120.0)
+
+
+def test_cross_currency_sleeve_converts_via_ecb_fx(tmp_path, monkeypatch):
+    """A EUR parent holding a USD sleeve converts sleeve NAV via documented daily ECB FX."""
+    from portfolio_engine import data as pe_data
+
+    monkeypatch.setattr(
+        pe_data,
+        "metadata",
+        lambda series_id: {"series_id": series_id, "frequency": "D"},
+    )
+    store = LiveStore(tmp_path / "live.db")
+    sleeve_usd = store.create_portfolio(
+        CreatePortfolioRequest(
+            name="Poche US",
+            management_type="classic",
+            currency="USD",
+            inception_date="2026-06-01",
+            initial_nav=100.0,
+            initial_holdings=[HoldingTarget(id="ETF_US", kind="fund", weight=1.0)],
+        )
+    )
+    parent_eur = store.create_portfolio(
+        CreatePortfolioRequest(
+            name="Portefeuille EUR",
+            management_type="profiled",
+            currency="EUR",
+            inception_date="2026-06-01",
+            initial_nav=100.0,
+            initial_holdings=[HoldingTarget(id=sleeve_usd["id"], kind="sleeve", weight=1.0)],
+        )
+    )
+
+    prices = {"ETF_US": _series([("2026-06-01", 100.0), ("2026-06-02", 110.0)])}
+    # EURUSD rises 1.00 -> 1.10 (USD weakens 10% vs EUR), offsetting the +10% USD gain.
+    fx_map = {"FRANKFURTER_ECB_EURUSD_D": _series([("2026-06-01", 1.0), ("2026-06-02", 1.1)])}
+
+    res = refresh_portfolios(
+        store,
+        price_loader=_loader_from_map(prices),
+        fx_loader=lambda fx_id: fx_map[fx_id],
+    )
+    assert all(r.error is None for r in res.results), res.results
+    assert store.get_valuations(sleeve_usd["id"])[-1]["nav_gross"] == pytest.approx(110.0)
+    assert store.get_valuations(parent_eur["id"])[-1]["nav_gross"] == pytest.approx(100.0)
+
+    # Unsupported FX pair (CHF -> EUR) must fail cleanly instead of mixing currencies silently.
+    sleeve_chf = store.create_portfolio(
+        CreatePortfolioRequest(
+            name="Poche CHF",
+            management_type="classic",
+            currency="CHF",
+            inception_date="2026-06-01",
+            initial_nav=100.0,
+            initial_holdings=[HoldingTarget(id="ETF_US", kind="fund", weight=1.0)],
+        )
+    )
+    parent_bad = store.create_portfolio(
+        CreatePortfolioRequest(
+            name="Parent Sans FX",
+            management_type="profiled",
+            currency="EUR",
+            inception_date="2026-06-01",
+            initial_nav=100.0,
+            initial_holdings=[HoldingTarget(id=sleeve_chf["id"], kind="sleeve", weight=1.0)],
+        )
+    )
+    res_bad = refresh_portfolios(
+        store,
+        portfolio_ids=[parent_bad["id"]],
+        price_loader=_loader_from_map(prices),
+        fx_loader=lambda fx_id: fx_map[fx_id],
+    )
+    parent_res = next(r for r in res_bad.results if r.portfolio_id == parent_bad["id"])
+    assert parent_res.error is not None and "No documented daily ECB FX rate" in parent_res.error

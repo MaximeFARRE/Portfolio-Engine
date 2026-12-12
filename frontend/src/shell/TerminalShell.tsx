@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { Activity, ChevronRight, Search } from "lucide-react";
 import {
   getTerminalCatalog,
@@ -109,11 +109,13 @@ export function TerminalShell() {
         </header>
 
         <main className="content">
-          <ActiveComponent
-            key={active.id}
-            id={route.section === active.hash ? route.id : ""}
-            navigate={navigate}
-          />
+          <Suspense fallback={<div className="page"><p className="muted">Chargement du module…</p></div>}>
+            <ActiveComponent
+              key={active.id}
+              id={route.section === active.hash ? route.id : ""}
+              navigate={navigate}
+            />
+          </Suspense>
         </main>
 
         <footer className="footer">

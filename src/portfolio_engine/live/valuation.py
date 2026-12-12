@@ -30,6 +30,39 @@ def _clean_date_series(raw: pd.Series) -> pd.Series:
     return out[np.isfinite(out.to_numpy(dtype=float)) & (out > 0)]
 
 
+def _convert_series_currency(
+    prices: pd.Series,
+    source_ccy: str | None,
+    target_ccy: str,
+    *,
+    label: str,
+    fx_loader: Callable[[str], pd.Series] | None = None,
+) -> pd.Series:
+    """Convert a date-indexed positive series into target_ccy via documented daily ECB FX."""
+    target = target_ccy.upper()
+    if not source_ccy or source_ccy.upper() == target or prices.empty:
+        return prices
+    fx_spec = data._fx_spec(source_ccy, target)
+    if fx_spec is None:
+        raise ValueError(
+            f"No documented daily ECB FX rate from {source_ccy!r} to {target!r} for {label!r}"
+        )
+    fx_id, op, divisor = fx_spec
+    loader = fx_loader or data.get
+    fx_raw = _clean_date_series(loader(fx_id))
+    if fx_raw.empty:
+        raise ValueError(f"FX series {fx_id!r} has no valid observations")
+    # Align FX by carry-forward on or before each price date (never look ahead).
+    all_dates = sorted(set(prices.index) | set(fx_raw.index))
+    fx_aligned = fx_raw.reindex(all_dates).ffill().reindex(prices.index)
+    valid = fx_aligned.notna()
+    prices = prices[valid]
+    fx_aligned = fx_aligned[valid]
+    if op == "div":
+        return (prices / divisor) / fx_aligned
+    return (prices / divisor) * fx_aligned
+
+
 def fde_price_loader(series_id: str, target_currency: str) -> tuple[pd.Series, str]:
     """Load one FDE series converted into target_currency using documented daily ECB FX rates."""
     meta = data.metadata(series_id)
@@ -49,29 +82,9 @@ def fde_price_loader(series_id: str, target_currency: str) -> tuple[pd.Series, s
     if prices.empty:
         raise ValueError(f"Series {series_id!r} has no valid positive observations")
 
-    source_ccy = meta.get("currency")
-    target_ccy = target_currency.upper()
-    if source_ccy and source_ccy.upper() != target_ccy:
-        fx_spec = data._fx_spec(source_ccy, target_ccy)
-        if fx_spec is None:
-            raise ValueError(
-                f"No documented daily ECB FX rate from {source_ccy!r} to {target_ccy!r} for {series_id!r}"
-            )
-        fx_id, op, divisor = fx_spec
-        fx_raw = _clean_date_series(data.get(fx_id))
-        if fx_raw.empty:
-            raise ValueError(f"FX series {fx_id!r} has no valid observations")
-        # Align FX by carry-forward on or before each price date (never look ahead).
-        all_dates = sorted(set(prices.index) | set(fx_raw.index))
-        fx_aligned = fx_raw.reindex(all_dates).ffill().reindex(prices.index)
-        valid = fx_aligned.notna()
-        prices = prices[valid]
-        fx_aligned = fx_aligned[valid]
-        if op == "div":
-            prices = (prices / divisor) / fx_aligned
-        else:
-            prices = (prices / divisor) * fx_aligned
-
+    prices = _convert_series_currency(
+        prices, meta.get("currency"), target_currency, label=series_id
+    )
     return prices, label
 
 
@@ -133,6 +146,8 @@ def refresh_portfolios(
     portfolio_ids: list[str] | None = None,
     as_of: str | None = None,
     price_loader: PriceLoader = fde_price_loader,
+    fx_loader: Callable[[str], pd.Series] | None = None,
+    include_dependents: bool = True,
 ) -> RefreshResponse:
     """Value active portfolios in topological order, catching up any unvalued days."""
     as_of_date = date.fromisoformat(as_of) if as_of else None
@@ -140,15 +155,35 @@ def refresh_portfolios(
     full_graph = store.dependency_graph()
 
     if portfolio_ids is not None:
-        # Include all transitive child sleeves needed to value requested portfolios.
+        # Collect requested portfolios, optionally expanding upward to active parent
+        # portfolios that hold them as sleeves, then downward to all child sleeves.
+        seeds = [pid for pid in portfolio_ids if pid in all_portfolios]
         needed: set[str] = set()
-        stack = [pid for pid in portfolio_ids if pid in all_portfolios]
-        while stack:
-            pid = stack.pop()
+        if include_dependents:
+            reverse_graph: dict[str, set[str]] = {}
+            for parent_id, children in full_graph.items():
+                if all_portfolios.get(parent_id, {}).get("status") != "active":
+                    continue
+                for child_id in children:
+                    reverse_graph.setdefault(child_id, set()).add(parent_id)
+            up_stack = list(seeds)
+            up_seen: set[str] = set()
+            while up_stack:
+                pid = up_stack.pop()
+                if pid in up_seen:
+                    continue
+                up_seen.add(pid)
+                up_stack.extend(reverse_graph.get(pid, ()))
+            down_stack = list(up_seen)
+        else:
+            down_stack = list(seeds)
+
+        while down_stack:
+            pid = down_stack.pop()
             if pid in needed:
                 continue
             needed.add(pid)
-            stack.extend(full_graph.get(pid, ()))
+            down_stack.extend(full_graph.get(pid, ()))
         sub_graph = {pid: full_graph.get(pid, set()) & needed for pid in needed}
     else:
         active_ids = {pid for pid, p in all_portfolios.items() if p["status"] == "active"}
@@ -156,7 +191,7 @@ def refresh_portfolios(
 
     order = topological_order(sub_graph)
     price_cache: dict[tuple[str, str], tuple[pd.Series, str]] = {}
-    sleeve_nav_cache: dict[str, tuple[pd.Series, dict[date, bool], str]] = {}
+    sleeve_nav_cache: dict[tuple[str, str], tuple[pd.Series, dict[date, bool], str]] = {}
     dirty_from: dict[str, date] = {}
     results: list[RefreshPortfolioResult] = []
 
@@ -166,22 +201,29 @@ def refresh_portfolios(
             price_cache[key] = price_loader(series_id, currency.upper())
         return price_cache[key]
 
-    def get_sleeve_series(sleeve_id: str) -> tuple[pd.Series, dict[date, bool], str]:
-        if sleeve_id not in sleeve_nav_cache:
+    def get_sleeve_series(
+        sleeve_id: str, target_currency: str
+    ) -> tuple[pd.Series, dict[date, bool], str]:
+        cache_key = (sleeve_id, target_currency.upper())
+        if cache_key not in sleeve_nav_cache:
             sleeve_meta = all_portfolios[sleeve_id]
             vals = store.get_valuations(sleeve_id)
             if not vals:
-                sleeve_nav_cache[sleeve_id] = (pd.Series(dtype=float), {}, sleeve_meta["name"])
+                sleeve_nav_cache[cache_key] = (pd.Series(dtype=float), {}, sleeve_meta["name"])
             else:
                 dates = [date.fromisoformat(v["val_date"]) for v in vals]
                 navs = [float(v["nav_gross"]) for v in vals]
                 prov = {date.fromisoformat(v["val_date"]): bool(v["is_provisional"]) for v in vals}
-                sleeve_nav_cache[sleeve_id] = (
-                    pd.Series(navs, index=dates).sort_index(),
-                    prov,
-                    sleeve_meta["name"],
+                series = pd.Series(navs, index=dates).sort_index()
+                series = _convert_series_currency(
+                    series,
+                    sleeve_meta.get("currency"),
+                    target_currency,
+                    label=f"sleeve:{sleeve_id}",
+                    fx_loader=fx_loader,
                 )
-        return sleeve_nav_cache[sleeve_id]
+                sleeve_nav_cache[cache_key] = (series, prov, sleeve_meta["name"])
+        return sleeve_nav_cache[cache_key]
 
     for pid in order:
         portfolio = all_portfolios[pid]
@@ -197,13 +239,14 @@ def refresh_portfolios(
             if computed_rows:
                 store.save_valuations(pid, computed_rows, replace_from=replace_from)
                 # Refresh sleeve cache and propagate dirty_from to parent portfolios.
-                sleeve_nav_cache.pop(pid, None)
-                if replace_from is not None:
-                    r_date = date.fromisoformat(replace_from)
-                    for parent_id, children in sub_graph.items():
-                        if pid in children:
-                            prev = dirty_from.get(parent_id)
-                            dirty_from[parent_id] = r_date if prev is None else min(prev, r_date)
+                for key in [k for k in sleeve_nav_cache if k[0] == pid]:
+                    sleeve_nav_cache.pop(key, None)
+                changed_from = replace_from or computed_rows[0]["val_date"]
+                r_date = date.fromisoformat(changed_from)
+                for parent_id, children in sub_graph.items():
+                    if pid in children:
+                        prev = dirty_from.get(parent_id)
+                        dirty_from[parent_id] = r_date if prev is None else min(prev, r_date)
 
             all_vals = store.get_valuations(pid)
             last = all_vals[-1] if all_vals else None
@@ -241,7 +284,7 @@ def _value_one_portfolio(
     as_of_date: date | None,
     forced_dirty_from: date | None,
     get_fund_series: Callable[[str, str], tuple[pd.Series, str]],
-    get_sleeve_series: Callable[[str], tuple[pd.Series, dict[date, bool], str]],
+    get_sleeve_series: Callable[[str, str], tuple[pd.Series, dict[date, bool], str]],
 ) -> tuple[list[dict[str, Any]], str | None]:
     pid = portfolio["id"]
     currency = portfolio["currency"]
@@ -270,7 +313,7 @@ def _value_one_portfolio(
             ser, label = get_fund_series(hid, currency)
             series_map[(kind, hid)] = (ser, {}, label)
         else:
-            ser, prov_map, label = get_sleeve_series(hid)
+            ser, prov_map, label = get_sleeve_series(hid, currency)
             if ser.empty:
                 raise ValueError(f"Child sleeve {hid!r} has no valuations yet")
             series_map[(kind, hid)] = (ser, prov_map, label)

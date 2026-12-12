@@ -54,3 +54,18 @@ La sélection utilise les essais sauvegardés ; le moteur vérifie les contraint
 En Python, les mêmes opérations sont disponibles avec `portfolio_engine.data.inspect_market` et `ExperimentStore.preflight`, `trials`, `freeze_profiles` et `export`. Les conventions et limites de l'étude restent celles du [contrat de données](data-contract.md) et des [conventions financières](financial-conventions.md).
 
 Les validations figées vérifient l'empreinte de tout le paquet Python et les versions des dépendances. Après une modification du code, les consulter reste possible, mais leur ouverture exige l'environnement d'origine. Une copie de code ne suffit pas si les dépendances ou données ont changé ; ne pas désactiver ces vérifications.
+
+## Portefeuilles Live (CLI)
+
+Les portefeuilles live utilisent `PORTFOLIO_ENGINE_LIVE_DB` ou `~/.portfolio_engine/live_portfolios.db` :
+
+```bash
+pe live list [--type classic|benchmarked|profiled] [--lineup NOM] [--status active|archived]
+pe live show ID
+pe live create config.json
+pe live refresh [--as-of YYYY-MM-DD] [--ids ID1 ID2]
+pe live rebalance ID arbitrage.json
+pe live delete ID
+```
+
+Un rafraîchissement ciblé sur une poche (`sleeve`) propage automatiquement le recalcul aux portefeuilles parents actifs dans le DAG et convertit les devises via les taux quotidiens BCE documentés. Les arbitrages live refusent les dates rétroactives.

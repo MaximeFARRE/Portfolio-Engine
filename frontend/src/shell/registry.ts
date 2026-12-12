@@ -1,4 +1,4 @@
-import type { ComponentType } from "react";
+import { lazy, type ComponentType, type LazyExoticComponent } from "react";
 import {
   Briefcase,
   CandlestickChart,
@@ -7,10 +7,25 @@ import {
   LayoutDashboard,
   SlidersHorizontal,
 } from "lucide-react";
-import { LabModule } from "../modules/lab/LabModule";
-import { LiveModule } from "../modules/live/LiveModule";
-import { OptimizerModule } from "../modules/optimizer/OptimizerModule";
-import { EconomicsModule, MarketsModule, OverviewModule } from "../modules/terminal/TerminalModule";
+
+const OverviewModule = lazy(() =>
+  import("../modules/terminal/TerminalModule").then((m) => ({ default: m.OverviewModule })),
+);
+const MarketsModule = lazy(() =>
+  import("../modules/terminal/TerminalModule").then((m) => ({ default: m.MarketsModule })),
+);
+const EconomicsModule = lazy(() =>
+  import("../modules/terminal/TerminalModule").then((m) => ({ default: m.EconomicsModule })),
+);
+const LabModule = lazy(() =>
+  import("../modules/lab/LabModule").then((m) => ({ default: m.LabModule })),
+);
+const OptimizerModule = lazy(() =>
+  import("../modules/optimizer/OptimizerModule").then((m) => ({ default: m.OptimizerModule })),
+);
+const LiveModule = lazy(() =>
+  import("../modules/live/LiveModule").then((m) => ({ default: m.LiveModule })),
+);
 
 export type ModuleProps = {
   id: string;
@@ -23,7 +38,7 @@ export type ModuleDef = {
   label: string;
   group: string;
   icon: ComponentType<{ size?: number }>;
-  Component: ComponentType<ModuleProps>;
+  Component: ComponentType<ModuleProps> | LazyExoticComponent<ComponentType<ModuleProps>>;
 };
 
 export const MODULES: ModuleDef[] = [

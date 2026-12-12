@@ -14,9 +14,9 @@ import { LiveCompareView } from "./LiveCompareView";
 import { PortfolioDetailView } from "./PortfolioDetailView";
 import { MANAGEMENT_TYPE_LABELS, STATUS_BADGE_META, fmtNav, fmtPct } from "./model";
 
-export function LiveModule(_props: ModuleProps) {
+export function LiveModule({ id, navigate }: ModuleProps) {
+  const selectedId = id || null;
   const [portfolios, setPortfolios] = useState<LivePortfolioSummary[]>([]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<LivePortfolioDetail | null>(null);
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [comparing, setComparing] = useState(false);
@@ -115,14 +115,34 @@ export function LiveModule(_props: ModuleProps) {
     );
   }
 
-  if (selectedId && detail) {
+  if (selectedId) {
+    if (!detail || detail.portfolio.id !== selectedId) {
+      return (
+        <div className="page stack" style={{ gap: 12 }}>
+          {error ? (
+            <>
+              <p role="alert" className="alert error">
+                {error}
+              </p>
+              <div>
+                <button type="button" className="btn secondary" onClick={() => navigate("portefeuilles")}>
+                  Retour à la gamme
+                </button>
+              </div>
+            </>
+          ) : (
+            <p className="muted">Chargement du portefeuille…</p>
+          )}
+        </div>
+      );
+    }
     return (
       <div className="page">
         <PortfolioDetailView
           detail={detail}
           allPortfolios={portfolios}
           onBack={() => {
-            setSelectedId(null);
+            navigate("portefeuilles");
             void loadList();
           }}
           onReload={async () => {
@@ -130,8 +150,8 @@ export function LiveModule(_props: ModuleProps) {
             await loadList();
           }}
           onDeleted={() => {
-            setSelectedId(null);
             setDetail(null);
+            navigate("portefeuilles");
             void loadList();
           }}
         />
@@ -181,8 +201,8 @@ export function LiveModule(_props: ModuleProps) {
           onCreated={(created) => {
             setCreating(false);
             void loadList();
-            setSelectedId(created.portfolio.id);
             setDetail(created);
+            navigate(`portefeuilles/${created.portfolio.id}`);
           }}
           onCancel={() => setCreating(false)}
         />
@@ -240,7 +260,7 @@ export function LiveModule(_props: ModuleProps) {
                 return (
                   <tr
                     key={p.id}
-                    onClick={() => setSelectedId(p.id)}
+                    onClick={() => navigate(`portefeuilles/${p.id}`)}
                     style={{ cursor: "pointer" }}
                   >
                     <td onClick={(e) => e.stopPropagation()}>

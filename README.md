@@ -16,11 +16,10 @@
 
 ## 🔎 En un coup d’œil
 
-- **Backtests** : simuler des allocations long-only et des stratégies actives, avec leurs frais et leur benchmark.
-- **Optimisation** : explorer des allocations et des paramètres de stratégie.
-- **Validation** : étudier la robustesse et réserver un test final aux candidats sélectionnés.
-- **Registre local** : conserver, consulter et comparer les expériences dans SQLite.
-- **Données** : utiliser les séries et indicateurs de Financial Data Engine (avec conversion de devises via les taux quotidiens BCE documentés lorsque disponibles), sans téléchargement pendant les simulations.
+- **Terminal Macro & Marchés** : vues `Overview`, `Markets` et `Economics` pilotées par le backend, recherche rapide (`⌘K`), inspecteur d’indicateurs et rafraîchissement de Financial Data Engine.
+- **Strategy Lab** : backtests long-only et stratégies actives, optimisation (Skfolio & grilles/Optuna), validation chronologique (walk-forward, bootstrap, DSR/PBO, test final scellé) et registre SQLite.
+- **Portefeuilles Live** : suivi quotidien DAG (fonds FDE et poches internes), rattrapage J-1/J-2, look-through récursif, comparateur multi-portefeuilles, signaux et workflow de propositions/approbation.
+- **Données** : séries et indicateurs de Financial Data Engine (avec conversion de devises via les taux quotidiens BCE documentés lorsque disponibles), sans téléchargement pendant les simulations.
 
 > [!WARNING]
 > La disponibilité historique, les révisions et la couverture des données limitent l’interprétation des résultats. Voir le [contrat de données](docs/data-contract.md) et les [conventions financières](docs/financial-conventions.md).
@@ -117,6 +116,10 @@ Les endpoints métier sont sous `/api/v1`.
 | `POST /runs` | `kind` vaut `backtest`, `analytics`, `optimize`, `strategy-search` ou `validate`. `config` utilise le JSON de la CLI. |
 | `GET /experiments`, `GET /experiments/{id}`, `DELETE /experiments/{id}` | Liste filtrable, consultation et suppression. Les stratégies sont listées avec `kind=strategy`. |
 | `POST /experiments/compare`, `POST /experiments/{id}/rerun`, `POST /experiments/{id}/final` | Comparaison, relance contrôlée et ouverture du candidat d’une validation enregistrée. |
+| `GET /terminal/catalog`, `GET /terminal/view`, `GET /terminal/indicators/{id}` | Navigation Terminal (`overview`, `markets`, `economics`), panneaux calculés et inspecteur. |
+| `GET/POST /data/refresh` | Statut et rafraîchissement asynchrone local de Financial Data Engine. |
+| `GET/POST/PATCH/DELETE /live/portfolios`, `POST /live/refresh`, `POST /live/compare` | Gestion des portefeuilles Live, valorisation DAG et comparaison multi-portefeuilles. |
+| `GET /live/portfolios/{id}/composition`, `/signals`, `POST .../signals/evaluate`, `.../decide` | Look-through récursif, signaux/indicateurs Terminal et approbation de propositions. |
 
 Les calculs HTTP enregistrent leurs résultats dans le même SQLite que Python et la CLI.
 Ajouter `?details=true` au lancement, à la consultation ou à la relance pour obtenir les séries, les essais et la provenance détaillée. Pour un backtest, le frontend peut tracer `result.nav`, `result.weights` et `result.analytics.drawdown`. Les métriques sont dans `summary.metrics` et les avertissements dans `warnings`.
