@@ -2,6 +2,7 @@
 
 from contextlib import contextmanager
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Annotated, Literal
 import sqlite3
 from threading import BoundedSemaphore, Lock, Thread
@@ -9,7 +10,8 @@ from threading import BoundedSemaphore, Lock, Thread
 from fastapi import APIRouter, FastAPI, HTTPException, Query, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, JsonValue, StringConstraints, TypeAdapter, ValidationError
 import uvicorn
 
@@ -864,6 +866,18 @@ def create_app(
             503: "Local storage unavailable or busy",
         }.items()
     })
+
+    frontend_dist = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+    index_html = frontend_dist / "index.html"
+    if index_html.is_file():
+        assets_dir = frontend_dist / "assets"
+        if assets_dir.is_dir():
+            app.mount("/assets", StaticFiles(directory=assets_dir), name="frontend-assets")
+
+        @app.get("/", include_in_schema=False)
+        def serve_frontend_root() -> FileResponse:
+            return FileResponse(index_html)
+
     return app
 
 

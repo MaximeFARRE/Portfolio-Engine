@@ -17,6 +17,7 @@ dependencies = [
     "optuna==4.9.0",
     "pandas>=2.1",
     "pydantic>=2.10,<3",
+    "pywebview>=5.3,<7 ; sys_platform == 'darwin'",
     "scipy>=1.18.1",
     "skfolio==1.12.8",
     "typst>=0.12,<1",
@@ -26,6 +27,7 @@ dependencies = [
 [project.scripts]
 pe = "portfolio_engine.cli:main"
 pe-mcp = "portfolio_engine.mcp_server:main"
+pe-desktop = "portfolio_engine.desktop:main"
 
 [dependency-groups]
 dev = [
