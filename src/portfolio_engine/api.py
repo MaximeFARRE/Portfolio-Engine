@@ -1,18 +1,20 @@
 """Local REST access to financial data and recorded Strategy Lab calculations."""
 
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from typing import Annotated, Literal
 import sqlite3
-from threading import BoundedSemaphore
+from threading import BoundedSemaphore, Lock, Thread
 
 from fastapi import APIRouter, FastAPI, HTTPException, Query, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
-from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field, JsonValue, TypeAdapter, ValidationError
+from fastapi.responses import JSONResponse, StreamingResponse
+from pydantic import BaseModel, Field, JsonValue, StringConstraints, TypeAdapter, ValidationError
 import uvicorn
 
 from portfolio_engine import data
+from portfolio_engine.jobs import JobManager, JobRecord
 from portfolio_engine.api_models import (
     BacktestConfig, CoverageRequest, Identifier, Input, IsoDate, Name, OptimizeCompareRequest,
     Optimizer, RunRequest, StrategyDraft, StrategyRobustnessRequest, StrategySpec, check_workload,
@@ -24,7 +26,40 @@ from portfolio_engine.strategy_lab.periods import auto_train_test_split, common_
 from portfolio_engine.strategy_lab.runs import KINDS, ExperimentStore, ProtocolConflict, json_ready
 from portfolio_engine.strategy_lab.strategies import STRATEGIES, describe_strategy
 from portfolio_engine.strategy_lab.validation import strategy_robustness
+from portfolio_engine.live import (
+    ComparePortfoliosRequest,
+    ComparePortfoliosResponse,
+    CompositionResponse,
+    CreatePortfolioRequest,
+    EvaluateSignalsRequest,
+    FundMetadataRequest,
+    FundMetadataResponse,
+    LiveStore,
+    PortfolioDetailResponse,
+    PortfolioSignalsResponse,
+    PortfolioSummary,
+    PromoteExperimentRequest,
+    PromoteExperimentResponse,
+    ProposalDecisionRequest,
+    RebalanceEventResponse,
+    RebalanceRequest,
+    RefreshRequest,
+    RefreshResponse,
+    SignalRuleInfo,
+    UpdatePortfolioRequest,
+    build_portfolio_composition,
+    build_portfolio_detail,
+    build_portfolio_summary,
+    compare_portfolios,
+    evaluate_and_propose,
+    get_portfolio_signals,
+    list_signal_rules,
+    promote_experiment_to_live,
+    refresh_portfolios,
+    render_factsheet_pdf,
+)
 from portfolio_engine.terminal import get_catalog, get_indicator_detail, get_view
+from portfolio_engine.terminal import store as terminal_store
 from portfolio_engine.terminal.calc import PERIOD_ORDER
 from portfolio_engine.terminal.contracts import (
     GeoMode,
@@ -38,6 +73,7 @@ Kind = Literal[*KINDS]
 JsonObject = dict[str, JsonValue]
 QueryText = Annotated[str, Query(max_length=120)]
 Limit = Annotated[int, Query(ge=1, le=100)]
+LiveId = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{12,32}$")]
 
 
 class SeriesInfo(BaseModel):
@@ -59,6 +95,28 @@ class SeriesInfo(BaseModel):
 class SeriesPage(BaseModel):
     items: list[SeriesInfo]
     next_offset: int | None
+
+
+class DataRefreshRequest(Input):
+    due_only: bool = True
+
+
+class DataRefreshError(BaseModel):
+    series_id: str
+    error: str
+
+
+class DataRefreshStatus(BaseModel):
+    status: Literal["idle", "running", "completed", "failed"]
+    due_only: bool = False
+    started_at: str | None = None
+    finished_at: str | None = None
+    total: int = 0
+    succeeded: int = 0
+    failed: int = 0
+    rows_new: int = 0
+    errors: list[DataRefreshError] = Field(default_factory=list)
+    message: str | None = None
 
 
 class StrategyFamily(BaseModel):
@@ -294,8 +352,12 @@ def _sqlite_error(_request, exc):
     return _error(500, "Experiment registry unavailable")
 
 
-def create_app(store: ExperimentStore | None = None) -> FastAPI:
-    app = FastAPI(title="Portfolio Engine V2", version="1.0.0")
+def create_app(
+    store: ExperimentStore | None = None,
+    live_store: LiveStore | None = None,
+    job_manager: JobManager | None = None,
+) -> FastAPI:
+    app = FastAPI(title="Portfolio Engine V2", version="2.1.0")
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
     app.add_exception_handler(RequestValidationError, _validation_error)
     app.add_exception_handler(ValidationError, _validation_error)
@@ -307,9 +369,38 @@ def create_app(store: ExperimentStore | None = None) -> FastAPI:
     app.add_exception_handler(sqlite3.Error, _sqlite_error)
 
     registry = store if store is not None else ExperimentStore()
+    live_registry = live_store if live_store is not None else LiveStore()
+    jobs = job_manager if job_manager is not None else JobManager(registry)
     # Python 3.12 warning capture is process-global. Keep one engine run at a time.
     calculations = BoundedSemaphore(1)
+    refresh_lock = Lock()
+    refresh_state: dict = DataRefreshStatus(status="idle").model_dump()
     api = APIRouter(prefix="/api/v1")
+
+    def _run_refresh(due_only: bool) -> None:
+        try:
+            summary = data.refresh_all(due_only=due_only)
+        except Exception as exc:
+            with refresh_lock:
+                refresh_state.update({
+                    "status": "failed",
+                    "finished_at": datetime.now(timezone.utc).isoformat(),
+                    "message": str(exc) or type(exc).__name__,
+                })
+        else:
+            with refresh_lock:
+                refresh_state.update({
+                    "status": "completed",
+                    "finished_at": datetime.now(timezone.utc).isoformat(),
+                    "total": summary["total"],
+                    "succeeded": summary["succeeded"],
+                    "failed": summary["failed"],
+                    "rows_new": summary["rows_new"],
+                    "errors": summary["errors"][:50],
+                    "message": None,
+                })
+        finally:
+            terminal_store.clear_cache()
 
     @contextmanager
     def calculation_slot():
@@ -332,6 +423,27 @@ def create_app(store: ExperimentStore | None = None) -> FastAPI:
     @api.get("/series/{series_id}", tags=["Data"])
     def series_info(series_id: Name) -> SeriesInfo:
         return data.metadata(series_id)
+
+    @api.get("/data/refresh", tags=["Data"])
+    def data_refresh_status() -> DataRefreshStatus:
+        with refresh_lock:
+            return DataRefreshStatus.model_validate(refresh_state)
+
+    @api.post("/data/refresh", status_code=202, tags=["Data"])
+    def start_data_refresh(request: DataRefreshRequest | None = None) -> DataRefreshStatus:
+        due_only = request.due_only if request is not None else True
+        with refresh_lock:
+            if refresh_state["status"] == "running":
+                return DataRefreshStatus.model_validate(refresh_state)
+            refresh_state.clear()
+            refresh_state.update(DataRefreshStatus(
+                status="running",
+                due_only=due_only,
+                started_at=datetime.now(timezone.utc).isoformat(),
+            ).model_dump())
+            snapshot = DataRefreshStatus.model_validate(refresh_state)
+        Thread(target=_run_refresh, args=(due_only,), daemon=True, name="fde-refresh").start()
+        return snapshot
 
     @api.get("/strategy-families", tags=["Discovery"])
     def strategy_families() -> list[StrategyFamily]:
@@ -484,6 +596,32 @@ def create_app(store: ExperimentStore | None = None) -> FastAPI:
             record = registry.run(request.kind, request.config.payload(), name=request.name)
         return _record_response(record, details)
 
+    @api.post("/jobs", status_code=202, tags=["Calculations"])
+    def submit_job(request: RunRequest) -> JobRecord:
+        check_workload(request.config)
+        return jobs.submit(request.kind, request.config.payload(), name=request.name)
+
+    @api.get("/jobs", tags=["Calculations"])
+    def list_jobs(limit: Limit = 50) -> list[JobRecord]:
+        return jobs.list(limit=limit)
+
+    @api.get("/jobs/{job_id}", tags=["Calculations"])
+    def get_job(job_id: LiveId) -> JobRecord:
+        return jobs.get(job_id)
+
+    @api.post("/jobs/{job_id}/cancel", tags=["Calculations"])
+    def cancel_job(job_id: LiveId) -> JobRecord:
+        return jobs.cancel(job_id)
+
+    @api.get("/jobs/{job_id}/events", tags=["Calculations"])
+    def stream_job_events(job_id: LiveId) -> StreamingResponse:
+        jobs.get(job_id)
+        return StreamingResponse(
+            jobs.stream_events(job_id),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache"},
+        )
+
     @api.get("/experiments", response_model_exclude_unset=True, tags=["Experiments"])
     def list_experiments(kind: Kind | None = None, q: QueryText | None = None,
                          since: IsoDate | None = None, limit: Limit = 50) -> list[Experiment]:
@@ -575,6 +713,146 @@ def create_app(store: ExperimentStore | None = None) -> FastAPI:
     @api.get("/terminal/indicators/{indicator_id}", tags=["Terminal"])
     def terminal_indicator(indicator_id: Name, period: Period = "MAX") -> IndicatorDetailResponse:
         return get_indicator_detail(indicator_id, period=period)
+
+    @api.get("/live/portfolios", tags=["Live"])
+    def list_live_portfolios(
+        management_type: Literal["classic", "benchmarked", "profiled"] | None = None,
+        lineup: str | None = None,
+        status: Literal["active", "archived"] | None = None,
+    ) -> list[PortfolioSummary]:
+        items = live_registry.list_portfolios(
+            management_type=management_type, lineup=lineup, status=status
+        )
+        return [build_portfolio_summary(live_registry, p) for p in items]
+
+    @api.post("/live/portfolios", status_code=201, tags=["Live"])
+    def create_live_portfolio(request: CreatePortfolioRequest) -> PortfolioDetailResponse:
+        created = live_registry.create_portfolio(request)
+        refresh_portfolios(live_registry, portfolio_ids=[created["id"]])
+        return build_portfolio_detail(live_registry, created["id"])
+
+    @api.get("/live/portfolios/{portfolio_id}", tags=["Live"])
+    def get_live_portfolio(portfolio_id: LiveId) -> PortfolioDetailResponse:
+        return build_portfolio_detail(live_registry, portfolio_id)
+
+    @api.get("/live/portfolios/{portfolio_id}/composition", tags=["Live"])
+    def get_live_portfolio_composition(portfolio_id: LiveId) -> CompositionResponse:
+        return build_portfolio_composition(live_registry, portfolio_id)
+
+    @api.get("/live/portfolios/{portfolio_id}/factsheet.pdf", tags=["Live"])
+    def get_live_portfolio_factsheet_pdf(portfolio_id: LiveId) -> Response:
+        pdf_bytes = render_factsheet_pdf(live_registry, portfolio_id)
+        return Response(
+            content=pdf_bytes,
+            media_type="application/pdf",
+            headers={
+                "Content-Disposition": f'inline; filename="factsheet-{portfolio_id}.pdf"'
+            },
+        )
+
+    @api.post("/live/compare", tags=["Live"])
+    def compare_live_portfolios(request: ComparePortfoliosRequest) -> ComparePortfoliosResponse:
+        return compare_portfolios(live_registry, request.portfolio_ids)
+
+    @api.post("/live/promote", status_code=201, tags=["Live"])
+    def promote_lab_experiment(request: PromoteExperimentRequest) -> PromoteExperimentResponse:
+        return promote_experiment_to_live(registry, live_registry, request)
+
+    @api.get("/live/signal-rules", tags=["Live"])
+    def get_live_signal_rules() -> list[SignalRuleInfo]:
+        return list_signal_rules()
+
+    @api.get("/live/portfolios/{portfolio_id}/signals", tags=["Live"])
+    def get_live_portfolio_signals(
+        portfolio_id: LiveId, period: Period = "1Y"
+    ) -> PortfolioSignalsResponse:
+        return get_portfolio_signals(live_registry, portfolio_id, period=period)
+
+    @api.post("/live/portfolios/{portfolio_id}/signals/evaluate", tags=["Live"])
+    def evaluate_live_portfolio_signals(
+        portfolio_id: LiveId, request: EvaluateSignalsRequest | None = None
+    ) -> PortfolioSignalsResponse:
+        req = request or EvaluateSignalsRequest()
+        return evaluate_and_propose(
+            live_registry,
+            portfolio_id,
+            create_proposal=req.create_proposal,
+            trade_date=req.trade_date,
+            period=req.period,
+        )
+
+    @api.post("/live/portfolios/{portfolio_id}/rebalances/{event_id}/decide", tags=["Live"])
+    def decide_live_proposal(
+        portfolio_id: LiveId, event_id: LiveId, request: ProposalDecisionRequest
+    ) -> RebalanceEventResponse:
+        ev = live_registry.decide_proposal(
+            portfolio_id,
+            event_id,
+            action=request.action,
+            trade_date=request.trade_date,
+            holdings=request.holdings,
+            rationale=request.rationale,
+        )
+        if request.action == "approve":
+            refresh_portfolios(live_registry, portfolio_ids=[portfolio_id])
+        return RebalanceEventResponse(**ev)
+
+    @api.patch("/live/portfolios/{portfolio_id}", tags=["Live"])
+    def update_live_portfolio(
+        portfolio_id: LiveId, request: UpdatePortfolioRequest
+    ) -> PortfolioDetailResponse:
+        live_registry.update_portfolio(portfolio_id, request)
+        return build_portfolio_detail(live_registry, portfolio_id)
+
+    @api.delete("/live/portfolios/{portfolio_id}", status_code=204, tags=["Live"])
+    def delete_live_portfolio(portfolio_id: LiveId) -> Response:
+        live_registry.delete_portfolio(portfolio_id)
+        return Response(status_code=204)
+
+    @api.post("/live/portfolios/{portfolio_id}/rebalances", status_code=201, tags=["Live"])
+    def rebalance_live_portfolio(
+        portfolio_id: LiveId, request: RebalanceRequest
+    ) -> RebalanceEventResponse:
+        event = live_registry.record_rebalance(portfolio_id, request)
+        refresh_portfolios(live_registry, portfolio_ids=[portfolio_id])
+        return RebalanceEventResponse(**event)
+
+    @api.post("/live/refresh", tags=["Live"])
+    def refresh_live_portfolios(request: RefreshRequest | None = None) -> RefreshResponse:
+        req = request or RefreshRequest()
+        return refresh_portfolios(
+            live_registry, portfolio_ids=req.portfolio_ids, as_of=req.as_of
+        )
+
+    @api.get("/live/funds/{series_id}", tags=["Live"])
+    def get_live_fund_metadata(series_id: Name) -> FundMetadataResponse:
+        local = live_registry.get_fund_metadata(series_id) or {}
+        try:
+            fde_meta = data.metadata(series_id)
+        except Exception:
+            fde_meta = {}
+        return FundMetadataResponse(
+            series_id=series_id,
+            name=fde_meta.get("name"),
+            currency=fde_meta.get("currency"),
+            provider=fde_meta.get("provider"),
+            frequency=fde_meta.get("frequency"),
+            isin=local.get("isin"),
+            asset_class=local.get("asset_class"),
+            region=local.get("region"),
+            category=local.get("category"),
+            ter_bps=local.get("ter_bps"),
+            srri=local.get("srri"),
+            manager=local.get("manager"),
+            notes=local.get("notes"),
+        )
+
+    @api.put("/live/funds/{series_id}", tags=["Live"])
+    def put_live_fund_metadata(
+        series_id: Name, request: FundMetadataRequest
+    ) -> FundMetadataResponse:
+        live_registry.upsert_fund_metadata(series_id, request)
+        return get_live_fund_metadata(series_id)
 
     app.include_router(api, responses={
         code: {"description": description, "model": ErrorResponse}

@@ -435,7 +435,8 @@ def test_series_coverage_and_optimize_compare_endpoints(client, market_prices, m
     compared = client.post(f"{API}/optimize/compare", json={"assets": ["Z", "A", "B"]})
     assert compared.status_code == 200, compared.text
     body = compared.json()
-    assert len(body["results"]) == 8
+    from portfolio_engine.strategy_lab.optimization import DEFAULT_COMPARE_METHODS
+    assert len(body["results"]) == len(DEFAULT_COMPARE_METHODS)
     assert body["periods"]["train"][1] < body["periods"]["test"][0]
     assert all(r["status"] == "ok" for r in body["results"])
     assert body["frontier"] is not None
@@ -487,3 +488,79 @@ def test_strategy_robustness_endpoint_is_read_only(client, registry, market_pric
 
     missing = client.post(f"{API}/strategies/{'0' * 32}/robustness", json={})
     assert missing.status_code == 404
+
+
+def test_data_refresh_endpoints_lifecycle_and_cache_clear(client, monkeypatch):
+    from portfolio_engine.terminal import store as terminal_store
+
+    assert client.get(f"{API}/data/refresh").json()["status"] == "idle"
+
+    started = Event()
+    release = Event()
+    calls = []
+    cache_cleared = Event()
+    orig_clear = terminal_store.clear_cache
+
+    def fake_refresh(*, due_only=False):
+        calls.append(due_only)
+        started.set()
+        release.wait(timeout=5)
+        return {
+            "due_only": due_only,
+            "total": 3,
+            "succeeded": 2,
+            "failed": 1,
+            "rows_new": 14,
+            "errors": [{"series_id": "BAD_SERIES", "error": "HTTP 503"}],
+        }
+
+    def tracked_clear():
+        orig_clear()
+        cache_cleared.set()
+
+    monkeypatch.setattr(data, "refresh_all", fake_refresh)
+    monkeypatch.setattr(terminal_store, "clear_cache", tracked_clear)
+
+    first = client.post(f"{API}/data/refresh")
+    assert first.status_code == 202
+    assert first.json()["status"] == "running"
+    assert first.json()["due_only"] is True
+    assert started.wait(timeout=2)
+
+    # Duplicate trigger while running returns the active job without starting a second run.
+    second = client.post(f"{API}/data/refresh", json={"due_only": False})
+    assert second.status_code == 202
+    assert second.json()["status"] == "running"
+    assert calls == [True]
+
+    release.set()
+    assert cache_cleared.wait(timeout=2)
+
+    final = client.get(f"{API}/data/refresh").json()
+    assert final["status"] == "completed"
+    assert final["total"] == 3
+    assert final["succeeded"] == 2
+    assert final["failed"] == 1
+    assert final["rows_new"] == 14
+    assert final["errors"] == [{"series_id": "BAD_SERIES", "error": "HTTP 503"}]
+    assert final["finished_at"] is not None
+
+
+def test_data_refresh_endpoint_reports_failure(client, monkeypatch):
+    done = Event()
+
+    def failing_refresh(*, due_only=False):
+        done.set()
+        raise RuntimeError("Could not acquire the sync lock for this database")
+
+    monkeypatch.setattr(data, "refresh_all", failing_refresh)
+    res = client.post(f"{API}/data/refresh", json={})
+    assert res.status_code == 202
+    assert done.wait(timeout=2)
+
+    for _ in range(50):
+        status = client.get(f"{API}/data/refresh").json()
+        if status["status"] != "running":
+            break
+    assert status["status"] == "failed"
+    assert "sync lock" in (status["message"] or "")

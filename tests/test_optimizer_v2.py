@@ -115,3 +115,42 @@ def test_max_sharpe_rejects_non_positive_excess_and_reports_infeasible_domain(re
     limited[allowed] += .02
     with pytest.raises(ValueError, match="positive expected excess return"):
         optimize_returns(limited, "max_sharpe", max_weights={allowed: 0.})
+
+
+def test_skfolio_advanced_methods_nco_cdar_and_black_litterman():
+    rng = np.random.default_rng(42)
+    dates = pd.bdate_range("2022-01-03", periods=160)
+    returns = pd.DataFrame(
+        {
+            "A": rng.normal(0.0003, 0.012, size=len(dates)),
+            "B": rng.normal(0.0003, 0.012, size=len(dates)),
+            "C": rng.normal(0.0002, 0.006, size=len(dates)),
+        },
+        index=dates,
+    )
+
+    nco = optimize_returns(returns, "nco")
+    cdar = optimize_returns(returns, "min_cdar")
+    assert np.isclose(sum(nco.weights.values()), 1.0, atol=1e-6)
+    assert np.isclose(sum(cdar.weights.values()), 1.0, atol=1e-6)
+    assert all(w >= -1e-6 for w in nco.weights.values())
+    assert all(w >= -1e-6 for w in cdar.weights.values())
+
+    with pytest.raises(ValueError, match="requires at least one non-empty view"):
+        optimize_returns(returns, "black_litterman")
+
+    bl_bull_a = optimize_returns(
+        returns,
+        "black_litterman",
+        views=["A - B == 0.0020"],
+        view_confidences=[0.85],
+    )
+    bl_bull_b = optimize_returns(
+        returns,
+        "black_litterman",
+        views=["B - A == 0.0020"],
+        view_confidences=[0.85],
+    )
+    assert np.isclose(sum(bl_bull_a.weights.values()), 1.0, atol=1e-6)
+    assert bl_bull_a.weights["A"] > bl_bull_b.weights["A"]
+    assert bl_bull_b.weights["B"] > bl_bull_a.weights["B"]

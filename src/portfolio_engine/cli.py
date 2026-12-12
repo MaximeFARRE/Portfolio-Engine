@@ -63,6 +63,25 @@ def main() -> None:
     action.add_parser("list")
     describe = action.add_parser("describe")
     describe.add_argument("name")
+
+    live_parser = commands.add_parser("live", help="Manage live strategy portfolios")
+    live_actions = live_parser.add_subparsers(dest="action", required=True)
+    live_list = live_actions.add_parser("list")
+    live_list.add_argument("--type", dest="management_type", choices=("classic", "benchmarked", "profiled"))
+    live_list.add_argument("--lineup")
+    live_list.add_argument("--status", choices=("active", "archived"))
+    live_show = live_actions.add_parser("show")
+    live_show.add_argument("id")
+    live_create = live_actions.add_parser("create")
+    live_create.add_argument("config", type=Path)
+    live_refresh = live_actions.add_parser("refresh")
+    live_refresh.add_argument("--as-of", dest="as_of")
+    live_refresh.add_argument("--ids", nargs="*")
+    live_reb = live_actions.add_parser("rebalance")
+    live_reb.add_argument("id")
+    live_reb.add_argument("config", type=Path)
+    live_del = live_actions.add_parser("delete")
+    live_del.add_argument("id")
     args = parser.parse_args()
     try:
         if args.command == "data":
@@ -85,6 +104,48 @@ def main() -> None:
             else:
                 print(json.dumps({**describe_strategy(args.name),
                                   "config": "See README for inputs and availability requirements"}))
+            return
+        if args.command == "live":
+            from portfolio_engine.live import (
+                CreatePortfolioRequest,
+                LiveStore,
+                RebalanceRequest,
+                build_portfolio_detail,
+                build_portfolio_summary,
+                refresh_portfolios,
+            )
+            live_store = LiveStore()
+            if args.action == "list":
+                items = live_store.list_portfolios(
+                    management_type=args.management_type,
+                    lineup=args.lineup,
+                    status=args.status,
+                )
+                output = [build_portfolio_summary(live_store, p).model_dump() for p in items]
+            elif args.action == "show":
+                output = build_portfolio_detail(live_store, args.id).model_dump()
+            elif args.action == "create":
+                req = CreatePortfolioRequest.model_validate(
+                    json.loads(args.config.read_text(encoding="utf-8"))
+                )
+                created = live_store.create_portfolio(req)
+                refresh_portfolios(live_store, portfolio_ids=[created["id"]])
+                output = build_portfolio_detail(live_store, created["id"]).model_dump()
+            elif args.action == "refresh":
+                output = refresh_portfolios(
+                    live_store, portfolio_ids=args.ids or None, as_of=args.as_of
+                ).model_dump()
+            elif args.action == "rebalance":
+                req = RebalanceRequest.model_validate(
+                    json.loads(args.config.read_text(encoding="utf-8"))
+                )
+                ev = live_store.record_rebalance(args.id, req)
+                refresh_portfolios(live_store, portfolio_ids=[args.id])
+                output = ev
+            else:
+                live_store.delete_portfolio(args.id)
+                output = {"deleted": args.id}
+            print(json.dumps(output, allow_nan=False, separators=(",", ":")))
             return
         if args.command == "experiments":
             store = ExperimentStore()

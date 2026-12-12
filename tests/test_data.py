@@ -73,6 +73,23 @@ def test_refresh_reports_partial_failure(store, monkeypatch):
         data.refresh(full=True, due_only=True)
 
 
+def test_refresh_all_summarizes_results(monkeypatch):
+    monkeypatch.setattr(data, "refresh", lambda *, due_only=False: [
+        {"series_id": "A", "status": "success", "rows_new": 5},
+        {"series_id": "B", "status": "success", "rows_new": 0},
+        {"series_id": "C", "status": "error", "error": "Timeout"},
+    ])
+    summary = data.refresh_all(due_only=False)
+    assert summary == {
+        "due_only": False,
+        "total": 3,
+        "succeeded": 2,
+        "failed": 1,
+        "rows_new": 5,
+        "errors": [{"series_id": "C", "error": "Timeout"}],
+    }
+
+
 def test_ensure_delegates_to_data_engine(store, monkeypatch):
     def fetch(code, start, request):
         return {"frequency": "D", "unit": "index", "observations": [

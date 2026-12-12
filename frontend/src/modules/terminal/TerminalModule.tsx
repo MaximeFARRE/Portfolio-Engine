@@ -1,8 +1,11 @@
-import { useEffect, useState } from "react";
-import { RotateCcw } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { RefreshCw, RotateCcw } from "lucide-react";
 import {
+  getDataRefreshStatus,
   getTerminalCatalog,
   getTerminalView,
+  startDataRefresh,
+  type DataRefreshStatus,
   type TerminalCatalog,
   type TerminalGeoMode,
   type TerminalPeriod,
@@ -38,6 +41,10 @@ export function TerminalModule({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [inspectId, setInspectId] = useState<string | null>(null);
+  const [refreshStatus, setRefreshStatus] = useState<DataRefreshStatus | null>(null);
+  const [refreshError, setRefreshError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const prevRefreshState = useRef<DataRefreshStatus["status"] | null>(null);
 
   const [controls, setControls] = useState<ViewControls>(() => ({
     subtab: id || INITIAL_SUBTAB[tab],
@@ -100,7 +107,52 @@ export function TerminalModule({
         setLoading(false);
       });
     return () => controller.abort();
-  }, [tab, controls]);
+  }, [tab, controls, reloadKey]);
+
+  useEffect(() => {
+    if (tab !== "overview") return;
+    const controller = new AbortController();
+    getDataRefreshStatus(controller.signal)
+      .then((status) => {
+        prevRefreshState.current = status.status;
+        setRefreshStatus(status);
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [tab]);
+
+  useEffect(() => {
+    if (tab !== "overview" || refreshStatus?.status !== "running") return;
+    const controller = new AbortController();
+    const timer = window.setInterval(() => {
+      getDataRefreshStatus(controller.signal)
+        .then((next) => {
+          const wasRunning = prevRefreshState.current === "running";
+          prevRefreshState.current = next.status;
+          setRefreshStatus(next);
+          if (wasRunning && next.status === "completed") {
+            setReloadKey((k) => k + 1);
+          }
+        })
+        .catch(() => {});
+    }, 2500);
+    return () => {
+      window.clearInterval(timer);
+      controller.abort();
+    };
+  }, [tab, refreshStatus?.status]);
+
+  const handleRefreshData = () => {
+    setRefreshError(null);
+    startDataRefresh(true)
+      .then((next) => {
+        prevRefreshState.current = next.status;
+        setRefreshStatus(next);
+      })
+      .catch((err) => {
+        setRefreshError(err instanceof Error ? err.message : "Impossible de lancer l'actualisation");
+      });
+  };
 
   const tabSpec = catalog?.tabs.find((t) => t.id === tab);
   const subtabs = tabSpec?.subtabs ?? [];
@@ -157,6 +209,12 @@ export function TerminalModule({
   const resetPeriods = () =>
     setControls((prev) => ({ ...prev, period: undefined, panelPeriods: {} }));
 
+  const isRefreshingData = refreshStatus?.status === "running";
+  const failedPreview = (refreshStatus?.errors ?? [])
+    .slice(0, 5)
+    .map((e) => `${e.series_id} : ${e.error}`)
+    .join("\n");
+
   return (
     <div className="term-page">
       <div className="term-head">
@@ -164,7 +222,37 @@ export function TerminalModule({
           <h1 className="term-title">{view?.title ?? tabSpec?.label ?? tab.toUpperCase()}</h1>
           <p className="term-subtitle">{view?.subtitle ?? tabSpec?.description ?? ""}</p>
         </div>
+        {tab === "overview" && (
+          <div className="term-head-actions">
+            {refreshStatus?.status === "completed" && (
+              <span
+                className="term-refresh-meta"
+                title={failedPreview || undefined}
+              >
+                {refreshStatus.total === 0
+                  ? "Toutes les séries sont déjà à jour"
+                  : `${refreshStatus.succeeded}/${refreshStatus.total} séries${refreshStatus.rows_new > 0 ? ` (+${refreshStatus.rows_new} obs.)` : ""}${refreshStatus.failed > 0 ? ` · ${refreshStatus.failed} erreur${refreshStatus.failed > 1 ? "s" : ""}` : ""}`}
+              </span>
+            )}
+            <button
+              type="button"
+              className="btn"
+              disabled={isRefreshingData}
+              onClick={handleRefreshData}
+              title="Synchroniser les séries dues ou en erreur dans Financial Data Engine"
+            >
+              <RefreshCw size={13} className={isRefreshingData ? "term-spin" : undefined} />
+              {isRefreshingData ? "Actualisation en cours…" : "Actualiser les données"}
+            </button>
+          </div>
+        )}
       </div>
+
+      {tab === "overview" && (refreshError || refreshStatus?.status === "failed") && (
+        <div className="error-box">
+          Actualisation Financial Data Engine : {refreshError ?? refreshStatus?.message ?? "échec de la synchronisation"}
+        </div>
+      )}
 
       {subtabs.length > 0 && (
         <div className="term-subtabs" role="tablist" aria-label="Sous-onglets">
