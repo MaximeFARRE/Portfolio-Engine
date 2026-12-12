@@ -37,6 +37,8 @@ from portfolio_engine.live import (
     PortfolioDetailResponse,
     PortfolioSignalsResponse,
     PortfolioSummary,
+    PromoteExperimentRequest,
+    PromoteExperimentResponse,
     ProposalDecisionRequest,
     RebalanceEventResponse,
     RebalanceRequest,
@@ -51,6 +53,7 @@ from portfolio_engine.live import (
     evaluate_and_propose,
     get_portfolio_signals,
     list_signal_rules,
+    promote_experiment_to_live,
     refresh_portfolios,
 )
 from portfolio_engine.terminal import get_catalog, get_indicator_detail, get_view
@@ -708,6 +711,10 @@ def create_app(
     @api.post("/live/compare", tags=["Live"])
     def compare_live_portfolios(request: ComparePortfoliosRequest) -> ComparePortfoliosResponse:
         return compare_portfolios(live_registry, request.portfolio_ids)
+
+    @api.post("/live/promote", status_code=201, tags=["Live"])
+    def promote_lab_experiment(request: PromoteExperimentRequest) -> PromoteExperimentResponse:
+        return promote_experiment_to_live(registry, live_registry, request)
 
     @api.get("/live/signal-rules", tags=["Live"])
     def get_live_signal_rules() -> list[SignalRuleInfo]:

@@ -13,6 +13,7 @@ dependencies = [
     "fastapi>=0.115,<1",
     "ffn==1.4.1",
     "financial-data-engine>=0.1.0",
+    "mcp>=1.9,<2",
     "numpy>=2.0",
     "optuna==4.9.0",
     "pandas>=2.1",
@@ -24,6 +25,7 @@ dependencies = [
 
 [project.scripts]
 pe = "portfolio_engine.cli:main"
+pe-mcp = "portfolio_engine.mcp_server:main"
 
 [dependency-groups]
 dev = [

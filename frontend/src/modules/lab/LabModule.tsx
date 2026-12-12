@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
+  Briefcase,
   ChevronRight,
   Copy,
   Database,
@@ -11,7 +12,13 @@ import {
   Search,
   SlidersHorizontal,
 } from "lucide-react";
-import { getExperiment, listExperiments, runSavedStrategy, type Experiment } from "../../api/client";
+import {
+  getExperiment,
+  listExperiments,
+  promoteExperimentToLive,
+  runSavedStrategy,
+  type Experiment,
+} from "../../api/client";
 import type { ModuleProps } from "../../shell/registry";
 import { navigate as go } from "../../shell/router";
 import { formatDate, number, object } from "../../ui/data";
@@ -130,6 +137,24 @@ export function LabModule({ id, navigate }: ModuleProps) {
         setStrategyTab("performance");
       })
       .catch((err: unknown) => setRunError(err instanceof Error ? err.message : "Erreur de backtest"))
+      .finally(() => setRunning(false));
+  };
+
+  const promoteToLive = () => {
+    if (!detail) return;
+    setRunning(true);
+    setRunError("");
+    void promoteExperimentToLive({
+      experiment_id: detail.id,
+      name: detail.name || undefined,
+      management_type: "classic",
+      management_fee_bps: 0,
+      transaction_fee_bps: 0,
+    })
+      .then((res) => navigate(`portefeuilles/${res.portfolio_id}`))
+      .catch((err: unknown) =>
+        setRunError(err instanceof Error ? err.message : "Promotion Live impossible"),
+      )
       .finally(() => setRunning(false));
   };
 
@@ -335,6 +360,14 @@ export function LabModule({ id, navigate }: ModuleProps) {
                         <Copy size={14} /> Créer une variante
                       </button>
                     )}
+                    <button
+                      type="button"
+                      className="btn secondary"
+                      disabled={running}
+                      onClick={promoteToLive}
+                    >
+                      <Briefcase size={14} /> Promouvoir en Live
+                    </button>
                     <DownloadExperiment id={detail.id} />
                   </div>
                 </div>

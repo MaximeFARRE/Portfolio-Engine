@@ -69,3 +69,13 @@ pe live delete ID
 ```
 
 Un rafraîchissement ciblé sur une poche (`sleeve`) propage automatiquement le recalcul aux portefeuilles parents actifs dans le DAG et convertit les devises via les taux quotidiens BCE documentés. Les arbitrages live refusent les dates rétroactives.
+
+## Serveur MCP local (`pe-mcp`)
+
+Pour connecter directement un agent IA (Antigravity, Claude, Codex…) aux moteurs Data, Terminal, Strategy Lab et Live sans passer par la CLI :
+
+```bash
+uv run --locked pe-mcp
+```
+
+Le serveur expose les outils en lecture/recherche (`search_series`, `inspect_series`, `get_terminal_view`, `get_terminal_indicator`, `run_lab`, `list_experiments`, `query_experiment_trials`, `list_live_portfolios`, `get_live_portfolio`, `get_live_composition`, `evaluate_live_signals`) et deux actions de proposition (`propose_live_rebalance`, `promote_experiment`). Par invariant de sécurité, **aucun outil MCP n'exécute directement un arbitrage Live ni n'ouvre un test final scellé** : l'humain reste seul décisionnaire dans l'interface locale.

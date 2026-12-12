@@ -48,6 +48,8 @@ export type LiveFundMetadataRequest = components["schemas"]["FundMetadataRequest
 export type LiveSignalRuleInfo = components["schemas"]["SignalRuleInfo"];
 export type LivePortfolioSignals = components["schemas"]["PortfolioSignalsResponse"];
 export type LiveProposalDecisionRequest = components["schemas"]["ProposalDecisionRequest"];
+export type LivePromoteRequest = components["schemas"]["PromoteExperimentRequest"];
+export type LivePromoteResponse = components["schemas"]["PromoteExperimentResponse"];
 
 async function request<T>(
   path: string,
@@ -304,3 +306,6 @@ export const decideLiveProposal = (
     `/api/v1/live/portfolios/${encodeURIComponent(portfolioId)}/rebalances/${encodeURIComponent(eventId)}/decide`,
     { method: "POST", body: payload },
   );
+
+export const promoteExperimentToLive = (payload: LivePromoteRequest) =>
+  request<LivePromoteResponse>("/api/v1/live/promote", { method: "POST", body: payload });

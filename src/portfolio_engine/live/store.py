@@ -58,6 +58,7 @@ class LiveStore:
                     signal_rule_id TEXT,
                     indicator_ids_json TEXT NOT NULL DEFAULT '[]',
                     drift_threshold_bps REAL,
+                    source_experiment_id TEXT,
                     status TEXT NOT NULL DEFAULT 'active',
                     notes TEXT,
                     created_at TEXT NOT NULL
@@ -71,6 +72,7 @@ class LiveStore:
                     status TEXT NOT NULL,
                     target_weights_json TEXT NOT NULL,
                     rationale TEXT,
+                    source_experiment_id TEXT,
                     created_at TEXT NOT NULL,
                     executed_at TEXT
                 );
@@ -104,6 +106,10 @@ class LiveStore:
                 );
                 """
             )
+            for table in ("portfolios", "rebalance_events"):
+                cols = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+                if "source_experiment_id" not in cols:
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN source_experiment_id TEXT")
 
     def create_portfolio(self, req: CreatePortfolioRequest) -> dict[str, Any]:
         """Create a portfolio and record its initial allocation event at inception_date."""
@@ -119,8 +125,8 @@ class LiveStore:
                     id, name, management_type, lineup, profile_label, currency,
                     inception_date, initial_nav, management_fee_bps, transaction_fee_bps,
                     benchmark_id, signal_rule_id, indicator_ids_json, drift_threshold_bps,
-                    status, notes, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)
+                    source_experiment_id, status, notes, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)
                 """,
                 (
                     portfolio_id,
@@ -137,6 +143,7 @@ class LiveStore:
                     req.signal_rule_id.strip() if req.signal_rule_id else None,
                     json.dumps(req.indicator_ids),
                     req.drift_threshold_bps,
+                    req.source_experiment_id.strip() if req.source_experiment_id else None,
                     req.notes,
                     now,
                 ),
@@ -145,14 +152,15 @@ class LiveStore:
                 """
                 INSERT INTO rebalance_events (
                     id, portfolio_id, trade_date, source, status,
-                    target_weights_json, rationale, created_at, executed_at
-                ) VALUES (?, ?, ?, 'inception', 'executed', ?, 'Allocation initiale', ?, ?)
+                    target_weights_json, rationale, source_experiment_id, created_at, executed_at
+                ) VALUES (?, ?, ?, 'inception', 'executed', ?, 'Allocation initiale', ?, ?, ?)
                 """,
                 (
                     uuid4().hex[:12],
                     portfolio_id,
                     req.inception_date,
                     json.dumps(holdings_payload),
+                    req.source_experiment_id.strip() if req.source_experiment_id else None,
                     now,
                     now,
                 ),
@@ -312,6 +320,7 @@ class LiveStore:
         holdings: list[HoldingTarget],
         rationale: str | None = None,
         source: str = "rule_proposal",
+        source_experiment_id: str | None = None,
     ) -> dict[str, Any]:
         """Record a pending rebalance proposal awaiting human approval (never alters NAV)."""
         portfolio = self.get_portfolio(portfolio_id)
@@ -326,10 +335,19 @@ class LiveStore:
                 """
                 INSERT INTO rebalance_events (
                     id, portfolio_id, trade_date, source, status,
-                    target_weights_json, rationale, created_at, executed_at
-                ) VALUES (?, ?, ?, ?, 'proposed', ?, ?, ?, NULL)
+                    target_weights_json, rationale, source_experiment_id, created_at, executed_at
+                ) VALUES (?, ?, ?, ?, 'proposed', ?, ?, ?, ?, NULL)
                 """,
-                (event_id, portfolio_id, trade_date, source, json.dumps(payload), rationale, now),
+                (
+                    event_id,
+                    portfolio_id,
+                    trade_date,
+                    source,
+                    json.dumps(payload),
+                    rationale,
+                    source_experiment_id.strip() if source_experiment_id else None,
+                    now,
+                ),
             )
         return self._get_rebalance(event_id)
 
@@ -607,6 +625,7 @@ class LiveStore:
             "drift_threshold_bps": (
                 float(row["drift_threshold_bps"]) if row["drift_threshold_bps"] is not None else None
             ),
+            "source_experiment_id": row["source_experiment_id"],
             "status": row["status"],
             "notes": row["notes"],
             "created_at": row["created_at"],
@@ -625,6 +644,7 @@ class LiveStore:
             "holdings": holdings,
             "cash_weight": max(0.0, round(1.0 - total_weight, 10)),
             "rationale": row["rationale"],
+            "source_experiment_id": row["source_experiment_id"],
             "created_at": row["created_at"],
             "executed_at": row["executed_at"],
         }

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowLeft, RefreshCw, Trash2 } from "lucide-react";
+import { ArrowLeft, RefreshCw, Settings, Trash2 } from "lucide-react";
 import {
   deleteLivePortfolio,
   refreshLivePortfolios,
@@ -10,6 +10,7 @@ import { KpiStrip } from "../../ui/KpiStrip";
 import { Panel } from "../../ui/Panel";
 import { TimeSeriesChart } from "../../ui/TimeSeriesChart";
 import { CompositionTab } from "./CompositionTab";
+import { PortfolioSettingsModal } from "./PortfolioSettingsModal";
 import { RebalanceTab } from "./RebalanceTab";
 import { SignalsTab } from "./SignalsTab";
 import {
@@ -44,6 +45,7 @@ export function PortfolioDetailView({
   const calendarReturns = detail.calendar_returns ?? [];
 
   const [tab, setTab] = useState<SubTab>("factsheet");
+  const [editingSettings, setEditingSettings] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -137,12 +139,28 @@ export function PortfolioDetailView({
               {portfolio.profile_label ? ` · ${portfolio.profile_label}` : ""}
               {` · Lancement ${portfolio.inception_date} · ${portfolio.currency}`}
               {portfolio.management_fee_bps > 0 ? ` · Frais ${portfolio.management_fee_bps} bps/an` : ""}
+              {portfolio.source_experiment_id ? (
+                <>
+                  {" · "}
+                  <a href={`#experiences/${portfolio.source_experiment_id}`}>
+                    Lab {portfolio.source_experiment_id}
+                  </a>
+                </>
+              ) : null}
             </div>
           </div>
           <span className={badge.className}>{badge.label}</span>
         </div>
 
         <div className="row" style={{ gap: 8 }}>
+          <button
+            type="button"
+            className="btn ghost"
+            disabled={busy}
+            onClick={() => setEditingSettings((v) => !v)}
+          >
+            <Settings size={14} /> Paramètres
+          </button>
           <button type="button" className="btn secondary" disabled={busy} onClick={handleRefresh}>
             <RefreshCw size={14} /> {busy ? "Calcul…" : "Rafraîchir VL"}
           </button>
@@ -151,6 +169,14 @@ export function PortfolioDetailView({
           </button>
         </div>
       </div>
+
+      {editingSettings && (
+        <PortfolioSettingsModal
+          detail={detail}
+          onSaved={onReload}
+          onClose={() => setEditingSettings(false)}
+        />
+      )}
 
       {error && (
         <p role="alert" className="alert error">

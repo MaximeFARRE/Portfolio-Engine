@@ -42,6 +42,7 @@ class CreatePortfolioRequest(_StrictInput):
     signal_rule_id: str | None = Field(default=None, max_length=120)
     indicator_ids: list[str] = Field(default_factory=list, max_length=30)
     drift_threshold_bps: float | None = Field(default=None, ge=10.0, le=5000.0)
+    source_experiment_id: str | None = Field(default=None, max_length=64)
     notes: str | None = Field(default=None, max_length=2000)
     initial_holdings: list[HoldingTarget] = Field(min_length=1, max_length=60)
 
@@ -141,6 +142,7 @@ class RebalanceEventResponse(BaseModel):
     holdings: list[HoldingTarget]
     cash_weight: float
     rationale: str | None = None
+    source_experiment_id: str | None = None
     created_at: str
     executed_at: str | None = None
 
@@ -193,6 +195,7 @@ class PortfolioSummary(BaseModel):
     management_fee_bps: float
     transaction_fee_bps: float
     benchmark_id: str | None = None
+    source_experiment_id: str | None = None
     status: PortfolioStatus
     last_val_date: str | None = None
     nav_net: float | None = None
@@ -405,6 +408,36 @@ class EvaluateSignalsRequest(_StrictInput):
     create_proposal: bool = True
     trade_date: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
     period: Period = "1Y"
+
+
+class PromoteExperimentRequest(_StrictInput):
+    """Promote a saved Strategy Lab experiment into a new Live portfolio or a rebalance proposal."""
+
+    experiment_id: str = Field(min_length=1, max_length=64)
+    target_portfolio_id: str | None = Field(default=None, max_length=64)
+    profile: str | None = Field(default=None, max_length=80)
+    name: str | None = Field(default=None, max_length=120)
+    management_type: ManagementType = "classic"
+    lineup: str | None = Field(default=None, max_length=80)
+    profile_label: str | None = Field(default=None, max_length=60)
+    currency: str | None = Field(default=None, min_length=3, max_length=6)
+    inception_date: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    trade_date: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    management_fee_bps: float = Field(default=0.0, ge=0.0, le=500.0)
+    transaction_fee_bps: float = Field(default=0.0, ge=0.0, le=500.0)
+    benchmark_id: str | None = Field(default=None, max_length=120)
+    rationale: str | None = Field(default=None, max_length=1000)
+
+
+class PromoteExperimentResponse(BaseModel):
+    """Result of promoting a Strategy Lab experiment to Live."""
+
+    mode: Literal["created_portfolio", "proposed_rebalance"]
+    source_experiment_id: str
+    portfolio_id: str
+    portfolio_name: str
+    holdings: list[HoldingTarget]
+    proposal: RebalanceEventResponse | None = None
 
 
 def _validate_holdings(holdings: list[HoldingTarget]) -> None:

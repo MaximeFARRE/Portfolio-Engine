@@ -17,6 +17,8 @@ from portfolio_engine.live.contracts import (
     PortfolioDetailResponse,
     PortfolioSignalsResponse,
     PortfolioSummary,
+    PromoteExperimentRequest,
+    PromoteExperimentResponse,
     ProposalDecisionRequest,
     RebalanceEventResponse,
     RebalanceRequest,
@@ -24,6 +26,10 @@ from portfolio_engine.live.contracts import (
     RefreshResponse,
     SignalRuleInfo,
     UpdatePortfolioRequest,
+)
+from portfolio_engine.live.promotion import (
+    extract_experiment_allocation,
+    promote_experiment_to_live,
 )
 from portfolio_engine.live.signals import (
     evaluate_and_propose,
@@ -46,6 +52,8 @@ __all__ = [
     "PortfolioDetailResponse",
     "PortfolioSignalsResponse",
     "PortfolioSummary",
+    "PromoteExperimentRequest",
+    "PromoteExperimentResponse",
     "ProposalDecisionRequest",
     "RebalanceEventResponse",
     "RebalanceRequest",
@@ -58,8 +66,10 @@ __all__ = [
     "build_portfolio_summary",
     "compare_portfolios",
     "evaluate_and_propose",
+    "extract_experiment_allocation",
     "get_portfolio_signals",
     "list_signal_rules",
+    "promote_experiment_to_live",
     "refresh_portfolios",
     "register_signal_rule",
 ]

@@ -468,6 +468,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/live/promote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Promote Lab Experiment */
+        post: operations["promote_lab_experiment_api_v1_live_promote_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/live/signal-rules": {
         parameters: {
             query?: never;
@@ -1032,6 +1049,8 @@ export interface components {
             indicator_ids?: string[];
             /** Drift Threshold Bps */
             drift_threshold_bps?: number | null;
+            /** Source Experiment Id */
+            source_experiment_id?: string | null;
             /** Notes */
             notes?: string | null;
             /** Initial Holdings */
@@ -1900,6 +1919,8 @@ export interface components {
             transaction_fee_bps: number;
             /** Benchmark Id */
             benchmark_id?: string | null;
+            /** Source Experiment Id */
+            source_experiment_id?: string | null;
             /**
              * Status
              * @enum {string}
@@ -1991,6 +2012,70 @@ export interface components {
             };
         };
         /**
+         * PromoteExperimentRequest
+         * @description Promote a saved Strategy Lab experiment into a new Live portfolio or a rebalance proposal.
+         */
+        PromoteExperimentRequest: {
+            /** Experiment Id */
+            experiment_id: string;
+            /** Target Portfolio Id */
+            target_portfolio_id?: string | null;
+            /** Profile */
+            profile?: string | null;
+            /** Name */
+            name?: string | null;
+            /**
+             * Management Type
+             * @default classic
+             * @enum {string}
+             */
+            management_type: "classic" | "benchmarked" | "profiled";
+            /** Lineup */
+            lineup?: string | null;
+            /** Profile Label */
+            profile_label?: string | null;
+            /** Currency */
+            currency?: string | null;
+            /** Inception Date */
+            inception_date?: string | null;
+            /** Trade Date */
+            trade_date?: string | null;
+            /**
+             * Management Fee Bps
+             * @default 0
+             */
+            management_fee_bps: number;
+            /**
+             * Transaction Fee Bps
+             * @default 0
+             */
+            transaction_fee_bps: number;
+            /** Benchmark Id */
+            benchmark_id?: string | null;
+            /** Rationale */
+            rationale?: string | null;
+        };
+        /**
+         * PromoteExperimentResponse
+         * @description Result of promoting a Strategy Lab experiment to Live.
+         */
+        PromoteExperimentResponse: {
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "created_portfolio" | "proposed_rebalance";
+            /** Source Experiment Id */
+            source_experiment_id: string;
+            /** Portfolio Id */
+            portfolio_id: string;
+            /** Portfolio Name */
+            portfolio_name: string;
+            /** Holdings */
+            holdings: components["schemas"]["HoldingTarget"][];
+            proposal?: components["schemas"]["RebalanceEventResponse"] | null;
+        };
+        /**
          * ProposalDecisionRequest
          * @description Approve (optionally adjusting weights/date) or reject a proposed rebalance.
          */
@@ -2043,6 +2128,8 @@ export interface components {
             cash_weight: number;
             /** Rationale */
             rationale?: string | null;
+            /** Source Experiment Id */
+            source_experiment_id?: string | null;
             /** Created At */
             created_at: string;
             /** Executed At */
@@ -5280,6 +5367,75 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ComparePortfoliosResponse"];
+                };
+            };
+            /** @description Unknown series or experiment */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Final test protocol conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid input or local workload limit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local calculation already running */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local storage unavailable or busy */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    promote_lab_experiment_api_v1_live_promote_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PromoteExperimentRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromoteExperimentResponse"];
                 };
             };
             /** @description Unknown series or experiment */
