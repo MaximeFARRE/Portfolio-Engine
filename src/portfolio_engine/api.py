@@ -357,7 +357,7 @@ def create_app(
     live_store: LiveStore | None = None,
     job_manager: JobManager | None = None,
 ) -> FastAPI:
-    app = FastAPI(title="Portfolio Engine V2", version="1.0.0")
+    app = FastAPI(title="Portfolio Engine V2", version="2.1.0")
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
     app.add_exception_handler(RequestValidationError, _validation_error)
     app.add_exception_handler(ValidationError, _validation_error)
