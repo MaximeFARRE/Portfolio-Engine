@@ -71,31 +71,6 @@ wheels = [
 ]
 
 [[package]]
-name = "bt"
-version = "1.4.1"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "ffn" },
-    { name = "pyprind" },
-    { name = "tqdm" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/f4/10/651ab9f92fe766bec3a7b11b803c8b57052b642d0ad5aa270c200a873364/bt-1.4.1.tar.gz", hash = "sha256:8ff30b9547c8f1637dba6918fdc2e8c3a5a8c7477d6ece4fe1ca5e496ecd3173", size = 57585, upload-time = "2026-10-10T15:58:21.279Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/ee/16/5c1a4a54a3d3989174b9f3cf36cd12c843e2404b555bd5060a0dbd1c2120/bt-1.4.1-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:71140dee3ba032b00397dc516438af84be50a76d99010bd47c40cbb18b87d253", size = 624054, upload-time = "2026-10-10T15:58:04.994Z" },
-    { url = "https://files.pythonhosted.org/packages/c8/14/ea210b8434e750e31757d1351d2fce0ed0f7cecb60dde482e43380db4a64/bt-1.4.1-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:c6f769bf2aa6f554554c0fba3a3905fee46e0e20d0f405ccce8a9e514017f782", size = 1653259, upload-time = "2026-10-10T15:58:06.668Z" },
-    { url = "https://files.pythonhosted.org/packages/c3/54/f6299ff611347a2180d9f5d3b5392888980f4efdd2884cc8247b52a6a329/bt-1.4.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:baac5c156d63d34e040d516c0274543d65608ebc532dfe2e06ef819ab09c5883", size = 1671873, upload-time = "2026-10-10T15:58:08.187Z" },
-    { url = "https://files.pythonhosted.org/packages/b6/e1/5574c8733751a56f6328dc855eb6bad34b8968406eca4632e7c53abeae07/bt-1.4.1-cp312-cp312-win_amd64.whl", hash = "sha256:c10a1d6be730a3ae16b423fca28e9a52f9cf9a46b2bc214cf3a9158b5085fef7", size = 250424, upload-time = "2026-10-10T15:58:09.507Z" },
-    { url = "https://files.pythonhosted.org/packages/19/fe/80cfff85886f7acf2ea86f811fc7c9c28976c35432df9e710a66367d0c3a/bt-1.4.1-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:a0191f2d494d800ed6eedc46c3203ae2def2f391ea3f53c7186aa5170b8281de", size = 622397, upload-time = "2026-10-10T15:58:10.594Z" },
-    { url = "https://files.pythonhosted.org/packages/76/25/efc7fb9f678d43fd10572261f90d3b9833c450165c62eb07caa7c5a91f53/bt-1.4.1-cp313-cp313-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:d28e830de702625444988dbd7b120e75fdfa9cba1cdf8246b38524f502b873ed", size = 1640348, upload-time = "2026-10-10T15:58:11.97Z" },
-    { url = "https://files.pythonhosted.org/packages/d3/48/63514b7e724d665864bf7bac19e5e450b7d0fd355c0c82524b0f31f5415c/bt-1.4.1-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:ea9d5da4726c130b4d3d34a4695be5d06800536cb53670d371a0d80f01111a98", size = 1648719, upload-time = "2026-10-10T15:58:13.514Z" },
-    { url = "https://files.pythonhosted.org/packages/1f/77/68ab769c337a546e497951f71694575766fa7d64b103ef51c326e10e7d5e/bt-1.4.1-cp313-cp313-win_amd64.whl", hash = "sha256:3671329dd0acca66be1769c5c34ff25d7c574bfe66962192251591b2742b38da", size = 249938, upload-time = "2026-10-10T15:58:14.674Z" },
-    { url = "https://files.pythonhosted.org/packages/b4/ba/794058c5cb4c7e5c4bc2120a80e91ac3331e0946af3fedf932a76cc3a8af/bt-1.4.1-cp314-cp314-macosx_11_0_arm64.whl", hash = "sha256:e4f50371f942af04db40da8eb7a30e0a4eb91b125f7bd72741c9f4638f4ef9f6", size = 623341, upload-time = "2026-10-10T15:58:16.069Z" },
-    { url = "https://files.pythonhosted.org/packages/75/8d/3449e4e651aade1cdc10cf4f70bb3fec048d94cb8d10a2072ea32543879b/bt-1.4.1-cp314-cp314-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:9b7b2c387d46c4bf23d8bba0ac42d4b4f8d239883ec77be63db566c3c9cfdf65", size = 1637238, upload-time = "2026-10-10T15:58:17.649Z" },
-    { url = "https://files.pythonhosted.org/packages/9f/80/12ff5f66b5dfcb74061e399dcc2cd0520d357671dc800dc6d5bab0a0615d/bt-1.4.1-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:ca368cfca2f038b8f52d5b151e70c33763b08c1a2721c0401f06625f5f5636f1", size = 1632426, upload-time = "2026-10-10T15:58:19.119Z" },
-    { url = "https://files.pythonhosted.org/packages/5d/3f/918efd9c34176acbb0b83612469b49742d056194f35b629519e37c7a3353/bt-1.4.1-cp314-cp314-win_amd64.whl", hash = "sha256:d8cd3e698ec842c4d3a02b5f28297f93aa2d8415bb75abd704b328ec27b47461", size = 254957, upload-time = "2026-10-10T15:58:20.339Z" },
-]
-
-[[package]]
 name = "certifi"
 version = "2026.11.20"
 source = { registry = "https://pypi.org/simple" }
@@ -1476,7 +1451,6 @@ name = "portfolio-engine"
 version = "2.0.0"
 source = { editable = "." }
 dependencies = [
-    { name = "bt" },
     { name = "cvxpy-base" },
     { name = "fastapi" },
     { name = "ffn" },
@@ -1501,7 +1475,6 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "bt", specifier = "==1.4.1" },
     { name = "cvxpy-base", specifier = ">=1.9,<2" },
     { name = "fastapi", specifier = ">=0.115,<1" },
     { name = "ffn", specifier = "==1.4.1" },
@@ -1702,15 +1675,6 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/e4/11/b213bebff182584360cb8d17c72c1677fec5c5c228de439e63bcf8ab1c8f/pyparsing-3.3.3.tar.gz", hash = "sha256:928ae7e20211f3b6f3915a72f06a0cfd29ab9d24279dd6346b6b1a7146397d36", size = 1050487, upload-time = "2026-09-20T20:59:05.609Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/38/bb/d215ee7c73b61497b28a5503f9f53523f294fcc936762b7caf90e0c1c2b5/pyparsing-3.3.3-py3-none-any.whl", hash = "sha256:ece8c00a69cf01b45d0b1dedabb469c90d8caf996d4fda40f147627a122849a4", size = 126420, upload-time = "2026-09-20T20:59:04.025Z" },
-]
-
-[[package]]
-name = "pyprind"
-version = "2.11.3"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/6d/10/ca67b50d71e3c85143c1dc16d7954cc12b01f8866ec4250a4f3389727c3f/PyPrind-2.11.3.tar.gz", hash = "sha256:e37dcab6e1a9c8e0a7f0fce65fde7a79e2deda1c75aa015910a49e2137b54cbf", size = 11632, upload-time = "2021-04-18T18:10:04.594Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/ab/b3/1f12ebc5009c65b607509393ad98240728b4401bc3593868fb161fdd3760/PyPrind-2.11.3-py2.py3-none-any.whl", hash = "sha256:cc8edb66aabb18f25f7a3cce65312b3bc64b49992ddc93ba4cf511e5e25c1be3", size = 8373, upload-time = "2021-04-18T18:10:03.431Z" },
 ]
 
 [[package]]

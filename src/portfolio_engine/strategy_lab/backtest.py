@@ -1,9 +1,8 @@
-"""Daily long-only portfolio simulations using BT and Financial Data Engine."""
+"""Daily long-only portfolio simulations using an internal NumPy kernel and Financial Data Engine."""
 
 from dataclasses import dataclass
 from typing import Mapping
 
-import bt
 import numpy as np
 import pandas as pd
 from scipy.optimize import brentq
@@ -25,42 +24,22 @@ class BacktestResult:
     metadata: dict
 
 
-class _StatPrices(pd.Series):
-    def calc_perf_stats(self):
-        # Analytics owns the conventions. BT still runs its execution and accounting.
-        return {}
-
-
-class _ExecutionBacktest(bt.Backtest):
-    """Use the BT 1.4 execution loop without its FFN report."""
-
-    def _compute_stat_prices(self):
-        return _StatPrices(self.strategy.prices)
-
-
-class _RebalanceAfterFees(bt.Algo):
-    """Size trades for net target weights; BT executes and books the trades."""
-
-    def __init__(self, fee_rate: float):
-        super().__init__()
-        self.fee_rate = fee_rate
-
-    def __call__(self, target):
-        weights = target.temp["weights"]
-        prices = target.universe.loc[target.now, weights.index]
-        current = pd.Series({name: target.children[name].value if name in target.children else 0.0
-                             for name in weights.index})
-        before = target.value
-        def balance(after):
-            return after + self.fee_rate * (weights * after - current).abs().sum() - before
-
-        after = brentq(balance, 0.0, before) if self.fee_rate else before
-        quantities = (weights * after - current) / prices
-        # Sell first, so the strategy never relies on borrowing to fund a buy.
-        for name, quantity in quantities.sort_values().items():
-            if abs(quantity * prices[name]) > before * 1e-12:
-                target.transact(float(quantity), child=name)
-        return True
+def _solve_after_fee_nav(
+    before: float,
+    target_weights: np.ndarray,
+    current_val: np.ndarray,
+    fee_rate: float,
+) -> float:
+    """Solve after + fee_rate * sum(|w * after - current_val|) == before."""
+    if not fee_rate or before <= 0.0:
+        return before
+    return float(
+        brentq(
+            lambda after: after + fee_rate * float(np.abs(target_weights * after - current_val).sum()) - before,
+            0.0,
+            before,
+        )
+    )
 
 
 def _weights(values: Mapping[str, float], assets: list[str]) -> dict[str, float]:
@@ -117,23 +96,73 @@ def _simulate(
         if execution in targets:
             raise ValueError("Multiple decisions target the same execution date")
         targets[execution] = _weights(allocation, assets)
-    target_frame = pd.DataFrame.from_dict(targets, orient="index", columns=assets).sort_index()
-    strategy = bt.Strategy("portfolio", [bt.algos.WeighTarget(target_frame), _RebalanceAfterFees(fee_rate)])
-    test = _ExecutionBacktest(strategy, prices, initial_capital=initial_cash, integer_positions=False,
-                       commissions=lambda quantity, price: abs(quantity * price) * fee_rate,
-                       progress_bar=False)
-    test.run()
-    nav = test.strategy.values.reindex(prices.index).rename("nav")
-    cash = test.strategy.cash.reindex(prices.index).rename("cash")
-    if (cash < -initial_cash * 1e-8).any():
-        raise ValueError("BT produced negative cash; target weights and costs are infeasible")
-    weights = test.security_weights.reindex(index=prices.index, columns=assets, fill_value=0).fillna(0)
-    positions = test.positions.reindex(index=prices.index, columns=assets, fill_value=0).fillna(0)
-    if (positions != 0).any().any():
-        trades = test.strategy.get_transactions().copy()
+    dates = prices.index
+    price_arr = prices.to_numpy(dtype=float)
+    n_sessions, n_assets = price_arr.shape
+    date_to_pos = {ts: idx for idx, ts in enumerate(dates)}
+    target_by_pos = {
+        date_to_pos[ts]: np.array([alloc[a] for a in assets], dtype=float)
+        for ts, alloc in targets.items()
+    }
+
+    qty = np.zeros(n_assets, dtype=float)
+    cash_val = float(initial_cash)
+    nav_arr = np.empty(n_sessions, dtype=float)
+    cash_arr = np.empty(n_sessions, dtype=float)
+    pos_arr = np.empty((n_sessions, n_assets), dtype=float)
+    wt_arr = np.zeros((n_sessions, n_assets), dtype=float)
+    tx_index: list[tuple[pd.Timestamp, str]] = []
+    tx_rows: list[tuple[float, float, float]] = []
+
+    for i in range(n_sessions):
+        p = price_arr[i]
+        current_val = qty * p
+        before = cash_val + float(current_val.sum())
+        w_target = target_by_pos.get(i)
+        if w_target is not None:
+            after = _solve_after_fee_nav(before, w_target, current_val, fee_rate)
+            delta_val = w_target * after - current_val
+            delta_qty = delta_val / p
+            threshold = before * 1e-12
+            # Sell first so the strategy never relies on borrowing to fund a buy.
+            for j in np.argsort(delta_qty):
+                if abs(delta_val[j]) > threshold:
+                    q = float(delta_qty[j])
+                    px = float(p[j])
+                    trade_val = q * px
+                    commission = abs(trade_val) * fee_rate
+                    qty[j] += q
+                    cash_val -= trade_val + commission
+                    tx_index.append((dates[i], assets[j]))
+                    tx_rows.append((px, q, commission))
+            current_val = qty * p
+            nav_val = cash_val + float(current_val.sum())
+        else:
+            nav_val = before
+        nav_arr[i] = nav_val
+        cash_arr[i] = cash_val
+        pos_arr[i] = qty
+        if nav_val > 0.0:
+            wt_arr[i] = current_val / nav_val
+
+    if (cash_arr < -initial_cash * 1e-8).any():
+        raise ValueError("Simulation produced negative cash; target weights and costs are infeasible")
+
+    nav = pd.Series(nav_arr, index=dates, name="nav")
+    cash = pd.Series(cash_arr, index=dates, name="cash")
+    weights = pd.DataFrame(wt_arr, index=dates, columns=assets)
+    positions = pd.DataFrame(pos_arr, index=dates, columns=assets)
+    if tx_rows:
+        trades = pd.DataFrame(
+            tx_rows,
+            columns=["price", "quantity", "commission"],
+            index=pd.MultiIndex.from_tuples(tx_index, names=["Date", "Security"]),
+        )
     else:
-        trades = pd.DataFrame(columns=["price", "quantity"], index=pd.MultiIndex.from_arrays([[], []], names=["Date", "Security"]))
-    trades["commission"] = trades["price"].abs() * trades["quantity"].abs() * fee_rate
+        trades = pd.DataFrame(
+            columns=["price", "quantity", "commission"],
+            index=pd.MultiIndex.from_arrays([[], []], names=["Date", "Security"]),
+        )
     if benchmark is not None:
         benchmark = benchmark.reindex(prices.index).astype(float)
         if not np.isfinite(benchmark.to_numpy()).all() or (benchmark <= 0).any():

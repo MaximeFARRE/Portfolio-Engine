@@ -9,11 +9,12 @@ from threading import BoundedSemaphore, Lock, Thread
 from fastapi import APIRouter, FastAPI, HTTPException, Query, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, JsonValue, StringConstraints, TypeAdapter, ValidationError
 import uvicorn
 
 from portfolio_engine import data
+from portfolio_engine.jobs import JobManager, JobRecord
 from portfolio_engine.api_models import (
     BacktestConfig, CoverageRequest, Identifier, Input, IsoDate, Name, OptimizeCompareRequest,
     Optimizer, RunRequest, StrategyDraft, StrategyRobustnessRequest, StrategySpec, check_workload,
@@ -354,6 +355,7 @@ def _sqlite_error(_request, exc):
 def create_app(
     store: ExperimentStore | None = None,
     live_store: LiveStore | None = None,
+    job_manager: JobManager | None = None,
 ) -> FastAPI:
     app = FastAPI(title="Portfolio Engine V2", version="1.0.0")
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
@@ -368,6 +370,7 @@ def create_app(
 
     registry = store if store is not None else ExperimentStore()
     live_registry = live_store if live_store is not None else LiveStore()
+    jobs = job_manager if job_manager is not None else JobManager(registry)
     # Python 3.12 warning capture is process-global. Keep one engine run at a time.
     calculations = BoundedSemaphore(1)
     refresh_lock = Lock()
@@ -592,6 +595,32 @@ def create_app(
         with calculation_slot():
             record = registry.run(request.kind, request.config.payload(), name=request.name)
         return _record_response(record, details)
+
+    @api.post("/jobs", status_code=202, tags=["Calculations"])
+    def submit_job(request: RunRequest) -> JobRecord:
+        check_workload(request.config)
+        return jobs.submit(request.kind, request.config.payload(), name=request.name)
+
+    @api.get("/jobs", tags=["Calculations"])
+    def list_jobs(limit: Limit = 50) -> list[JobRecord]:
+        return jobs.list(limit=limit)
+
+    @api.get("/jobs/{job_id}", tags=["Calculations"])
+    def get_job(job_id: LiveId) -> JobRecord:
+        return jobs.get(job_id)
+
+    @api.post("/jobs/{job_id}/cancel", tags=["Calculations"])
+    def cancel_job(job_id: LiveId) -> JobRecord:
+        return jobs.cancel(job_id)
+
+    @api.get("/jobs/{job_id}/events", tags=["Calculations"])
+    def stream_job_events(job_id: LiveId) -> StreamingResponse:
+        jobs.get(job_id)
+        return StreamingResponse(
+            jobs.stream_events(job_id),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache"},
+        )
 
     @api.get("/experiments", response_model_exclude_unset=True, tags=["Experiments"])
     def list_experiments(kind: Kind | None = None, q: QueryText | None = None,

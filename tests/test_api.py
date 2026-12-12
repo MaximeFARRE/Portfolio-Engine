@@ -435,7 +435,8 @@ def test_series_coverage_and_optimize_compare_endpoints(client, market_prices, m
     compared = client.post(f"{API}/optimize/compare", json={"assets": ["Z", "A", "B"]})
     assert compared.status_code == 200, compared.text
     body = compared.json()
-    assert len(body["results"]) == 8
+    from portfolio_engine.strategy_lab.optimization import DEFAULT_COMPARE_METHODS
+    assert len(body["results"]) == len(DEFAULT_COMPARE_METHODS)
     assert body["periods"]["train"][1] < body["periods"]["test"][0]
     assert all(r["status"] == "ok" for r in body["results"])
     assert body["frontier"] is not None

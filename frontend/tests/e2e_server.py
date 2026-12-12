@@ -9,6 +9,8 @@ import uvicorn
 
 temp = TemporaryDirectory(prefix="portfolio-engine-e2e-")
 os.environ["PORTFOLIO_ENGINE_EXPERIMENTS_DB"] = str(Path(temp.name) / "experiments.db")
+os.environ["PORTFOLIO_ENGINE_LIVE_DB"] = str(Path(temp.name) / "live.db")
+os.environ["PORTFOLIO_ENGINE_JOBS_DB"] = str(Path(temp.name) / "jobs.db")
 
 from portfolio_engine import data
 from portfolio_engine.api import app

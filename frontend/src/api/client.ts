@@ -50,6 +50,7 @@ export type LivePortfolioSignals = components["schemas"]["PortfolioSignalsRespon
 export type LiveProposalDecisionRequest = components["schemas"]["ProposalDecisionRequest"];
 export type LivePromoteRequest = components["schemas"]["PromoteExperimentRequest"];
 export type LivePromoteResponse = components["schemas"]["PromoteExperimentResponse"];
+export type JobRecord = components["schemas"]["JobRecord"];
 
 async function request<T>(
   path: string,
@@ -309,3 +310,15 @@ export const decideLiveProposal = (
 
 export const promoteExperimentToLive = (payload: LivePromoteRequest) =>
   request<LivePromoteResponse>("/api/v1/live/promote", { method: "POST", body: payload });
+
+export const submitJob = (payload: { kind: string; config: Record<string, unknown>; name?: string }) =>
+  request<JobRecord>("/api/v1/jobs", { method: "POST", body: payload });
+
+export const listJobs = (signal?: AbortSignal) =>
+  request<JobRecord[]>("/api/v1/jobs", { signal });
+
+export const getJob = (id: string, signal?: AbortSignal) =>
+  request<JobRecord>(`/api/v1/jobs/${encodeURIComponent(id)}`, { signal });
+
+export const cancelJob = (id: string) =>
+  request<JobRecord>(`/api/v1/jobs/${encodeURIComponent(id)}/cancel`, { method: "POST" });

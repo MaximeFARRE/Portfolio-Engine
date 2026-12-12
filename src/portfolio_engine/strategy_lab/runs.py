@@ -101,7 +101,7 @@ def _source_digest(source):
 
 
 def _versions():
-    packages = ("portfolio-engine", "financial-data-engine", "bt", "ffn", "pandas",
+    packages = ("portfolio-engine", "financial-data-engine", "ffn", "pandas",
                 "numpy", "scipy", "skfolio", "scikit-learn", "cvxpy-base", "clarabel", "optuna")
     return {"python": platform.python_version(), "platform": platform.platform(),
             "source_sha256": {
