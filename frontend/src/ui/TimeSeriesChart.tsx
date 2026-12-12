@@ -44,6 +44,7 @@ export function TimeSeriesChart({
   log = false,
   referenceLine,
   referenceBands,
+  recessionSpans,
   suffix,
 }: {
   series: TimeSeriesLine[];
@@ -52,6 +53,7 @@ export function TimeSeriesChart({
   log?: boolean;
   referenceLine?: number;
   referenceBands?: ReferenceBandItem[];
+  recessionSpans?: [string, string][];
   suffix?: string;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -111,6 +113,33 @@ export function TimeSeriesChart({
         : { type: "price" as const, precision: 2, minMove: 0.01 };
 
     const handles: { name: string; api: ISeriesApi<SeriesType> }[] = [];
+
+    // Optional NBER recession background shading on dedicated hidden 0-1 price scale
+    if (recessionSpans && recessionSpans.length > 0 && validLines.length > 0) {
+      const dates = validLines[0].data.map((d) => String(d.time));
+      const inRec = (dt: string) => recessionSpans.some(([s, e]) => dt >= s && dt <= e);
+      const hasAny = dates.some(inRec);
+      if (hasAny) {
+        const recSeries = chart.addSeries(HistogramSeries, {
+          priceScaleId: "recession",
+          lastValueVisible: false,
+          priceLineVisible: false,
+          base: 0,
+        });
+        chart.priceScale("recession").applyOptions({
+          visible: false,
+          scaleMargins: { top: 0, bottom: 0 },
+        });
+        recSeries.setData(
+          dates.map((dt) => ({
+            time: dt as Time,
+            value: inRec(dt) ? 1 : 0,
+            color: inRec(dt) ? "rgba(255, 92, 92, 0.14)" : "rgba(0, 0, 0, 0)",
+          })),
+        );
+      }
+    }
+
     for (const line of validLines) {
       const kind = line.kind ?? "line";
       let api: ISeriesApi<SeriesType>;
@@ -232,7 +261,7 @@ export function TimeSeriesChart({
       chart.remove();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lines, height, percent, log, referenceLine, referenceBands, suffix]);
+  }, [lines, height, percent, log, referenceLine, referenceBands, recessionSpans, suffix]);
 
   if (!validLines.length) return <p className="helper">Données indisponibles.</p>;
 
@@ -258,6 +287,11 @@ export function TimeSeriesChart({
             · {band.label ?? "Bande"} [{band.low.toFixed(1)} ; {band.high.toFixed(1)}]
           </span>
         ))}
+        {recessionSpans && recessionSpans.length > 0 && (
+          <span className="term-meta" title="Zones rouges verticales = récessions officielles US NBER">
+            · ■ Récessions NBER
+          </span>
+        )}
       </div>
       <div
         ref={containerRef}

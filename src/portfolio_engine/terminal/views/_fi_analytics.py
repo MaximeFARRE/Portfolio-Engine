@@ -352,9 +352,13 @@ def build_cleveland_fed_decomp_panel(period: Period) -> TerminalPanel | None:
     real_pct = real_10.values * 100.0
     inf_pct = exp_inf.values * 100.0
     lines = [
+        SeriesLine(name="NY Fed ACM Term Premium 10Y", points=calc.downsample_points(calc.slice_period(acm.values, period)), color="#ff5c5c", currency="USD", unit="%", indicator_id="nyfed_acm_tp_10y")
+        for acm in [load_series("NYFED_ACM_TP_10Y", currency_hint="USD")]
+        if acm is not None
+    ] + [
         SeriesLine(name="Taux Réel 10Y (Cleveland)", points=calc.downsample_points(calc.slice_period(real_pct, period)), color="#4da3ff", currency="USD", unit="%"),
         SeriesLine(name="Inflation Attendue 10Y", points=calc.downsample_points(calc.slice_period(inf_pct, period)), color="#ffd54f", currency="USD", unit="%"),
-        SeriesLine(name="Prime de Terme Réelle 10Y", points=calc.downsample_points(calc.slice_period(rrp.values, period)), color="#ff9800", currency="USD", unit="%", indicator_id="clevfed_real_risk_prem_10y"),
+        SeriesLine(name="Prime de Terme Réelle (Cleveland)", points=calc.downsample_points(calc.slice_period(rrp.values, period)), color="#ff9800", dashed=True, currency="USD", unit="%", indicator_id="clevfed_real_risk_prem_10y"),
         SeriesLine(name="Prime Risque Inflation 10Y", points=calc.downsample_points(calc.slice_period(irp.values, period)), color="#b388ff", dashed=True, currency="USD", unit="%"),
     ]
     lines = [ln for ln in lines if ln.points]
@@ -362,8 +366,8 @@ def build_cleveland_fed_decomp_panel(period: Period) -> TerminalPanel | None:
         return None
     return TerminalPanel(
         id="fi_cleveland_decomp",
-        title="Décomposition Fondamentale du US 10Y (Modèle Cleveland Fed)",
-        subtitle="Sépare taux réel, inflation attendue, prime de terme réelle et prime de risque d'inflation (mensuel depuis 1982, %)",
+        title="Décomposition du US 10Y — NY Fed ACM Term Premium & Cleveland Fed",
+        subtitle="Prime de terme ACM (quotidienne depuis 1961), taux réel 10Y, inflation attendue et prime d'inflation (%)",
         kind="timeseries",
         span=6,
         default_period="20Y",
@@ -372,7 +376,7 @@ def build_cleveland_fed_decomp_panel(period: Period) -> TerminalPanel | None:
         unit="%",
         y_suffix="%",
         reference_line=0.0,
-        indicator_id="clevfed_real_risk_prem_10y",
+        indicator_id="nyfed_acm_tp_10y",
         series=lines,
     )
 

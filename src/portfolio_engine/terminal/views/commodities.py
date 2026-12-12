@@ -303,6 +303,68 @@ def build_commodities_panels(
                     )
                 )
 
+    # 3c. US Weekly Crude Oil Inventories (EIA, span 6) + Global Supply Chain Pressure (NY Fed GSCPI, span 6)
+    p_inv = _p("cmd_crude_stocks", "5Y")
+    stocks = load_series("EIA_US_CRUDE_STOCKS_W", currency_hint="USD")
+    if stocks is not None:
+        st_m = stocks.values / 1000.0  # MBBL -> Millions of Barrels
+        w_st = calc.slice_period(st_m, p_inv)
+        ma5y = st_m.rolling(260, min_periods=52).mean().dropna()
+        w_ma = calc.slice_period(ma5y, p_inv)
+        if not w_st.empty:
+            panels.append(
+                TerminalPanel(
+                    id="cmd_crude_stocks",
+                    title="Stocks Commerciaux de Pétrole Brut US (EIA · Millions de Barils)",
+                    subtitle="Inventaires hebdomadaires EIA face à leur moyenne glissante 5 ans — baromètre physique offre/demande",
+                    kind="timeseries",
+                    span=6,
+                    default_period="5Y",
+                    effective_period=p_inv,
+                    unit="Mbbl",
+                    y_suffix=" M",
+                    series=[
+                        SeriesLine(name="Stocks Brut US (Mbbl)", points=calc.downsample_points(w_st), color="#26c6da", kind="area"),
+                        *(
+                            [SeriesLine(name="Moyenne 5 ans", points=calc.downsample_points(w_ma), color="#ffd54f", dashed=True)]
+                            if not w_ma.empty
+                            else []
+                        ),
+                    ],
+                )
+            )
+
+    p_gsc = _p("cmd_gscpi_chart", "10Y")
+    gscpi = resolve_indicator("nyfed_gscpi")
+    if gscpi is not None:
+        w_g = calc.slice_period(gscpi.values, p_gsc)
+        if not w_g.empty:
+            panels.append(
+                TerminalPanel(
+                    id="cmd_gscpi_chart",
+                    title="Pressions Chaînes d'Approvisionnement Mondiales (NY Fed GSCPI)",
+                    subtitle="Écarts-types par rapport à la moyenne historique (> +1σ = tensions logistiques / fret élevées)",
+                    kind="timeseries",
+                    span=6,
+                    default_period="10Y",
+                    effective_period=p_gsc,
+                    unit="σ",
+                    y_suffix="σ",
+                    indicator_id="nyfed_gscpi",
+                    reference_line=0.0,
+                    series=[
+                        SeriesLine(
+                            name="NY Fed GSCPI (σ)",
+                            points=calc.downsample_points(w_g),
+                            color="#ff9800",
+                            kind="baseline",
+                            baseline_value=0.0,
+                            indicator_id="nyfed_gscpi",
+                        )
+                    ],
+                )
+            )
+
     # 4. CFTC COT Index 0-100 Bullet Gauge (span 6) + CFTC COT History (span 6) + COT Table (span 12)
     p_cot = _p("cmd_cot_chart", "3Y")
     cot_lines: list[SeriesLine] = []

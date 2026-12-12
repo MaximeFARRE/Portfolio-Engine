@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import pandas as pd
 
+from portfolio_engine.terminal import analytics_math as am
 from portfolio_engine.terminal import calc
 from portfolio_engine.terminal.contracts import (
+    BarChartData,
+    BarItem,
     KpiItem,
     Period,
     PhaseData,
@@ -293,6 +296,51 @@ def build_currencies_panels(
                         ],
                     )
                 )
+
+    # 3b. BIS Real Effective Exchange Rate (REER) Fundamental Valuation Deviation vs 20Y Mean (span 12)
+    reer_items: list[BarItem] = []
+    for lbl, sid in (
+        ("Dollar US (USD)", "BIS_REER_US"),
+        ("Euro (EUR)", "BIS_REER_XM"),
+        ("Livre Sterling (GBP)", "BIS_REER_GB"),
+        ("Franc Suisse (CHF)", "BIS_REER_CH"),
+        ("Yuan Chinois (CNY)", "BIS_REER_CN"),
+        ("Yen Japonais (JPY)", "BIS_REER_JP"),
+    ):
+        src = load_series(sid)
+        if src is None:
+            continue
+        dev = am.reer_deviation_pct(src.values, months=240)
+        if dev is not None:
+            reer_items.append(
+                BarItem(
+                    id=f"reer_{sid}",
+                    label=lbl,
+                    value=round(dev, 1),
+                    color="#ff9800" if dev >= 0 else "#4da3ff",
+                    tone="positive" if dev >= 0 else "negative",
+                )
+            )
+    reer_items.sort(key=lambda it: it.value, reverse=True)
+    if reer_items:
+        panels.append(
+            TerminalPanel(
+                id="fx_reer_bar",
+                title="Valorisation Fondamentale FX — BIS REER (Écart % vs Moyenne 20 Ans)",
+                subtitle="Taux de change effectif réel corrigé de l'inflation (BRI) : positif = devise historiquement chère, négatif = sous-évaluée",
+                kind="bar",
+                span=12,
+                default_period="20Y",
+                effective_period="20Y",
+                custom=True,
+                bar_chart=BarChartData(
+                    orientation="horizontal",
+                    items=reer_items,
+                    reference_line=0.0,
+                    suffix="%",
+                ),
+            )
+        )
 
     if carry_rows:
         panels.append(

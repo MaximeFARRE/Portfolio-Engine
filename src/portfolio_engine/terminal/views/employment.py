@@ -151,6 +151,28 @@ def build_employment_panels(
             )
         )
 
+    for ind_id, lbl, invert in (("us_u6_rate", "Sous-Emploi US (U-6)", True), ("us_prime_epop", "Emploi 25–54 Ans US", False)):
+        res = resolve_indicator(ind_id)
+        if res is not None and not res.values.empty:
+            v = float(res.values.iloc[-1])
+            d = calc.latest_delta(res.values, 1)
+            kpis.append(
+                KpiItem(
+                    id=ind_id,
+                    label=lbl,
+                    value=round(v, 2),
+                    formatted=calc.format_value(v, "percent"),
+                    delta=round(d, 2) if d is not None else None,
+                    delta_formatted=f"{d:+.2f}" if d is not None else None,
+                    delta_tone=calc.tone_for_delta(d, invert=invert),
+                    delta_label="1M",
+                    currency="USD",
+                    date=res.values.index[-1].date().isoformat(),
+                    frequency="M",
+                    indicator_id=ind_id,
+                )
+            )
+
     if kpis:
         panels.append(
             TerminalPanel(
@@ -355,6 +377,14 @@ def build_employment_panels(
             if not win.empty:
                 u_lines.append(
                     SeriesLine(name=f"Chômage {lbl}", points=calc.downsample_points(win), color=_COLORS[idx % len(_COLORS)], currency=ccy, unit="%", indicator_id=ind_id)
+                )
+    if not is_compare and selected[0] == "US":
+        u6 = load_series("FRED_PUBLIC_U6RATE", currency_hint="USD")
+        if u6 is not None:
+            w_u6 = calc.slice_period(u6.values, p_u)
+            if not w_u6.empty:
+                u_lines.append(
+                    SeriesLine(name="Sous-Emploi Large US (U-6)", points=calc.downsample_points(w_u6), color="#ff5c5c", dashed=True, currency="USD", unit="%", indicator_id="us_u6_rate")
                 )
     if u_lines:
         panels.append(

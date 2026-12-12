@@ -380,7 +380,7 @@ def build_factors_panels(
             )
         )
 
-    # 4. Ken French Long/Short Pure Factor Premia (span 6) + Ken French Underwater Drawdowns (span 6) + Factor Risk Table (span 12)
+    # 4. Ken French + AQR (BAB / QMJ) Long/Short Pure Factor Premia (span 6) + Underwater Drawdowns (span 6)
     p_kf = _p("fac_kf_chart", "10Y")
     kf_lines: list[SeriesLine] = []
     kf_dd_lines: list[SeriesLine] = []
@@ -398,13 +398,26 @@ def build_factors_panels(
                 kf_dd_lines.append(
                     SeriesLine(name=name, points=calc.downsample_points(dd_ser), color=color, currency="USD", unit="%", indicator_id=ind_id)
                 )
+    aqr_region = {"WORLD": "GLOBAL", "US": "USA", "EU": "EUROPE"}[focus_u]
+    for aqr_name, aqr_sid, aqr_color, aqr_ind in (
+        ("AQR BAB (Low-Beta)", f"AQR_BAB_{aqr_region}", "#f48fb1", "aqr_bab_usa" if focus_u == "US" else None),
+        ("AQR QMJ (Quality)", f"AQR_QMJ_{aqr_region}", "#80cbc4", "aqr_qmj_usa" if focus_u == "US" else None),
+    ):
+        aqr_src = load_series(aqr_sid, currency_hint="USD")
+        if aqr_src is not None:
+            w_ret = calc.slice_period(aqr_src.values, p_kf)
+            if len(w_ret) >= 2:
+                aqr_wealth = (1.0 + w_ret).cumprod() * 100.0
+                kf_lines.append(
+                    SeriesLine(name=aqr_name, points=calc.downsample_points(aqr_wealth), color=aqr_color, dashed=True, currency="USD", indicator_id=aqr_ind)
+                )
     if kf_lines:
         kf_region_label = {"WORLD": "Developed", "US": "US", "EU": "Europe"}[focus_u]
         panels.append(
             TerminalPanel(
                 id="fac_kf_chart",
-                title=f"Primes Factorielles Long/Short — Ken French ({kf_region_label})",
-                subtitle=f"Richesse cumulée en Base 100 sur {calc.PERIOD_LABELS[p_kf]} (USD, neutres au marché)",
+                title=f"Primes Factorielles Long/Short — Ken French & AQR ({kf_region_label})",
+                subtitle=f"Richesse cumulée en Base 100 sur {calc.PERIOD_LABELS[p_kf]} (HML, SMB, RMW, WML + AQR BAB & QMJ, USD)",
                 kind="timeseries",
                 span=6,
                 default_period="10Y",

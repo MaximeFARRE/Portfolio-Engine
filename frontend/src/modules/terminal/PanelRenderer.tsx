@@ -264,6 +264,7 @@ export function PanelRenderer({
           height={250}
           referenceLine={panel.reference_line ?? undefined}
           referenceBands={panel.reference_bands ?? undefined}
+          recessionSpans={(panel.recession_spans ?? []).map(([s, e]) => [s, e] as [string, string])}
           suffix={panel.y_suffix ?? undefined}
           series={(panel.series ?? []).map((s) => ({
             name: s.name,

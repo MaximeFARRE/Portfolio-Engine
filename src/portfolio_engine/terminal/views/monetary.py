@@ -293,6 +293,18 @@ def build_monetary_panels(
                     unit="pb",
                 )
             )
+    sofr_iorb = resolve_indicator("sofr_iorb_spread")
+    if sofr_iorb is not None:
+        repo_lines.append(
+            SeriesLine(
+                name="SOFR − IORB (pb)",
+                points=calc.downsample_points(calc.slice_period(sofr_iorb.values, p_repo)),
+                color="#26c6da",
+                currency="USD",
+                unit="pb",
+                indicator_id="sofr_iorb_spread",
+            )
+        )
     if repo_lines:
         panels.append(
             TerminalPanel(
@@ -312,6 +324,37 @@ def build_monetary_panels(
                 series=repo_lines,
             )
         )
+
+    # 2d. Exact Taylor Rule (CBO NAIRU) vs Fed Funds (span 12)
+    p_tay = _p("mon_taylor_rule", "20Y")
+    tay_res = resolve_indicator("us_taylor_rule")
+    ff_res = resolve_indicator("fed_funds")
+    if tay_res is not None and ff_res is not None:
+        w_tay = calc.slice_period(tay_res.values, p_tay)
+        w_ff = calc.slice_period(ff_res.values.resample("ME").last().dropna(), p_tay)
+        if not w_tay.empty and not w_ff.empty:
+            panels.append(
+                TerminalPanel(
+                    id="mon_taylor_rule",
+                    title="Règle de Taylor US (CBO NAIRU) vs Fed Funds Effectif",
+                    subtitle="Compare le taux directeur théorique (Taylor 1999, Core PCE & NAIRU CBO) au taux effectif de la Fed (%)",
+                    kind="timeseries",
+                    span=12,
+                    default_period="20Y",
+                    effective_period=p_tay,
+                    currency="USD",
+                    unit="%",
+                    y_suffix="%",
+                    custom=True,
+                    indicator_id="us_taylor_rule",
+                    reference_line=0.0,
+                    recession_spans=rec_spans,
+                    series=[
+                        SeriesLine(name="Règle de Taylor Théorique (%)", points=calc.downsample_points(w_tay), color="#b388ff", dashed=True, currency="USD", indicator_id="us_taylor_rule"),
+                        SeriesLine(name="Fed Funds Effectif (%)", points=calc.downsample_points(w_ff), color="#ff9800", currency="USD", indicator_id="fed_funds"),
+                    ],
+                )
+            )
 
     # 3. Money Supply YoY (US M2 & Euro M1/M2/M3) (span 6) + Central Bank Balance Sheets Base 100 (span 6)
     p_ms = _p("mon_money_supply", "10Y")

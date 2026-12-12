@@ -633,3 +633,51 @@ def extract_recession_spans(usrec: pd.Series) -> list[tuple[str, str]]:
     if in_rec and start_dt and last_dt:
         spans.append((start_dt, last_dt))
     return spans
+
+
+def taylor_rule_rate(
+    core_inflation_yoy: pd.Series,
+    unemployment_rate: pd.Series,
+    nairu: pd.Series,
+    *,
+    r_star: float = 0.5,
+    pi_star: float = 2.0,
+) -> pd.Series:
+    """Balanced-approach Taylor (1999) / Fed policy rule using CBO NAIRU (monthly aligned).
+
+    Formula: i* = r* + pi + 0.5 * (pi - pi*) - 2.0 * (u - u*)
+    """
+    pi_m = core_inflation_yoy.dropna().resample("ME").last()
+    u_m = unemployment_rate.dropna().resample("ME").last()
+    n_m = nairu.dropna().resample("ME").ffill()
+    df = pd.concat({"pi": pi_m, "u": u_m, "n": n_m}, axis=1, sort=True).ffill().dropna()
+    if df.empty:
+        return pd.Series(dtype=float)
+    rate = r_star + df["pi"] + 0.5 * (df["pi"] - pi_star) - 2.0 * (df["u"] - df["n"])
+    return rate.dropna()
+
+
+def output_gap_pct(real_gdp: pd.Series, potential_gdp: pd.Series) -> pd.Series:
+    """Percentage output gap: (Real GDP / Potential GDP - 1) * 100."""
+    df = pd.concat(
+        {"y": real_gdp.dropna().resample("QE").last(), "yp": potential_gdp.dropna().resample("QE").last()},
+        axis=1,
+        sort=True,
+    ).dropna()
+    df = df[df["yp"] > 0]
+    if df.empty:
+        return pd.Series(dtype=float)
+    return ((df["y"] / df["yp"] - 1.0) * 100.0).dropna()
+
+
+def reer_deviation_pct(reer: pd.Series, *, months: int = 240) -> float | None:
+    """Percentage deviation of latest BIS REER from its trailing `months`-month mean."""
+    clean = reer.dropna()
+    if len(clean) < 24:
+        return None
+    ref = clean.tail(months)
+    avg = float(ref.mean())
+    if avg <= 0:
+        return None
+    return (float(clean.iloc[-1]) / avg - 1.0) * 100.0
+

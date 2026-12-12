@@ -371,6 +371,73 @@ def build_growth_panels(
             )
         )
 
+    # 2c. CBO Output Gap (span 6) + Global Leading Indicators (OECD CLI G7/US/DE/JP/CN & Euro ESI, span 6)
+    p_og = _p("gr_output_gap_chart", "20Y")
+    og_res = resolve_indicator("us_output_gap")
+    if og_res is not None and not og_res.values.empty:
+        w_og = calc.slice_period(og_res.values, p_og)
+        if not w_og.empty:
+            gdpnow = resolve_indicator("us_gdpnow")
+            now_txt = f" · Atlanta Fed GDPNow : {float(gdpnow.values.iloc[-1]):+.1f} %" if (gdpnow and not gdpnow.values.empty) else ""
+            panels.append(
+                TerminalPanel(
+                    id="gr_output_gap_chart",
+                    title="Output Gap US (PIB Réel vs Potentiel CBO)",
+                    subtitle=f"Écart au potentiel économique (> 0 = surchauffe, < 0 = sous-capacité){now_txt}",
+                    kind="timeseries",
+                    span=6,
+                    default_period="20Y",
+                    effective_period=p_og,
+                    currency="USD",
+                    unit="%",
+                    y_suffix="%",
+                    custom=True,
+                    indicator_id="us_output_gap",
+                    reference_line=0.0,
+                    recession_spans=rec_spans,
+                    series=[
+                        SeriesLine(
+                            name="Output Gap US (%)",
+                            points=calc.downsample_points(w_og),
+                            color="#22c55e",
+                            kind="baseline",
+                            baseline_value=0.0,
+                            indicator_id="us_output_gap",
+                        )
+                    ],
+                )
+            )
+
+    p_cli = _p("gr_global_cli_chart", "10Y")
+    cli_lines: list[SeriesLine] = []
+    for lbl, sid, color, dashed in (
+        ("OECD CLI G7", "OECD_CLI_G7", "#ff9800", False),
+        ("OECD CLI USA", "OECD_CLI_USA", "#4da3ff", False),
+        ("Zone Euro ESI (Eurostat)", "EUROSTAT_ESI_EA21", "#22c55e", False),
+        ("OECD CLI Allemagne", "OECD_CLI_DEU", "#ffd54f", True),
+        ("OECD CLI Chine", "OECD_CLI_CHN", "#ff5c5c", True),
+    ):
+        src = load_series(sid)
+        if src is not None:
+            w = calc.slice_period(src.values, p_cli)
+            if not w.empty:
+                cli_lines.append(SeriesLine(name=lbl, points=calc.downsample_points(w), color=color, dashed=dashed))
+    if cli_lines:
+        panels.append(
+            TerminalPanel(
+                id="gr_global_cli_chart",
+                title="Indicateurs Avancés Mondiaux — OECD CLI & Zone Euro ESI",
+                subtitle="Moyenne long terme = 100 · > 100 et en hausse = expansion cyclique ; < 100 = ralentissement",
+                kind="timeseries",
+                span=6,
+                default_period="10Y",
+                effective_period=p_cli,
+                reference_line=100.0,
+                recession_spans=rec_spans,
+                series=cli_lines,
+            )
+        )
+
     # 3. International Structural Comparison Table (span 12)
     rows: list[TableRow] = []
     for label, iso3 in _WB_TABLE_ECONOMIES:

@@ -5,6 +5,8 @@ from __future__ import annotations
 from portfolio_engine.terminal import analytics_math as am
 from portfolio_engine.terminal import calc
 from portfolio_engine.terminal.contracts import (
+    BarChartData,
+    BarItem,
     KpiItem,
     Period,
     SeriesLine,
@@ -121,8 +123,14 @@ def build_debt_panels(
                     indicator_id="bis_private_debt_us" if sid == "BIS_CREDIT_PRIVATE_GDP_US" else None,
                 )
             )
-    # 1b. Add r-g and BIS Credit Gap KPIs into the top strip
-    for ind_id, lbl in (("us_r_minus_g", "Dynamique US (r − g)"), ("bis_credit_gap_us", "BIS Credit Gap US")):
+    # 1b. Add fiscal sustainability & Euro debt KPIs into the top strip
+    for ind_id, lbl in (
+        ("us_r_minus_g", "Dynamique US (r − g)"),
+        ("us_interest_to_receipts", "Intérêts / Recettes US"),
+        ("us_fiscal_deficit_gdp", "Déficit US (% PIB)"),
+        ("fr_gov_debt_gdp", "Dette Pub. France (% PIB)"),
+        ("bis_credit_gap_us", "BIS Credit Gap US"),
+    ):
         res = resolve_indicator(ind_id)
         if res is not None and not res.values.empty:
             v = float(res.values.iloc[-1])
@@ -289,6 +297,122 @@ def build_debt_panels(
                 indicator_id="bis_credit_gap_us",
                 reference_line=10.0,
                 series=gap_lines,
+            )
+        )
+
+    # 2c. US Fiscal Sustainability (Interest Payments / Tax Receipts & Deficit % GDP, span 6) + Eurostat Quarterly Public Debt (span 6)
+    p_fisc = _p("debt_us_fiscal_burden", "MAX")
+    intr_res = resolve_indicator("us_interest_to_receipts")
+    def_res = resolve_indicator("us_fiscal_deficit_gdp")
+    fisc_lines: list[SeriesLine] = []
+    if intr_res is not None:
+        w_i = calc.slice_period(intr_res.values, p_fisc)
+        if not w_i.empty:
+            fisc_lines.append(SeriesLine(name="Charge d'Intérêts / Recettes Fiscales (%)", points=calc.downsample_points(w_i), color="#ff5c5c", kind="area", currency="USD", indicator_id="us_interest_to_receipts"))
+    if def_res is not None:
+        w_d = calc.slice_period(def_res.values, p_fisc)
+        if not w_d.empty:
+            fisc_lines.append(SeriesLine(name="Solde Budgétaire US (% PIB)", points=calc.downsample_points(w_d), color="#4da3ff", dashed=True, currency="USD", indicator_id="us_fiscal_deficit_gdp"))
+    if fisc_lines:
+        panels.append(
+            TerminalPanel(
+                id="debt_us_fiscal_burden",
+                title="Contrainte Budgétaire US — Intérêts / Recettes & Déficit (% PIB)",
+                subtitle="Part des recettes fiscales absorbée par les intérêts (BEA depuis 1947) et solde fédéral % PIB (OMB)",
+                kind="timeseries",
+                span=6,
+                default_period="MAX",
+                effective_period=p_fisc,
+                currency="USD",
+                unit="%",
+                y_suffix="%",
+                custom=True,
+                indicator_id="us_interest_to_receipts",
+                reference_line=0.0,
+                recession_spans=rec_spans,
+                series=fisc_lines,
+            )
+        )
+
+    p_eu_d = _p("debt_eurostat_pub", "MAX")
+    eu_debt_lines: list[SeriesLine] = []
+    for lbl, sid, color, ind_id in (
+        ("Italie", "EUROSTAT_GOV_DEBT_GDP_IT", "#ff5c5c", None),
+        ("France", "EUROSTAT_GOV_DEBT_GDP_FR", "#ff9800", "fr_gov_debt_gdp"),
+        ("Espagne", "EUROSTAT_GOV_DEBT_GDP_ES", "#ffd54f", None),
+        ("Zone Euro", "EUROSTAT_GOV_DEBT_GDP_EA21", "#4da3ff", "ea_gov_debt_gdp"),
+        ("Allemagne", "EUROSTAT_GOV_DEBT_GDP_DE", "#22c55e", None),
+    ):
+        src = load_series(sid, currency_hint="EUR")
+        if src is not None:
+            w = calc.slice_period(src.values, p_eu_d)
+            if not w.empty:
+                eu_debt_lines.append(SeriesLine(name=lbl, points=calc.downsample_points(w), color=color, currency="EUR", unit="% PIB", indicator_id=ind_id))
+    if eu_debt_lines:
+        panels.append(
+            TerminalPanel(
+                id="debt_eurostat_pub",
+                title="Dette Publique Zone Euro (% du PIB · Eurostat Trimestriel)",
+                subtitle="Trajectoires consolidées Maastricht (Italie, France, Espagne, Zone Euro, Allemagne · seuil 60 %)",
+                kind="timeseries",
+                span=6,
+                default_period="MAX",
+                effective_period=p_eu_d,
+                currency="EUR",
+                unit="% PIB",
+                y_suffix="%",
+                reference_line=60.0,
+                series=eu_debt_lines,
+            )
+        )
+
+    # 2d. BIS Private Debt Service Ratios (DSR % of income, span 12)
+    dsr_items: list[BarItem] = []
+    for lbl, sid in (
+        ("France", "BIS_DSR_FR"),
+        ("Chine", "BIS_DSR_CN"),
+        ("Japon", "BIS_DSR_JP"),
+        ("États-Unis", "BIS_DSR_US"),
+        ("Royaume-Uni", "BIS_DSR_GB"),
+        ("Allemagne", "BIS_DSR_DE"),
+        ("Espagne", "BIS_DSR_ES"),
+        ("Italie", "BIS_DSR_IT"),
+    ):
+        src = load_series(sid)
+        if src is None or len(src.values) < 8:
+            continue
+        cur = float(src.values.iloc[-1])
+        med = float(src.values.median())
+        dsr_items.append(
+            BarItem(
+                id=f"dsr_{sid}",
+                label=lbl,
+                value=round(cur, 1),
+                secondary_value=round(med, 1),
+                secondary_label="Médiane hist.",
+                color="#ff5c5c" if cur > med + 1.5 else "#4da3ff",
+            )
+        )
+    dsr_items.sort(key=lambda it: it.value, reverse=True)
+    if dsr_items:
+        panels.append(
+            TerminalPanel(
+                id="debt_bis_dsr_bar",
+                title="Ratio de Service de la Dette Privée — BIS DSR (% du Revenu)",
+                subtitle="Part du revenu du secteur privé absorbée par intérêts + amortissements (barres) vs médiane historique (repères blancs)",
+                kind="bar",
+                span=12,
+                default_period="MAX",
+                effective_period="MAX",
+                unit="%",
+                custom=True,
+                bar_chart=BarChartData(
+                    orientation="vertical",
+                    items=dsr_items,
+                    suffix="%",
+                    primary_legend="DSR Actuel (% revenu)",
+                    secondary_legend="Médiane historique",
+                ),
             )
         )
 

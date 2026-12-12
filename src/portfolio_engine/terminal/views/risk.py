@@ -106,12 +106,22 @@ def build_risk_panels(
             )
         )
 
-    # 2. VIX Term Structure Snapshot Curve (span 6) + Cross-Asset Implied Vol Thermometer (Bullet 0-100, span 6)
-    vix9d = load_series("CBOE_VIX9D")
+    # 2. Full 5-Point VIX Term Structure Curve (1D -> 9D -> 30D -> 3M -> 6M, span 6) + Cross-Asset Stress Thermometer (span 6)
+    vix_tenors = [
+        (lbl, s)
+        for lbl, sid in (
+            ("1J (VIX1D)", "CBOE_VIX1D"),
+            ("9J (VIX9D)", "CBOE_VIX9D"),
+            ("30J (VIX)", "CBOE_VIX"),
+            ("3M (VIX3M)", "CBOE_VIX3M"),
+            ("6M (VIX6M)", "CBOE_VIX6M"),
+        )
+        if (s := load_series(sid)) is not None
+    ]
     vix30 = load_series("CBOE_VIX")
     vix3m = load_series("CBOE_VIX3M")
-    if vix9d and vix30 and vix3m:
-        anchor = max(vix9d.values.index[-1], vix30.values.index[-1], vix3m.values.index[-1])
+    if len(vix_tenors) >= 3 and vix30 and vix3m:
+        anchor = max(s.values.index[-1] for _, s in vix_tenors)
         vix_curves: list[YieldCurveLine] = []
         for name, offset_days, color, dashed in (
             ("Actuel", 0, "#ff9800", False),
@@ -120,24 +130,19 @@ def build_risk_panels(
         ):
             target = anchor - pd.Timedelta(days=offset_days)
             pts: list[tuple[str, float]] = []
-            for lbl, src in (("9J (VIX9D)", vix9d), ("30J (VIX)", vix30), ("3M (VIX3M)", vix3m)):
+            for lbl, src in vix_tenors:
                 val = calc.value_on_or_before(src.values, target)
                 if val is not None:
                     pts.append((lbl, round(val, 2)))
-            if len(pts) == 3:
+            if len(pts) >= 3:
                 vix_curves.append(
                     YieldCurveLine(name=name, as_of=target.date().isoformat(), points=pts, color=color, dashed=dashed)
                 )
-        # Historical median curve
         vix_curves.append(
             YieldCurveLine(
                 name="Médiane historique",
                 as_of="Hist.",
-                points=[
-                    ("9J (VIX9D)", round(float(vix9d.values.median()), 2)),
-                    ("30J (VIX)", round(float(vix30.values.median()), 2)),
-                    ("3M (VIX3M)", round(float(vix3m.values.median()), 2)),
-                ],
+                points=[(lbl, round(float(src.values.median()), 2)) for lbl, src in vix_tenors],
                 color="#90a4ae",
                 dashed=True,
             )
@@ -146,11 +151,11 @@ def build_risk_panels(
         panels.append(
             TerminalPanel(
                 id="risk_vix_term_curve",
-                title="Courbe de Structure à Terme du VIX (Contango vs Backwardation)",
+                title="Courbe de Structure à Terme du VIX (1J → 6M · Contango vs Backwardation)",
                 subtitle=(
                     "ALERTE BACKWARDATION (VIX > VIX3M) : stress aigu court terme"
                     if is_backwardation
-                    else "Contango normal (pente ascendante 9J → 30J → 3M) — compare Actuel vs -1S, -1M et médiane"
+                    else "Contango normal (pente ascendante 1J → 9J → 30J → 3M → 6M) — Actuel vs -1S, -1M et médiane"
                 ),
                 kind="yield_curve",
                 span=6,
@@ -166,11 +171,13 @@ def build_risk_panels(
     therm_items: list[BarItem] = []
     for ind_id, lbl in (
         ("vix", "Actions US (VIX)"),
+        ("vstoxx", "Actions Europe (VSTOXX)"),
+        ("cboe_skew", "Tail Risk Options (SKEW)"),
         ("move_index", "Obligations US (MOVE)"),
         ("gvz_gold_vol", "Or Implicite (GVZ)"),
         ("ovx_oil_vol", "Pétrole Implicite (OVX)"),
+        ("gpr_index", "Risque Géopolitique (GPR)"),
         ("nfci_chicago", "Conditions Fin. (NFCI)"),
-        ("us_baa10y_spread", "Crédit BAA−10Y"),
     ):
         res = resolve_indicator(ind_id)
         if res is None or res.values.empty:
@@ -350,6 +357,56 @@ def build_risk_panels(
                     ],
                 )
             )
+
+    # 4b. Geopolitical Risk (GPR) & Tail Risk (SKEW) (span 6) + Transatlantic Implied Vol (VIX vs VSTOXX) (span 6)
+    p_geo = _p("risk_geo_tail_chart", "10Y")
+    geo_lines: list[SeriesLine] = []
+    gpr_res = resolve_indicator("gpr_index")
+    if gpr_res is not None:
+        geo_lines.append(SeriesLine(name="Risque Géopolitique GPR (Moy. 30J)", points=calc.downsample_points(calc.slice_period(gpr_res.values, p_geo)), color="#ff5c5c", kind="area", indicator_id="gpr_index"))
+    skew_res = resolve_indicator("cboe_skew")
+    if skew_res is not None:
+        geo_lines.append(SeriesLine(name="Cboe SKEW (Tail Risk)", points=calc.downsample_points(calc.slice_period(skew_res.values, p_geo)), color="#ffd54f", dashed=True, indicator_id="cboe_skew"))
+    if geo_lines:
+        panels.append(
+            TerminalPanel(
+                id="risk_geo_tail_chart",
+                title="Risque Géopolitique (GPR) & Tail Risk Options (Cboe SKEW)",
+                subtitle="Indice Caldara–Iacoviello (base 100) et prix des couvertures extrêmes SKEW (> 140 = forte couverture)",
+                kind="timeseries",
+                span=6,
+                default_period="10Y",
+                effective_period=p_geo,
+                reference_line=100.0,
+                recession_spans=rec_spans,
+                series=geo_lines,
+            )
+        )
+
+    p_vst = _p("risk_vix_vstoxx_chart", "5Y")
+    vst_lines: list[SeriesLine] = []
+    vix_res = resolve_indicator("vix")
+    vst_res = resolve_indicator("vstoxx")
+    if vix_res is not None:
+        vst_lines.append(SeriesLine(name="US VIX (S&P 500)", points=calc.downsample_points(calc.slice_period(vix_res.values, p_vst)), color="#ff9800", indicator_id="vix"))
+    if vst_res is not None:
+        vst_lines.append(SeriesLine(name="Europe VSTOXX (Euro Stoxx 50)", points=calc.downsample_points(calc.slice_period(vst_res.values, p_vst)), color="#4da3ff", indicator_id="vstoxx"))
+    if vst_lines:
+        panels.append(
+            TerminalPanel(
+                id="risk_vix_vstoxx_chart",
+                title="Volatilité Implicite Transatlantique : VIX (US) vs VSTOXX (Europe)",
+                subtitle="Compare la prime de stress actions entre États-Unis et Zone Euro (points de volatilité)",
+                kind="timeseries",
+                span=6,
+                default_period="5Y",
+                effective_period=p_vst,
+                unit="pts",
+                reference_line=20.0,
+                recession_spans=rec_spans,
+                series=vst_lines,
+            )
+        )
 
     # 3. Options Put/Call Ratio (10D SMA smoothed) (span 6) + Cross-Asset CFTC COT (span 6)
     p_pc = _p("risk_put_call_chart", "3Y")

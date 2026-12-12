@@ -15,7 +15,7 @@ from portfolio_engine.terminal.contracts import (
     TerminalPanel,
     YieldCurveLine,
 )
-from portfolio_engine.terminal.indicators import resolve_indicator
+from portfolio_engine.terminal.indicators import load_recession_spans, resolve_indicator
 from portfolio_engine.terminal.store import load_series
 
 _HICP_COUNTRIES: dict[str, tuple[str, str]] = {
@@ -386,6 +386,72 @@ def build_inflation_panels(
                 series=pipe_lines,
             )
         )
+
+    # 3b. US Underlying Sticky Inflation (Atlanta Sticky, Cleveland Median & Trimmed-Mean, Shelter YoY, span 6) + Supply Chain GSCPI (span 6)
+    rec_spans = load_recession_spans()
+    p_st = _p("inf_sticky_us_chart", "10Y")
+    st_lines: list[SeriesLine] = []
+    for ind_id, lbl, color, dashed in (
+        ("us_sticky_cpi", "Atlanta Sticky Core CPI (YoY)", "#ff5c5c", False),
+        ("us_median_cpi", "Cleveland Median CPI (% ann.)", "#ff9800", False),
+    ):
+        res = resolve_indicator(ind_id)
+        if res is not None:
+            w = calc.slice_period(res.values, p_st)
+            if not w.empty:
+                st_lines.append(SeriesLine(name=lbl, points=calc.downsample_points(w), color=color, dashed=dashed, currency="USD", indicator_id=ind_id))
+    trm = load_series("FRED_PUBLIC_TRMMEANCPIM158SFRBCLE", currency_hint="USD")
+    if trm is not None:
+        w_t = calc.slice_period(trm.values, p_st)
+        if not w_t.empty:
+            st_lines.append(SeriesLine(name="16% Trimmed-Mean CPI", points=calc.downsample_points(w_t), color="#4da3ff", dashed=True, currency="USD"))
+    shlt = load_series("FRED_PUBLIC_CUSR0000SAH1", currency_hint="USD")
+    if shlt is not None:
+        sh_yoy = calc.yoy_change(shlt.values.resample("ME").last().dropna(), 12).dropna()
+        w_sh = calc.slice_period(sh_yoy, p_st)
+        if not w_sh.empty:
+            st_lines.append(SeriesLine(name="CPI Logement (Shelter YoY)", points=calc.downsample_points(w_sh), color="#b388ff", dashed=True, currency="USD"))
+    if st_lines:
+        panels.append(
+            TerminalPanel(
+                id="inf_sticky_us_chart",
+                title="Inflation Persistante US : Sticky Core, Median, Trimmed-Mean & Shelter",
+                subtitle="Mesures privilégiées par la Fed pour isoler l'inflation inerte du bruit cyclique (cible 2 %)",
+                kind="timeseries",
+                span=6,
+                default_period="10Y",
+                effective_period=p_st,
+                currency="USD",
+                unit="%",
+                y_suffix="%",
+                reference_line=2.0,
+                recession_spans=rec_spans,
+                series=st_lines,
+            )
+        )
+
+    p_gsc = _p("inf_gscpi_chart", "10Y")
+    gsc = resolve_indicator("nyfed_gscpi")
+    if gsc is not None:
+        w_g = calc.slice_period(gsc.values, p_gsc)
+        if not w_g.empty:
+            panels.append(
+                TerminalPanel(
+                    id="inf_gscpi_chart",
+                    title="Pressions Chaînes d'Approvisionnement (NY Fed GSCPI)",
+                    subtitle="Écarts-types vs moyenne historique (0) — indicateur avancé d'inflation des biens",
+                    kind="timeseries",
+                    span=6,
+                    default_period="10Y",
+                    effective_period=p_gsc,
+                    unit="σ",
+                    y_suffix="σ",
+                    indicator_id="nyfed_gscpi",
+                    reference_line=0.0,
+                    recession_spans=rec_spans,
+                    series=[SeriesLine(name="NY Fed GSCPI (σ)", points=calc.downsample_points(w_g), color="#26c6da", kind="baseline", baseline_value=0.0, indicator_id="nyfed_gscpi")],
+                )
+            )
 
     # 4. Breakeven Inflation Expectations + 5Y5Y Forward + Michigan 1Y (span 6) + International Comparison Table (span 6)
     p_be = _p("inf_breakeven_chart", "10Y")

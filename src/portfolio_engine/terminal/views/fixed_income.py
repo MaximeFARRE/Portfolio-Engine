@@ -84,6 +84,8 @@ _CREDIT_TABLE = (
     ("us_bbb_oas", "US Corporate BBB", "FRED_PUBLIC_BAMLCC0A4BBBTRIV", "USD"),
     ("us_hy_oas", "US High Yield", "FRED_PUBLIC_BAMLHYH0A0HYM2TRIV", "USD"),
     ("us_bb_oas", "US High Yield BB", None, "USD"),
+    ("us_ccc_oas", "US High Yield CCC & Below", None, "USD"),
+    ("ea_hy_oas", "Euro High Yield OAS", "FRED_PUBLIC_BAMLHE00EHYITRIV", "EUR"),
     ("us_baa10y_spread", "Moody's BAA − 10Y (depuis 1986)", None, "USD"),
 )
 
@@ -573,9 +575,10 @@ def build_fixed_income_panels(
     credit_lines = [
         line
         for line in (
+            _series_line("us_ccc_oas", p_credit, name="US HY CCC & Below OAS", color="#f48fb1", dashed=True),
             _series_line("us_hy_oas", p_credit, name="US High Yield OAS", color="#ff5c5c"),
+            _series_line("ea_hy_oas", p_credit, name="Euro High Yield OAS (EUR)", color="#26c6da"),
             _series_line("us_baa10y_spread", p_credit, name="Moody's BAA − 10Y (depuis 1986)", color="#ff9800"),
-            _series_line("us_bbb_oas", p_credit, name="US IG BBB OAS", color="#ffd54f", dashed=True),
             _series_line("us_ig_oas", p_credit, name="US Corporate IG OAS", color="#4da3ff"),
         )
         if line is not None

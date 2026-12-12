@@ -184,6 +184,7 @@ def build_cycles_panels(
     p_rec = _p("cyc_recession_chart", "20Y")
     rec_res = resolve_indicator("custom_recession_score")
     probit_res = resolve_indicator("nyfed_recession_prob")
+    chauvet_res = resolve_indicator("rec_prob_chauvet")
     rec_lines: list[SeriesLine] = []
     if rec_res is not None:
         win = calc.slice_period(rec_res.values, p_rec)
@@ -197,12 +198,18 @@ def build_cycles_panels(
             rec_lines.append(
                 SeriesLine(name="Probit NY Fed 12M (%)", points=calc.downsample_points(win_p), color="#ffd54f", dashed=True, indicator_id="nyfed_recession_prob")
             )
+    if chauvet_res is not None:
+        win_c = calc.slice_period(chauvet_res.values, p_rec)
+        if not win_c.empty:
+            rec_lines.append(
+                SeriesLine(name="Chauvet–Piger Coïncident (%)", points=calc.downsample_points(win_c), color="#4da3ff", indicator_id="rec_prob_chauvet")
+            )
     if rec_lines:
         panels.append(
             TerminalPanel(
                 id="cyc_recession_chart",
-                title="Risque de Récession US — Composite Maison & Modèle Probit NY Fed",
-                subtitle="Score causal 0–100 (10Y–3M, 10Y–2Y, Sahm, crédit long terme) + probabilité Probit 12M officielle (seuil 50)",
+                title="Risque de Récession US — Composite Maison, Probit NY Fed & Chauvet–Piger",
+                subtitle="Croise signal avancé (Probit 10Y–3M), composite maison (0–100) et probabilité coïncidente Chauvet–Piger · ombrage NBER",
                 kind="timeseries",
                 span=6,
                 default_period="20Y",
@@ -226,6 +233,7 @@ def build_cycles_panels(
         ("2 · Avancé (Courbe & Banques)", "us_butterfly_2s5s10s", "Courbure Butterfly 2s5s10s", False),
         ("2 · Avancé (Courbe & Banques)", "us_sloos_tightening", "Fed SLOOS Durcissement Crédit", True),
         ("3 · Coïncident (Activité)", "us_cfnai", "Chicago Fed CFNAI", False),
+        ("3 · Coïncident (Activité)", "us_output_gap", "Output Gap US (CBO)", False),
         ("3 · Coïncident (Activité)", "us_indpro_yoy", "Production Industrielle US (YoY)", False),
         ("4 · Retardé (Emploi & Défauts)", "us_initial_claims", "Initial Jobless Claims (k)", True),
         ("4 · Retardé (Emploi & Défauts)", "custom_sahm_us", "Règle de Sahm US", True),

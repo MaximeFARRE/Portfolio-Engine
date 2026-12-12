@@ -310,10 +310,10 @@ def build_equities_panels(
     val_kpis = [
         k
         for k in (
+            _val_kpi("shiller_cape", "Shiller CAPE (10A)", invert=True),
+            _val_kpi("shiller_ecy", "Excess CAPE Yield"),
             _val_kpi("sp500_implied_pe", "S&P 500 P/E Implicite", invert=True),
-            _val_kpi("sp500_earnings_yield", "Earnings Yield"),
             _val_kpi("sp500_shareholder_yield", "Shareholder Yield"),
-            _val_kpi("sp500_fed_model_spread", "Fed Model (E/P−10Y)"),
             _val_kpi("sp500_implied_erp", "Implied ERP (FCFE)"),
             _val_kpi("buffett_indicator_us", "Buffett Indicator US", invert=True),
         )
@@ -564,29 +564,47 @@ def build_equities_panels(
         )
 
     p_pe = _p("eq_pe_history", "20Y")
+    cape_res = resolve_indicator("shiller_cape")
     pe_res = resolve_indicator("sp500_implied_pe")
-    if pe_res is not None:
-        win = calc.slice_period(pe_res.values, p_pe)
-        if not win.empty:
-            med = float(pe_res.values.median())
-            band_pe = am.percentile_band(pe_res.values)
-            panels.append(
-                TerminalPanel(
-                    id="eq_pe_history",
-                    title="Valorisation Historique — S&P 500 P/E Implicite & Bandes Historiques",
-                    subtitle=f"Inverse de l'Earnings Yield (Damodaran, USD) — médiane : {med:.1f}x · bande 25e–75e percentile",
-                    kind="timeseries",
-                    span=12,
-                    default_period="20Y",
-                    effective_period=p_pe,
-                    currency="USD",
-                    unit="x",
-                    y_suffix="x",
-                    indicator_id="sp500_implied_pe",
-                    reference_line=round(med, 1),
-                    reference_bands=[ReferenceBand(low=band_pe[0], high=band_pe[2], label="Zone 25e–75e pct")] if band_pe else [],
-                    series=[SeriesLine(name="S&P 500 P/E Implicite", points=calc.downsample_points(win), color="#ffd54f", kind="area", currency="USD")],
-                )
+    val_hist_lines: list[SeriesLine] = []
+    med = None
+    band_val = None
+    if cape_res is not None:
+        w_cape = calc.slice_period(cape_res.values, p_pe)
+        if not w_cape.empty:
+            med = float(cape_res.values.median())
+            band_val = am.percentile_band(cape_res.values)
+            val_hist_lines.append(
+                SeriesLine(name="Shiller CAPE (10A réel)", points=calc.downsample_points(w_cape), color="#ff9800", kind="area", currency="USD", indicator_id="shiller_cape")
             )
+    if pe_res is not None:
+        w_pe = calc.slice_period(pe_res.values, p_pe)
+        if not w_pe.empty:
+            if med is None:
+                med = float(pe_res.values.median())
+                band_val = am.percentile_band(pe_res.values)
+            val_hist_lines.append(
+                SeriesLine(name="S&P 500 P/E Implicite (Damodaran)", points=calc.downsample_points(w_pe), color="#ffd54f", dashed=True, currency="USD", indicator_id="sp500_implied_pe")
+            )
+    if val_hist_lines:
+        panels.append(
+            TerminalPanel(
+                id="eq_pe_history",
+                title="Valorisation Historique S&P 500 — Shiller CAPE (depuis 1881) & P/E Implicite",
+                subtitle=f"Médiane historique Shiller CAPE : {med:.1f}x · bande 25e–75e percentile · ombrage récessions NBER" if med is not None else "Shiller CAPE & Damodaran P/E",
+                kind="timeseries",
+                span=12,
+                default_period="20Y",
+                effective_period=p_pe,
+                currency="USD",
+                unit="x",
+                y_suffix="x",
+                indicator_id="shiller_cape" if cape_res is not None else "sp500_implied_pe",
+                reference_line=round(med, 1) if med is not None else None,
+                reference_bands=[ReferenceBand(low=band_val[0], high=band_val[2], label="Zone 25e–75e pct")] if band_val else [],
+                recession_spans=rec_spans,
+                series=val_hist_lines,
+            )
+        )
 
     return panels, warnings

@@ -230,3 +230,63 @@ def test_upgraded_terminal_views_and_new_indicators_api():
         resp = client.get(f"/api/v1/terminal/indicators/{ind_id}")
         assert resp.status_code == 200, f"Indicator failed: {ind_id}"
         assert len(resp.json()["points"]) > 10
+
+
+def test_lot4_math_and_api_panels():
+    # Taylor rule exact check: r*=0.5, pi=3.0, u=4.0, nairu=4.5 -> 0.5 + 3.0 + 0.5*(1.0) - 2.0*(-0.5) = 5.0%
+    m_dates = pd.date_range("2024-01-31", periods=12, freq="ME")
+    tr = am.taylor_rule_rate(
+        pd.Series([3.0] * 12, index=m_dates),
+        pd.Series([4.0] * 12, index=m_dates),
+        pd.Series([4.5] * 12, index=m_dates),
+    )
+    assert float(tr.iloc[-1]) == pytest.approx(5.0, abs=1e-9)
+
+    # Output gap exact check: 105 vs 100 -> +5.0%
+    q_dates = pd.date_range("2024-03-31", periods=4, freq="QE")
+    og = am.output_gap_pct(pd.Series([105.0] * 4, index=q_dates), pd.Series([100.0] * 4, index=q_dates))
+    assert float(og.iloc[-1]) == pytest.approx(5.0, abs=1e-9)
+
+    # REER deviation check
+    reer = pd.Series([100.0] * 29 + [110.0], index=pd.date_range("2022-01-31", periods=30, freq="ME"))
+    dev = am.reer_deviation_pct(reer, months=30)
+    expected_dev = (110.0 / ((29 * 100.0 + 110.0) / 30.0) - 1.0) * 100.0
+    assert dev == pytest.approx(expected_dev, rel=1e-6)
+
+    client = TestClient(create_app(), base_url="http://127.0.0.1")
+
+    # Verify NBER recession spans are now populated on macro/cycle panels
+    cyc = client.get("/api/v1/terminal/view", params={"tab": "economics", "subtab": "cycles"}).json()
+    cyc_panels = {p["id"]: p for p in cyc["panels"]}
+    assert len(cyc_panels["cyc_recession_chart"]["recession_spans"]) >= 10
+
+    lot4_checks = (
+        ({"tab": "markets", "subtab": "risk"}, {"risk_geo_tail_chart", "risk_vix_vstoxx_chart", "risk_vix_term_curve"}),
+        ({"tab": "markets", "subtab": "currencies"}, {"fx_reer_bar"}),
+        ({"tab": "markets", "subtab": "commodities"}, {"cmd_crude_stocks", "cmd_gscpi_chart"}),
+        ({"tab": "economics", "subtab": "growth", "geo_mode": "focus", "regions": "US"}, {"gr_output_gap_chart", "gr_global_cli_chart"}),
+        ({"tab": "economics", "subtab": "inflation", "geo_mode": "focus", "regions": "US"}, {"inf_sticky_us_chart", "inf_gscpi_chart"}),
+        ({"tab": "economics", "subtab": "monetary"}, {"mon_taylor_rule"}),
+        ({"tab": "economics", "subtab": "debt"}, {"debt_us_fiscal_burden", "debt_eurostat_pub", "debt_bis_dsr_bar"}),
+    )
+    for params, expected in lot4_checks:
+        resp = client.get("/api/v1/terminal/view", params=params)
+        assert resp.status_code == 200, f"Lot 4 view failed for {params}: {resp.text}"
+        ids = {p["id"] for p in resp.json()["panels"]}
+        assert not (expected - ids), f"Missing Lot 4 panels {expected - ids} for {params}"
+
+    # Verify 5-point VIX curve
+    risk_view = client.get("/api/v1/terminal/view", params={"tab": "markets", "subtab": "risk"}).json()
+    vix_curve = next(p for p in risk_view["panels"] if p["id"] == "risk_vix_term_curve")
+    assert len(vix_curve["curves"][0]["points"]) == 5
+
+    for ind_id in (
+        "nyfed_acm_tp_10y", "us_ccc_oas", "ea_hy_oas", "shiller_cape", "shiller_ecy",
+        "cboe_skew", "vstoxx", "gpr_index", "nyfed_gscpi", "us_output_gap",
+        "us_sticky_cpi", "us_taylor_rule", "us_interest_to_receipts", "fr_gov_debt_gdp",
+        "rec_prob_chauvet", "aqr_bab_usa",
+    ):
+        resp = client.get(f"/api/v1/terminal/indicators/{ind_id}")
+        assert resp.status_code == 200, f"Lot 4 indicator failed: {ind_id}"
+        assert len(resp.json()["points"]) > 10
+
