@@ -58,7 +58,7 @@ def test_backtest_round_trip_replay_and_input_drift(store, monkeypatch, tmp_path
     assert "result" not in reopened.list()[0]
     assert first["summary"]["metrics"]["total_return"] == pytest.approx(.0075)
     assert first["result"]["transactions"][0]["price"] == pytest.approx(100)
-    assert first["versions"]["packages"]["bt"]
+    assert first["versions"]["packages"]["skfolio"]
     assert "Exploratory index proxy" in first["warnings"]
     path = tmp_path / "export.json"
     reopened.export(first["id"], path)
