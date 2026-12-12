@@ -12,6 +12,9 @@ export const METHOD_LABELS: Record<Optimizer, string> = {
   hrp: "HRP",
   max_diversification: "Maximum Diversification",
   min_cvar: "Minimum CVaR",
+  min_cdar: "Minimum CDaR",
+  nco: "NCO (Nested Clusters)",
+  black_litterman: "Black-Litterman",
 };
 
 export const REBALANCE_LABELS: Record<RebalanceChoice, string> = {

@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 
 from portfolio_engine import data
-from portfolio_engine.strategy_lab.optimization import METHODS, compare_optimizations
+from portfolio_engine.strategy_lab.optimization import DEFAULT_COMPARE_METHODS, compare_optimizations
 from portfolio_engine.strategy_lab.periods import (
     auto_train_test_split,
     auto_walk_forward_windows,
@@ -124,7 +124,7 @@ def test_compare_optimizations_runs_all_eight_methods_and_frontier():
     assert out["periods"]["train"][1] < out["periods"]["test"][0]
     assert out["periods"]["train_sessions"] == 280
     assert out["periods"]["test_sessions"] == 120
-    assert [r["method"] for r in out["results"]] == list(METHODS)
+    assert [r["method"] for r in out["results"]] == list(DEFAULT_COMPARE_METHODS)
     assert all(r["status"] == "ok" for r in out["results"])
     for r in out["results"]:
         assert np.isclose(sum(r["weights"].values()), 1.0, atol=1e-6)
@@ -157,7 +157,7 @@ def test_compare_optimizations_isolates_infeasible_method_errors():
     by_method = {r["method"]: r for r in out["results"]}
     assert by_method["max_sharpe"]["status"] == "error"
     assert "positive expected excess return" in by_method["max_sharpe"]["error"]
-    for method in METHODS:
+    for method in DEFAULT_COMPARE_METHODS:
         if method != "max_sharpe":
             assert by_method[method]["status"] == "ok"
 

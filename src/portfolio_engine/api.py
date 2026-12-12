@@ -10,7 +10,7 @@ from fastapi import APIRouter, FastAPI, HTTPException, Query, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field, JsonValue, TypeAdapter, ValidationError
+from pydantic import BaseModel, Field, JsonValue, StringConstraints, TypeAdapter, ValidationError
 import uvicorn
 
 from portfolio_engine import data
@@ -55,6 +55,7 @@ from portfolio_engine.live import (
     list_signal_rules,
     promote_experiment_to_live,
     refresh_portfolios,
+    render_factsheet_pdf,
 )
 from portfolio_engine.terminal import get_catalog, get_indicator_detail, get_view
 from portfolio_engine.terminal import store as terminal_store
@@ -71,6 +72,7 @@ Kind = Literal[*KINDS]
 JsonObject = dict[str, JsonValue]
 QueryText = Annotated[str, Query(max_length=120)]
 Limit = Annotated[int, Query(ge=1, le=100)]
+LiveId = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{12,32}$")]
 
 
 class SeriesInfo(BaseModel):
@@ -701,12 +703,23 @@ def create_app(
         return build_portfolio_detail(live_registry, created["id"])
 
     @api.get("/live/portfolios/{portfolio_id}", tags=["Live"])
-    def get_live_portfolio(portfolio_id: Identifier) -> PortfolioDetailResponse:
+    def get_live_portfolio(portfolio_id: LiveId) -> PortfolioDetailResponse:
         return build_portfolio_detail(live_registry, portfolio_id)
 
     @api.get("/live/portfolios/{portfolio_id}/composition", tags=["Live"])
-    def get_live_portfolio_composition(portfolio_id: Identifier) -> CompositionResponse:
+    def get_live_portfolio_composition(portfolio_id: LiveId) -> CompositionResponse:
         return build_portfolio_composition(live_registry, portfolio_id)
+
+    @api.get("/live/portfolios/{portfolio_id}/factsheet.pdf", tags=["Live"])
+    def get_live_portfolio_factsheet_pdf(portfolio_id: LiveId) -> Response:
+        pdf_bytes = render_factsheet_pdf(live_registry, portfolio_id)
+        return Response(
+            content=pdf_bytes,
+            media_type="application/pdf",
+            headers={
+                "Content-Disposition": f'inline; filename="factsheet-{portfolio_id}.pdf"'
+            },
+        )
 
     @api.post("/live/compare", tags=["Live"])
     def compare_live_portfolios(request: ComparePortfoliosRequest) -> ComparePortfoliosResponse:
@@ -722,13 +735,13 @@ def create_app(
 
     @api.get("/live/portfolios/{portfolio_id}/signals", tags=["Live"])
     def get_live_portfolio_signals(
-        portfolio_id: Identifier, period: Period = "1Y"
+        portfolio_id: LiveId, period: Period = "1Y"
     ) -> PortfolioSignalsResponse:
         return get_portfolio_signals(live_registry, portfolio_id, period=period)
 
     @api.post("/live/portfolios/{portfolio_id}/signals/evaluate", tags=["Live"])
     def evaluate_live_portfolio_signals(
-        portfolio_id: Identifier, request: EvaluateSignalsRequest | None = None
+        portfolio_id: LiveId, request: EvaluateSignalsRequest | None = None
     ) -> PortfolioSignalsResponse:
         req = request or EvaluateSignalsRequest()
         return evaluate_and_propose(
@@ -741,7 +754,7 @@ def create_app(
 
     @api.post("/live/portfolios/{portfolio_id}/rebalances/{event_id}/decide", tags=["Live"])
     def decide_live_proposal(
-        portfolio_id: Identifier, event_id: Identifier, request: ProposalDecisionRequest
+        portfolio_id: LiveId, event_id: LiveId, request: ProposalDecisionRequest
     ) -> RebalanceEventResponse:
         ev = live_registry.decide_proposal(
             portfolio_id,
@@ -757,19 +770,19 @@ def create_app(
 
     @api.patch("/live/portfolios/{portfolio_id}", tags=["Live"])
     def update_live_portfolio(
-        portfolio_id: Identifier, request: UpdatePortfolioRequest
+        portfolio_id: LiveId, request: UpdatePortfolioRequest
     ) -> PortfolioDetailResponse:
         live_registry.update_portfolio(portfolio_id, request)
         return build_portfolio_detail(live_registry, portfolio_id)
 
     @api.delete("/live/portfolios/{portfolio_id}", status_code=204, tags=["Live"])
-    def delete_live_portfolio(portfolio_id: Identifier) -> Response:
+    def delete_live_portfolio(portfolio_id: LiveId) -> Response:
         live_registry.delete_portfolio(portfolio_id)
         return Response(status_code=204)
 
     @api.post("/live/portfolios/{portfolio_id}/rebalances", status_code=201, tags=["Live"])
     def rebalance_live_portfolio(
-        portfolio_id: Identifier, request: RebalanceRequest
+        portfolio_id: LiveId, request: RebalanceRequest
     ) -> RebalanceEventResponse:
         event = live_registry.record_rebalance(portfolio_id, request)
         refresh_portfolios(live_registry, portfolio_ids=[portfolio_id])

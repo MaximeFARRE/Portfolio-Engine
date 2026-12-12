@@ -133,6 +133,9 @@ class Allocation(Input):
     risk_free: RiskFree = 0.0
     annualization: Annualization = 252
     cvar_confidence: Annotated[Number, Field(gt=0, lt=1)] = 0.95
+    views: Annotated[list[Annotated[str, StringConstraints(min_length=1, max_length=200)]], Field(min_length=1, max_length=20)] | None = None
+    view_confidences: Annotated[list[Annotated[Number, Field(gt=0, le=1)]], Field(min_length=1, max_length=20)] | None = None
+    bl_tau: Positive = 0.05
 
 
 class RollingAllocation(Allocation):
@@ -476,6 +479,9 @@ class OptimizeCompareRequest(Input):
     risk_free: RiskFree = 0.0
     annualization: Annualization = 252
     cvar_confidence: Annotated[Number, Field(gt=0, lt=1)] = 0.95
+    views: Annotated[list[Annotated[str, StringConstraints(min_length=1, max_length=200)]], Field(min_length=1, max_length=20)] | None = None
+    view_confidences: Annotated[list[Annotated[Number, Field(gt=0, le=1)]], Field(min_length=1, max_length=20)] | None = None
+    bl_tau: Positive = 0.05
     frontier_size: Annotated[int, Field(ge=2, le=32)] | None = 15
 
     @model_validator(mode="after")

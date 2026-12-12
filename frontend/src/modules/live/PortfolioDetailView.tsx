@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowLeft, RefreshCw, Settings, Trash2 } from "lucide-react";
+import { ArrowLeft, FileDown, RefreshCw, Settings, Trash2 } from "lucide-react";
 import {
   deleteLivePortfolio,
   refreshLivePortfolios,
@@ -153,6 +153,14 @@ export function PortfolioDetailView({
         </div>
 
         <div className="row" style={{ gap: 8 }}>
+          <a
+            className="btn ghost"
+            href={`/api/v1/live/portfolios/${encodeURIComponent(portfolio.id)}/factsheet.pdf`}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <FileDown size={14} /> PDF
+          </a>
           <button
             type="button"
             className="btn ghost"

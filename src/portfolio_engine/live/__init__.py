@@ -27,6 +27,7 @@ from portfolio_engine.live.contracts import (
     SignalRuleInfo,
     UpdatePortfolioRequest,
 )
+from portfolio_engine.live.factsheet import render_factsheet_pdf
 from portfolio_engine.live.promotion import (
     extract_experiment_allocation,
     promote_experiment_to_live,
@@ -72,4 +73,5 @@ __all__ = [
     "promote_experiment_to_live",
     "refresh_portfolios",
     "register_signal_rule",
+    "render_factsheet_pdf",
 ]

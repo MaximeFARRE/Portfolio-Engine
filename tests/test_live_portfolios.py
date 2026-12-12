@@ -566,3 +566,79 @@ def test_cross_currency_sleeve_converts_via_ecb_fx(tmp_path, monkeypatch):
     )
     parent_res = next(r for r in res_bad.results if r.portfolio_id == parent_bad["id"])
     assert parent_res.error is not None and "No documented daily ECB FX rate" in parent_res.error
+
+
+def test_terminal_risk_regime_momentum_tilt_and_pdf_factsheet(tmp_path, monkeypatch):
+    """Test new Terminal-backed signal rules and Typst PDF factsheet generation."""
+    from types import SimpleNamespace
+
+    from portfolio_engine.live import render_factsheet_pdf
+    from portfolio_engine.live import signals as live_signals
+
+    store = LiveStore(tmp_path / "live.db")
+    p = store.create_portfolio(
+        CreatePortfolioRequest(
+            name="Stratégie Macro & Momentum",
+            management_type="classic",
+            inception_date="2026-01-05",
+            initial_nav=100.0,
+            signal_rule_id="terminal_risk_regime",
+            indicator_ids=["risk_vix"],
+            drift_threshold_bps=100.0,
+            initial_holdings=[
+                HoldingTarget(id="ETF_A", kind="fund", weight=0.5),
+                HoldingTarget(id="ETF_B", kind="fund", weight=0.5),
+            ],
+        )
+    )
+
+    dates = pd.bdate_range("2026-01-05", periods=25)
+    # ETF_A rallies +30%, ETF_B flat
+    prices = {
+        "ETF_A": pd.Series(
+            [100.0 * (1.0 + 0.30 * i / 24.0) for i in range(25)],
+            index=[d.date() for d in dates],
+        ),
+        "ETF_B": pd.Series([100.0] * 25, index=[d.date() for d in dates]),
+    }
+    refresh_portfolios(store, price_loader=_loader_from_map(prices))
+
+    # 1. Stress regime on risk_vix (z-score >> 1.5) -> proposes defensive 70% scaling
+    vix_vals = pd.Series([15.0] * 30 + [40.0], index=pd.bdate_range("2026-01-05", periods=31))
+    fake_resolved = SimpleNamespace(
+        id="risk_vix",
+        name="VIX",
+        category="Risk",
+        custom=False,
+        currency=None,
+        unit="pts",
+        y_suffix="",
+        values=vix_vals,
+    )
+    monkeypatch.setattr(live_signals, "resolve_indicator", lambda _id: fake_resolved)
+    sig_stress = evaluate_and_propose(store, p["id"], create_proposal=False)
+    assert sig_stress.evaluation is not None
+    assert sig_stress.evaluation.needs_rebalance is True
+    assert sum(h.weight for h in sig_stress.evaluation.proposed_holdings) == pytest.approx(0.70, abs=1e-4)
+
+    # 2. Switch to momentum_tilt -> overweights ETF_A over ETF_B
+    from portfolio_engine.live.contracts import UpdatePortfolioRequest
+
+    store.update_portfolio(p["id"], UpdatePortfolioRequest(signal_rule_id="momentum_tilt"))
+    sig_mom = evaluate_and_propose(store, p["id"], create_proposal=False)
+    assert sig_mom.evaluation is not None
+    assert sig_mom.evaluation.needs_rebalance is True
+    proposed_map = {h.id: h.weight for h in sig_mom.evaluation.proposed_holdings}
+    assert proposed_map["ETF_A"] > proposed_map["ETF_B"]
+
+    # 3. Typst PDF factsheet compiles cleanly to a valid PDF document
+    pdf_bytes = render_factsheet_pdf(store, p["id"], price_loader=_loader_from_map(prices))
+    assert pdf_bytes.startswith(b"%PDF-")
+    assert len(pdf_bytes) > 1000
+
+    # 4. HTTP endpoint serves application/pdf
+    client = TestClient(create_app(live_store=store), base_url="http://127.0.0.1")
+    resp = client.get(f"/api/v1/live/portfolios/{p['id']}/factsheet.pdf")
+    assert resp.status_code == 200, resp.text
+    assert resp.headers["content-type"] == "application/pdf"
+    assert resp.content.startswith(b"%PDF-")

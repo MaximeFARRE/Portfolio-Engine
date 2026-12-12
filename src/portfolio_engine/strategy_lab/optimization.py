@@ -11,7 +11,8 @@ from scipy.optimize import linprog
 from skfolio import RiskMeasure
 from skfolio.exceptions import OptimizationError
 from skfolio.optimization import (EqualWeighted, HierarchicalRiskParity, MaximumDiversification,
-                                  MeanRisk, ObjectiveFunction, RiskBudgeting)
+                                  MeanRisk, NestedClustersOptimization, ObjectiveFunction, RiskBudgeting)
+from skfolio.prior import BlackLitterman
 
 from portfolio_engine import data
 from portfolio_engine.strategy_lab.analytics import analyze
@@ -19,7 +20,12 @@ from portfolio_engine.strategy_lab.backtest import run_backtest
 from portfolio_engine.strategy_lab.periods import common_coverage, split_sessions_train_test
 
 
-METHODS = ("equal_weight", "min_variance", "markowitz", "max_sharpe", "risk_parity", "hrp", "max_diversification", "min_cvar")
+METHODS = (
+    "equal_weight", "min_variance", "markowitz", "max_sharpe",
+    "risk_parity", "hrp", "max_diversification", "min_cvar",
+    "min_cdar", "nco", "black_litterman",
+)
+DEFAULT_COMPARE_METHODS = tuple(m for m in METHODS if m != "black_litterman")
 
 
 @dataclass
@@ -52,6 +58,8 @@ def optimize_returns(
     previous_weights: Mapping[str, float] | None = None, max_turnover: float | None = None,
     risk_aversion: float = 1.0, risk_free: float = 0.0, annualization: int = 252,
     cvar_confidence: float = 0.95, frontier_size: int | None = None,
+    views: list[str] | None = None, view_confidences: list[float] | None = None,
+    bl_tau: float = 0.05,
 ) -> OptimizationResult:
     """Optimize historical simple returns; no synthetic leverage or shorting.
 
@@ -93,17 +101,27 @@ def optimize_returns(
     if max_turnover is not None:
         if previous is None or not np.isfinite(max_turnover) or not 0 <= max_turnover <= 1:
             raise ValueError("Turnover limit requires previous weights and a value between zero and one")
-        if method not in {"min_variance", "markowitz", "min_cvar"}:
+        if method not in {"min_variance", "markowitz", "min_cvar", "min_cdar", "black_litterman"}:
             raise ValueError("Global turnover constraint is not supported for this method")
     if frontier_size is not None and max_turnover is not None:
         raise ValueError("Frontier with turnover limit is not supported")
+    if method == "black_litterman":
+        if not views or not all(isinstance(v, str) and v.strip() for v in views):
+            raise ValueError("black_litterman requires at least one non-empty view string")
+        if not np.isfinite(bl_tau) or bl_tau <= 0:
+            raise ValueError("bl_tau must be positive")
+        if view_confidences is not None and (
+            len(view_confidences) != len(views)
+            or any(not np.isfinite(c) or not 0 < c <= 1 for c in view_confidences)
+        ):
+            raise ValueError("view_confidences must match views length with values in (0, 1]")
     constraints, right = [], []
     if max_exposure is not None:
         constraints.append(factors); right.append(max_exposure)
     if min_exposure is not None:
         constraints.append(-factors); right.append(-min_exposure)
     common = {"min_weights": lower, "max_weights": upper}
-    if constraints and method not in {"equal_weight", "hrp"}:
+    if constraints and method not in {"equal_weight", "hrp", "nco"}:
         common.update(left_inequality=np.array(constraints), right_inequality=np.array(right))
     if max_turnover is not None:
         common["add_constraints"] = lambda w: cp.norm1(w - previous) <= 2 * max_turnover
@@ -116,6 +134,8 @@ def optimize_returns(
         model = RiskBudgeting(**common)
     elif method == "hrp":
         model = HierarchicalRiskParity(**common)
+    elif method == "nco":
+        model = NestedClustersOptimization(inner_estimator=MeanRisk(), outer_estimator=MeanRisk())
     elif method == "max_diversification":
         model = MaximumDiversification(**common)
     else:
@@ -128,6 +148,19 @@ def optimize_returns(
                           risk_free_rate=per_session_rf)
         elif method == "min_cvar":
             kwargs.update(risk_measure=RiskMeasure.CVAR, cvar_beta=cvar_confidence, solver="SCIPY")
+        elif method == "min_cdar":
+            kwargs.update(risk_measure=RiskMeasure.CDAR, cdar_beta=cvar_confidence, solver="SCIPY")
+        elif method == "black_litterman":
+            kwargs.update(
+                objective_function=ObjectiveFunction.MAXIMIZE_UTILITY,
+                risk_aversion=risk_aversion,
+                prior_estimator=BlackLitterman(
+                    views=list(views or ()),
+                    view_confidences=list(view_confidences) if view_confidences is not None else None,
+                    tau=bl_tau,
+                    risk_free_rate=per_session_rf,
+                ),
+            )
         if frontier_size is not None:
             kwargs["efficient_frontier_size"] = frontier_size
         model = MeanRisk(**kwargs)
@@ -275,7 +308,7 @@ def compare_optimizations(
     assets: list[str],
     *,
     currency: str | None = None,
-    methods: tuple[str, ...] | list[str] = METHODS,
+    methods: tuple[str, ...] | list[str] = DEFAULT_COMPARE_METHODS,
     train_start: str | None = None,
     train_end: str | None = None,
     test_start: str | None = None,

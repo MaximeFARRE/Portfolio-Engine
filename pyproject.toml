@@ -20,6 +20,7 @@ dependencies = [
     "pydantic>=2.10,<3",
     "scipy>=1.18.1",
     "skfolio==1.12.8",
+    "typst>=0.12,<1",
     "uvicorn>=0.34,<1",
 ]
 

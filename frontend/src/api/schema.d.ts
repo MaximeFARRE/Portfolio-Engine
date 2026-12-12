@@ -451,6 +451,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/live/portfolios/{portfolio_id}/factsheet.pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Live Portfolio Factsheet Pdf */
+        get: operations["get_live_portfolio_factsheet_pdf_api_v1_live_portfolios__portfolio_id__factsheet_pdf_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/live/compare": {
         parameters: {
             query?: never;
@@ -1269,7 +1286,7 @@ export interface components {
              * Method
              * @enum {string}
              */
-            method: "equal_weight" | "min_variance" | "markowitz" | "max_sharpe" | "risk_parity" | "hrp" | "max_diversification" | "min_cvar";
+            method: "equal_weight" | "min_variance" | "markowitz" | "max_sharpe" | "risk_parity" | "hrp" | "max_diversification" | "min_cvar" | "min_cdar" | "nco" | "black_litterman";
             /**
              * Min Weights
              * @default 0
@@ -1312,6 +1329,15 @@ export interface components {
              * @default 0.95
              */
             cvar_confidence: number;
+            /** Views */
+            views?: string[] | null;
+            /** View Confidences */
+            view_confidences?: (number)[] | null;
+            /**
+             * Bl Tau
+             * @default 0.05
+             */
+            bl_tau: number;
             /**
              * Lookback
              * @default 252
@@ -1625,7 +1651,7 @@ export interface components {
             /** Currency */
             currency?: string | null;
             /** Methods */
-            methods?: ("equal_weight" | "min_variance" | "markowitz" | "max_sharpe" | "risk_parity" | "hrp" | "max_diversification" | "min_cvar")[] | null;
+            methods?: ("equal_weight" | "min_variance" | "markowitz" | "max_sharpe" | "risk_parity" | "hrp" | "max_diversification" | "min_cvar" | "min_cdar" | "nco" | "black_litterman")[] | null;
             /** Train Start */
             train_start?: string | null;
             /** Train End */
@@ -1707,6 +1733,15 @@ export interface components {
              * @default 0.95
              */
             cvar_confidence: number;
+            /** Views */
+            views?: string[] | null;
+            /** View Confidences */
+            view_confidences?: (number)[] | null;
+            /**
+             * Bl Tau
+             * @default 0.05
+             */
+            bl_tau: number;
             /**
              * Frontier Size
              * @default 15
@@ -1746,7 +1781,7 @@ export interface components {
              * Method
              * @enum {string}
              */
-            method: "equal_weight" | "min_variance" | "markowitz" | "max_sharpe" | "risk_parity" | "hrp" | "max_diversification" | "min_cvar";
+            method: "equal_weight" | "min_variance" | "markowitz" | "max_sharpe" | "risk_parity" | "hrp" | "max_diversification" | "min_cvar" | "min_cdar" | "nco" | "black_litterman";
             /**
              * Status
              * @enum {string}
@@ -2296,7 +2331,7 @@ export interface components {
              * Method
              * @enum {string}
              */
-            method: "equal_weight" | "min_variance" | "markowitz" | "max_sharpe" | "risk_parity" | "hrp" | "max_diversification" | "min_cvar";
+            method: "equal_weight" | "min_variance" | "markowitz" | "max_sharpe" | "risk_parity" | "hrp" | "max_diversification" | "min_cvar" | "min_cdar" | "nco" | "black_litterman";
             /**
              * Min Weights
              * @default 0
@@ -2339,6 +2374,15 @@ export interface components {
              * @default 0.95
              */
             cvar_confidence: number;
+            /** Views */
+            views?: string[] | null;
+            /** View Confidences */
+            view_confidences?: (number)[] | null;
+            /**
+             * Bl Tau
+             * @default 0.05
+             */
+            bl_tau: number;
             /**
              * Lookback
              * @default 252
@@ -2582,7 +2626,7 @@ export interface components {
              * Method
              * @enum {string}
              */
-            method: "equal_weight" | "min_variance" | "markowitz" | "max_sharpe" | "risk_parity" | "hrp" | "max_diversification" | "min_cvar";
+            method: "equal_weight" | "min_variance" | "markowitz" | "max_sharpe" | "risk_parity" | "hrp" | "max_diversification" | "min_cvar" | "min_cdar" | "nco" | "black_litterman";
             /**
              * Min Weights
              * @default 0
@@ -2625,6 +2669,15 @@ export interface components {
              * @default 0.95
              */
             cvar_confidence: number;
+            /** Views */
+            views?: string[] | null;
+            /** View Confidences */
+            view_confidences?: (number)[] | null;
+            /**
+             * Bl Tau
+             * @default 0.05
+             */
+            bl_tau: number;
             /** Currency */
             currency: string;
             /**
@@ -3576,7 +3629,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": ("equal_weight" | "min_variance" | "markowitz" | "max_sharpe" | "risk_parity" | "hrp" | "max_diversification" | "min_cvar")[];
+                    "application/json": ("equal_weight" | "min_variance" | "markowitz" | "max_sharpe" | "risk_parity" | "hrp" | "max_diversification" | "min_cvar" | "min_cdar" | "nco" | "black_litterman")[];
                 };
             };
             /** @description Unknown series or experiment */
@@ -5298,6 +5351,73 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CompositionResponse"];
+                };
+            };
+            /** @description Unknown series or experiment */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Final test protocol conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid input or local workload limit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local calculation already running */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local storage unavailable or busy */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_live_portfolio_factsheet_pdf_api_v1_live_portfolios__portfolio_id__factsheet_pdf_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                portfolio_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Unknown series or experiment */
