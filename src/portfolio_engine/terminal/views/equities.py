@@ -2,17 +2,21 @@
 
 from __future__ import annotations
 
+from portfolio_engine.terminal import analytics_math as am
 from portfolio_engine.terminal import calc
 from portfolio_engine.terminal.contracts import (
+    BarChartData,
+    BarItem,
     GeoMode,
     KpiItem,
     Period,
+    ReferenceBand,
     SeriesLine,
     TableColumn,
     TableRow,
     TerminalPanel,
 )
-from portfolio_engine.terminal.indicators import resolve_indicator
+from portfolio_engine.terminal.indicators import load_recession_spans, resolve_indicator
 from portfolio_engine.terminal.store import load_series
 
 _REGION_MAP: dict[str, tuple[str, str, str, str | None]] = {
@@ -308,10 +312,10 @@ def build_equities_panels(
         for k in (
             _val_kpi("sp500_implied_pe", "S&P 500 P/E Implicite", invert=True),
             _val_kpi("sp500_earnings_yield", "Earnings Yield"),
-            _val_kpi("sp500_dividend_yield", "Dividend Yield"),
-            _val_kpi("sp500_earnings_growth", "Croissance BPA"),
+            _val_kpi("sp500_shareholder_yield", "Shareholder Yield"),
+            _val_kpi("sp500_fed_model_spread", "Fed Model (E/P−10Y)"),
             _val_kpi("sp500_implied_erp", "Implied ERP (FCFE)"),
-            _val_kpi("custom_equity_trend_usa", "Tendance USA"),
+            _val_kpi("buffett_indicator_us", "Buffett Indicator US", invert=True),
         )
         if k is not None
     ]
@@ -388,13 +392,104 @@ def build_equities_panels(
             )
         )
 
-    # 4. Long-term Valuation & Equity Risk Premium History (2 x span 6)
+    # 4. Breadth & Concentration (Equal-Weight vs Cap-Weight + US vs ex-US) (span 6) + Global Geographic Breadth % > SMA200 (span 6)
+    rec_spans = load_recession_spans()
+    p_br = _p("eq_breadth_chart", "5Y")
+    br_lines: list[SeriesLine] = []
+    for ind_id, name, color, dashed in (
+        ("equity_breadth_ew_world", "MSCI World Equal-Weight / Cap-Weight", "#ff9800", False),
+        ("equity_us_vs_world_ex_us", "USA / World ex-USA", "#4da3ff", False),
+    ):
+        res = resolve_indicator(ind_id)
+        if res is not None:
+            rebased = calc.base_100(calc.slice_period(res.values, p_br))
+            if not rebased.empty:
+                br_lines.append(SeriesLine(name=name, points=calc.downsample_points(rebased), color=color, dashed=dashed, currency="USD", indicator_id=ind_id))
+    rsp = load_series("YAHOO_RSP", currency_hint="USD")
+    usa = load_series("MSCI_USA_NET_USD", currency_hint="USD")
+    if rsp is not None and usa is not None:
+        rsp_rel = calc.relative_strength(rsp.values, usa.values, p_br)
+        if not rsp_rel.empty:
+            br_lines.append(SeriesLine(name="S&P 500 Equal-Weight (RSP) / USA", points=calc.downsample_points(rsp_rel), color="#22c55e", dashed=True, currency="USD"))
+    if br_lines:
+        panels.append(
+            TerminalPanel(
+                id="eq_breadth_chart",
+                title="Concentration & Cycles Géographiques (Base 100)",
+                subtitle=f"Equal-Weight vs Cap-Weight (participation large vs méga-caps) et cycle USA / Reste du Monde ({calc.PERIOD_LABELS[p_br]})",
+                kind="timeseries",
+                span=6,
+                default_period="5Y",
+                effective_period=p_br,
+                currency="USD",
+                custom=True,
+                reference_line=100.0,
+                series=br_lines,
+            )
+        )
+
+    p_gb = _p("eq_geo_breadth_chart", "5Y")
+    country_sids = (
+        "MSCI_USA_NET_USD", "MSCI_CANADA_NET_USD", "MSCI_UK_NET_USD", "MSCI_GERMANY_NET_EUR",
+        "MSCI_FRANCE_NET_EUR", "MSCI_SWITZERLAND_NET_USD", "MSCI_NORDIC_COUNTRIES_NET_USD",
+        "MSCI_JAPAN_NET_USD", "MSCI_AUSTRALIA_NET_USD", "MSCI_CHINA_NET_USD",
+        "MSCI_INDIA_NET_USD", "MSCI_KOREA_NET_USD", "MSCI_BRAZIL_NET_USD",
+        "MSCI_SOUTH_AFRICA_NET_USD", "MSCI_GREECE_IMI_NET_USD", "MSCI_EM_LATAM_NET_USD",
+    )
+    country_map = {sid: s.values for sid in country_sids if (s := load_series(sid)) is not None}
+    geo_breadth = am.breadth_above_sma(country_map, window=200)
+    if not geo_breadth.empty:
+        win_gb = calc.slice_period(geo_breadth, p_gb)
+        panels.append(
+            TerminalPanel(
+                id="eq_geo_breadth_chart",
+                title=f"Breadth Mondial — % de Marchés Pays au-dessus de la SMA 200J ({len(country_map)} pays)",
+                subtitle="Santé globale de la tendance haussière (> 70 % = participation large ; < 30 % = capitulation / stress mondial)",
+                kind="timeseries",
+                span=6,
+                default_period="5Y",
+                effective_period=p_gb,
+                unit="%",
+                y_suffix="%",
+                custom=True,
+                reference_line=50.0,
+                reference_bands=[ReferenceBand(low=30.0, high=70.0, label="Zone neutre 30–70 %")],
+                recession_spans=rec_spans,
+                series=[
+                    SeriesLine(
+                        name="% marchés > SMA 200J",
+                        points=calc.downsample_points(win_gb),
+                        color="#22c55e",
+                        kind="baseline",
+                        baseline_value=50.0,
+                        unit="%",
+                    )
+                ],
+            )
+        )
+
+    # 5. Fed Model Spread & ERP (span 6) + Buffett Indicator Multi-Country Bars (span 6) + Historical P/E with Percentile Band (span 12)
     p_val = _p("eq_erp_history", "20Y")
     erp_lines: list[SeriesLine] = []
+    fed_res = resolve_indicator("sp500_fed_model_spread")
+    if fed_res is not None:
+        win_f = calc.slice_period(fed_res.values, p_val)
+        if not win_f.empty:
+            erp_lines.append(
+                SeriesLine(
+                    name="Fed Model (E/P − US 10Y)",
+                    points=calc.downsample_points(win_f),
+                    color="#22c55e",
+                    kind="baseline",
+                    baseline_value=0.0,
+                    currency="USD",
+                    unit="pp",
+                    indicator_id="sp500_fed_model_spread",
+                )
+            )
     for ind_id, name, color, dashed in (
-        ("sp500_earnings_yield", "S&P 500 Earnings Yield", "#ff9800", False),
-        ("sp500_implied_erp", "Implied ERP (FCFE)", "#22c55e", False),
-        ("us_10y", "US Treasury 10Y", "#4da3ff", True),
+        ("sp500_implied_erp", "Implied ERP (FCFE)", "#ff9800", False),
+        ("sp500_shareholder_yield", "Shareholder Yield (Div+Buybacks)", "#4da3ff", True),
     ):
         res = resolve_indicator(ind_id)
         if res is not None:
@@ -407,8 +502,8 @@ def build_equities_panels(
         panels.append(
             TerminalPanel(
                 id="eq_erp_history",
-                title="Prime de Risque Actions vs Taux Souverain US 10Y",
-                subtitle="Earnings Yield, Implied ERP (Damodaran) et rendement US 10Y (%)",
+                title="Attractivité Actions vs Obligations — Fed Model, ERP & Shareholder Yield",
+                subtitle="Aire bicolore E/P − US 10Y (pp), prime de risque implicite FCFE et rendement total actionnaire (%)",
                 kind="timeseries",
                 span=6,
                 default_period="20Y",
@@ -416,7 +511,55 @@ def build_equities_panels(
                 currency="USD",
                 unit="%",
                 y_suffix="%",
+                reference_line=0.0,
                 series=erp_lines,
+            )
+        )
+
+    buffett_countries = (
+        ("USA", "USA"), ("France", "FRA"), ("Allemagne", "DEU"), ("Royaume-Uni", "GBR"),
+        ("Japon", "JPN"), ("Chine", "CHN"), ("Inde", "IND"), ("Canada", "CAN"),
+    )
+    buf_items: list[BarItem] = []
+    for lbl, iso3 in buffett_countries:
+        src = load_series(f"WB_{iso3}_CM_MKT_LCAP_GD_ZS")
+        if src is None or len(src.values) < 5:
+            continue
+        cur = float(src.values.iloc[-1])
+        med = float(src.values.median())
+        buf_items.append(
+            BarItem(
+                id=f"buf_{iso3}",
+                label=lbl,
+                value=round(cur, 1),
+                secondary_value=round(med, 1),
+                secondary_label="Médiane hist.",
+                color="#ff9800" if cur > med * 1.2 else "#4da3ff",
+                indicator_id="buffett_indicator_us" if iso3 == "USA" else None,
+            )
+        )
+    buf_items.sort(key=lambda it: it.value, reverse=True)
+    if buf_items:
+        panels.append(
+            TerminalPanel(
+                id="eq_buffett_bar",
+                title="Buffett Indicator International (Capitalisation / PIB %)",
+                subtitle="Dernière lecture World Bank (barres) vs médiane historique de chaque pays (repères blancs)",
+                kind="bar",
+                span=6,
+                default_period="MAX",
+                effective_period="MAX",
+                unit="% PIB",
+                custom=True,
+                bar_chart=BarChartData(
+                    orientation="vertical",
+                    items=buf_items,
+                    reference_line=100.0,
+                    reference_label="100 % PIB",
+                    suffix="%",
+                    primary_legend="Actuel (% PIB)",
+                    secondary_legend="Médiane historique",
+                ),
             )
         )
 
@@ -426,13 +569,14 @@ def build_equities_panels(
         win = calc.slice_period(pe_res.values, p_pe)
         if not win.empty:
             med = float(pe_res.values.median())
+            band_pe = am.percentile_band(pe_res.values)
             panels.append(
                 TerminalPanel(
                     id="eq_pe_history",
-                    title="Valorisation Historique — S&P 500 P/E Implicite",
-                    subtitle=f"Inverse de l'Earnings Yield (Damodaran, USD) — médiane historique : {med:.1f}x",
+                    title="Valorisation Historique — S&P 500 P/E Implicite & Bandes Historiques",
+                    subtitle=f"Inverse de l'Earnings Yield (Damodaran, USD) — médiane : {med:.1f}x · bande 25e–75e percentile",
                     kind="timeseries",
-                    span=6,
+                    span=12,
                     default_period="20Y",
                     effective_period=p_pe,
                     currency="USD",
@@ -440,7 +584,8 @@ def build_equities_panels(
                     y_suffix="x",
                     indicator_id="sp500_implied_pe",
                     reference_line=round(med, 1),
-                    series=[SeriesLine(name="S&P 500 P/E Implicite", points=calc.downsample_points(win), color="#ffd54f", currency="USD")],
+                    reference_bands=[ReferenceBand(low=band_pe[0], high=band_pe[2], label="Zone 25e–75e pct")] if band_pe else [],
+                    series=[SeriesLine(name="S&P 500 P/E Implicite", points=calc.downsample_points(win), color="#ffd54f", kind="area", currency="USD")],
                 )
             )
 

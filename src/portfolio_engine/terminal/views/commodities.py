@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import pandas as pd
 
+from portfolio_engine.terminal import analytics_math as am
 from portfolio_engine.terminal import calc
 from portfolio_engine.terminal.contracts import (
+    BarChartData,
+    BarItem,
     KpiItem,
     Period,
     SeriesLine,
@@ -88,18 +91,18 @@ def build_commodities_panels(
     panels: list[TerminalPanel] = []
     warnings: list[str] = []
 
-    # 1. KPI strip (8 key benchmarks + intermarket ratios)
+    # 1. KPI strip (8 key benchmarks + intermarket ratios + implied vols)
     kpis = [
         k
         for k in (
             _kpi("gold_usd", "Or Spot"),
-            _kpi("silver_usd", "Argent"),
             _kpi("copper_usd", "Cuivre"),
             _kpi("brent_usd", "Pétrole Brent"),
-            _kpi("wti_usd", "Pétrole WTI"),
-            _kpi("natgas_us", "Gaz Naturel US"),
             _kpi("ratio_gold_silver", "Ratio Or / Argent", delta_mode="abs"),
             _kpi("ratio_copper_gold", "Ratio Cuivre / Or", delta_mode="abs"),
+            _kpi("ratio_gold_oil", "Ratio Or / Pétrole", delta_mode="abs"),
+            _kpi("gvz_gold_vol", "Vol. Or (GVZ)", delta_mode="abs"),
+            _kpi("ovx_oil_vol", "Vol. Pétrole (OVX)", delta_mode="abs"),
         )
         if k is not None
     ]
@@ -229,10 +232,82 @@ def build_commodities_panels(
             )
         )
 
-    # 4. CFTC COT Positioning Chart (span 6) + COT Summary Table (span 6)
+    # 3b. Intermarket Institutional Signals: Gold vs Inverted TIPS Real 10Y (span 6) + Daily Copper/Gold vs US 10Y (span 6)
+    def _zscore_window(s: pd.Series, per: Period) -> pd.Series:
+        w = calc.slice_period(s.dropna(), per)
+        if len(w) < 15:
+            return pd.Series(dtype=float)
+        std = float(w.std(ddof=0))
+        if std <= 1e-12:
+            return pd.Series(dtype=float)
+        return (w - float(w.mean())) / std
+
+    p_gr = _p("cmd_gold_vs_real", "5Y")
+    gold_src = load_series("GOLDPRICE_GOLD_USD", currency_hint="USD")
+    real10_src = load_series("UST_REAL_10Y", currency_hint="USD")
+    if gold_src and real10_src:
+        z_gold = _zscore_window(gold_src.values, p_gr)
+        z_inv_real = _zscore_window(-real10_src.values, p_gr)
+        if not z_gold.empty and not z_inv_real.empty:
+            panels.append(
+                TerminalPanel(
+                    id="cmd_gold_vs_real",
+                    title="Or Spot vs Taux Réels TIPS 10Y Inversés (Z-Score)",
+                    subtitle=f"Relation macro historique sur {calc.PERIOD_LABELS[p_gr]} — révèle le décrochage récent (achats banques centrales / prime géopolitique)",
+                    kind="timeseries",
+                    span=6,
+                    default_period="5Y",
+                    effective_period=p_gr,
+                    currency="USD",
+                    unit="σ",
+                    y_suffix="σ",
+                    custom=True,
+                    reference_line=0.0,
+                    series=[
+                        SeriesLine(name="Or Spot (Z-Score)", points=calc.downsample_points(z_gold), color="#ffd54f", indicator_id="gold_usd"),
+                        SeriesLine(name="−TIPS Réel 10Y (inversé, Z-Score)", points=calc.downsample_points(z_inv_real), color="#4da3ff", dashed=True, indicator_id="us_real_10y"),
+                    ],
+                )
+            )
+
+    p_cg = _p("cmd_copper_gold_vs_10y", "5Y")
+    hg_src = load_series("YAHOO_HG_F", currency_hint="USD")
+    y10_src = load_series("UST_NOMINAL_10Y", currency_hint="USD")
+    if hg_src and gold_src and y10_src:
+        cg_df = pd.concat({"cu": hg_src.values, "au": gold_src.values}, axis=1, sort=True).dropna()
+        cg_df = cg_df[cg_df["au"] > 0]
+        if len(cg_df) > 30:
+            cg_daily = cg_df["cu"] / cg_df["au"]
+            z_cg = _zscore_window(cg_daily, p_cg)
+            z_10 = _zscore_window(y10_src.values, p_cg)
+            if not z_cg.empty and not z_10.empty:
+                panels.append(
+                    TerminalPanel(
+                        id="cmd_copper_gold_vs_10y",
+                        title="Signal Gundlach : Cuivre / Or (Quotidien) vs US 10Y (Z-Score)",
+                        subtitle=f"Baromètre quotidien croissance industrielle vs taux souverain sur {calc.PERIOD_LABELS[p_cg]} — repère les divergences taux/cycle",
+                        kind="timeseries",
+                        span=6,
+                        default_period="5Y",
+                        effective_period=p_cg,
+                        currency="USD",
+                        unit="σ",
+                        y_suffix="σ",
+                        custom=True,
+                        indicator_id="ratio_copper_gold_daily",
+                        reference_line=0.0,
+                        series=[
+                            SeriesLine(name="Cuivre / Or Quotidien (Z-Score)", points=calc.downsample_points(z_cg), color="#ff9800", indicator_id="ratio_copper_gold_daily"),
+                            SeriesLine(name="US Treasury 10Y (Z-Score)", points=calc.downsample_points(z_10), color="#26c6da", dashed=True, indicator_id="us_10y"),
+                        ],
+                    )
+                )
+
+    # 4. CFTC COT Index 0-100 Bullet Gauge (span 6) + CFTC COT History (span 6) + COT Table (span 12)
     p_cot = _p("cmd_cot_chart", "3Y")
     cot_lines: list[SeriesLine] = []
     cot_rows: list[TableRow] = []
+    cot_bullets: list[BarItem] = []
     for label, sid, color in _COT_COMMODITIES:
         src = load_series(sid)
         if src is None:
@@ -244,6 +319,19 @@ def build_commodities_panels(
         w4 = calc.value_on_or_before(src.values, src.values.index[-1] - pd.DateOffset(weeks=4))
         d4 = round(val - w4, 2) if w4 is not None else None
         pct = calc.historical_percentile(src.values)
+        idx_3y = am.cot_index(src.values, window=156)
+        c_idx = float(idx_3y.iloc[-1]) if not idx_3y.empty else None
+        if c_idx is not None:
+            cot_bullets.append(
+                BarItem(
+                    id=f"cidx_{sid}",
+                    label=label,
+                    value=round(c_idx, 1),
+                    secondary_value=50.0,
+                    color="#ff5c5c" if c_idx >= 85 else ("#22c55e" if c_idx <= 15 else "#4da3ff"),
+                    sublabel=f"{val:+.1f}% OI",
+                )
+            )
         cot_rows.append(
             TableRow(
                 id=sid,
@@ -252,9 +340,31 @@ def build_commodities_panels(
                     "asset": label,
                     "net": round(val, 2),
                     "d4w": d4,
+                    "cot_idx": round(c_idx, 0) if c_idx is not None else None,
                     "pct": round(pct, 1) if pct is not None else None,
                     "date": src.last_date,
                 },
+            )
+        )
+    if cot_bullets:
+        panels.append(
+            TerminalPanel(
+                id="cmd_cot_bullet",
+                title="COT Index 3 Ans Normalisé (0–100 · Extrêmes de Positionnement)",
+                subtitle="> 85 (rouge) = consensus spéculatif saturé ; < 15 (vert) = capitulation / sous-positionnement",
+                kind="bar",
+                span=6,
+                default_period="3Y",
+                effective_period="3Y",
+                custom=True,
+                bar_chart=BarChartData(
+                    orientation="bullet",
+                    items=cot_bullets,
+                    reference_line=50.0,
+                    min_value=0.0,
+                    max_value=100.0,
+                    suffix="/100",
+                ),
             )
         )
     if cot_lines:
@@ -278,16 +388,17 @@ def build_commodities_panels(
             TerminalPanel(
                 id="cmd_cot_table",
                 title="Synthèse COT Matières Premières",
-                subtitle="Position nette spéculative, variation sur 4 semaines et percentile historique",
+                subtitle="Position nette spéculative, variation 4 semaines, COT Index 3 ans (0–100) et percentile historique",
                 kind="table",
-                span=6,
+                span=12,
                 default_period="3Y",
                 effective_period=p_cot,
                 table_columns=[
                     TableColumn(key="asset", label="Contrat", align="left", kind="text"),
                     TableColumn(key="net", label="Net % OI", kind="delta_percent"),
                     TableColumn(key="d4w", label="Var. 4S", kind="delta_percent"),
-                    TableColumn(key="pct", label="Percentile", kind="percentile"),
+                    TableColumn(key="cot_idx", label="COT Idx 3A", kind="percentile"),
+                    TableColumn(key="pct", label="Pct Hist.", kind="percentile"),
                     TableColumn(key="date", label="Date", kind="text"),
                 ],
                 table_rows=cot_rows,

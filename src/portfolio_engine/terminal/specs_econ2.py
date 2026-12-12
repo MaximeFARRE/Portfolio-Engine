@@ -138,7 +138,10 @@ def _build_recession_score(spec: IndicatorSpec) -> ResolvedIndicator | None:
     y2 = _loaded("UST_NOMINAL_2Y", "USD")
     unrate = _loaded("FRED_PUBLIC_UNRATE", "USD")
     hy = _loaded("FRED_PUBLIC_BAMLH0A0HYM2", "USD")
-    if not (y10 and y3m and y2 and unrate and hy):
+    baa = _loaded("FRED_PUBLIC_BAA10Y", "USD")
+    # Use long-history BAA-10Y (since 1986) if HY OAS is truncated (< 5Y) in local FDE.
+    credit = hy if (hy is not None and len(hy.values) >= 1200) else (baa or hy)
+    if not (y10 and y3m and y2 and unrate and credit):
         return None
 
     m10 = y10.values.resample("ME").last().dropna()
@@ -147,7 +150,7 @@ def _build_recession_score(spec: IndicatorSpec) -> ResolvedIndicator | None:
     s10_3m = (pd.concat({"a": m10, "b": m3m}, axis=1, sort=True).dropna().eval("a - b") * 100.0)
     s10_2y = (pd.concat({"a": m10, "b": m2}, axis=1, sort=True).dropna().eval("a - b") * 100.0)
     sahm = calc.compute_sahm_indicator(unrate.values)
-    hy_m = hy.values.resample("ME").last().dropna() * 100.0
+    credit_m = credit.values.resample("ME").last().dropna() * 100.0
 
     # Higher oriented value = higher recession risk
     score, pct_map = calc.compute_composite_score(
@@ -155,9 +158,9 @@ def _build_recession_score(spec: IndicatorSpec) -> ResolvedIndicator | None:
             ("inv_10_3m", -s10_3m, 1.0),
             ("inv_10_2y", -s10_2y, 1.0),
             ("sahm", sahm, 1.0),
-            ("hy_oas", hy_m, 1.0),
+            ("credit_oas", credit_m, 1.0),
         ],
-        min_periods=12,
+        min_periods=24,
     )
     if score.empty:
         return None
@@ -197,14 +200,14 @@ def _build_recession_score(spec: IndicatorSpec) -> ResolvedIndicator | None:
             currency="USD",
         ),
         IndicatorComponent(
-            id="us_hy_oas",
-            label="US High Yield OAS",
-            series_id=hy.series_id,
-            value=round(float(hy_m.iloc[-1]), 1),
-            formatted=calc.format_value(float(hy_m.iloc[-1]), "bps"),
-            percentile=round(float(pct_map["hy_oas"].iloc[-1]), 1) if "hy_oas" in pct_map else None,
+            id="us_hy_oas" if credit is hy else "us_baa10y_spread",
+            label="US High Yield OAS" if credit is hy else "Moody's BAA − US 10Y (long terme)",
+            series_id=credit.series_id,
+            value=round(float(credit_m.iloc[-1]), 1),
+            formatted=calc.format_value(float(credit_m.iloc[-1]), "bps"),
+            percentile=round(float(pct_map["credit_oas"].iloc[-1]), 1) if "credit_oas" in pct_map else None,
             weight=25.0,
-            date=hy_m.index[-1].date().isoformat(),
+            date=credit_m.index[-1].date().isoformat(),
             currency="USD",
         ),
     )
@@ -224,7 +227,7 @@ def _build_recession_score(spec: IndicatorSpec) -> ResolvedIndicator | None:
         y_suffix="/100",
         frequency="M",
         provider="Portfolio Engine (FDE)",
-        source_series=(y10.series_id, y3m.series_id, y2.series_id, unrate.series_id, hy.series_id),
+        source_series=(y10.series_id, y3m.series_id, y2.series_id, unrate.series_id, credit.series_id),
         components=components,
     )
 

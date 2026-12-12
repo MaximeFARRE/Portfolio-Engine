@@ -2,13 +2,22 @@
 
 from __future__ import annotations
 
+import pandas as pd
+
+from portfolio_engine.terminal import analytics_math as am
 from portfolio_engine.terminal import calc
 from portfolio_engine.terminal.contracts import (
+    BarChartData,
+    BarItem,
     GeoMode,
     HeatmapColumn,
     HeatmapRow,
     KpiItem,
     Period,
+    PhaseData,
+    PhaseQuadrantLabels,
+    PhaseSeries,
+    PhaseTrajectoryPoint,
     SeriesLine,
     TableColumn,
     TableRow,
@@ -221,6 +230,99 @@ def build_factors_panels(
             )
         )
 
+    # 2b. Factor RRG (span 6) + Factor Interest Rate Sensitivity / Implied Duration (span 6)
+    rrg_bench = (
+        parent.values
+        if parent is not None
+        else pd.concat([calc.base_100(src.values) for _, _, _, src in loaded], axis=1, sort=True).dropna().mean(axis=1)
+    )
+    fac_rrg = am.compute_rrg({label: src.values for _, label, _, src in loaded}, rrg_bench, trail=8)
+    color_by_label = {label: color for _, label, color, _ in loaded}
+    if fac_rrg:
+        rrg_series = [
+            PhaseSeries(
+                id=item["id"],
+                label=item["id"],
+                color=color_by_label.get(item["id"], "#ff9800"),
+                current_x=item["current_x"],
+                current_y=item["current_y"],
+                quadrant=item["quadrant"],
+                points=[PhaseTrajectoryPoint(**pt) for pt in item["points"]],
+            )
+            for item in fac_rrg
+        ]
+        leaders = [s.label for s in rrg_series if s.quadrant == "leading"]
+        panels.append(
+            TerminalPanel(
+                id="fac_rrg_phase",
+                title=f"Relative Rotation Graph (RRG) — Styles {u_label}",
+                subtitle="Force relative vs accélération des 7 facteurs MSCI (traînée 8 semaines)",
+                kind="phase",
+                span=6,
+                default_period="1Y",
+                effective_period="1Y",
+                currency=u_ccy,
+                custom=True,
+                phase=PhaseData(
+                    mode="quadrant",
+                    x_label="RS-Ratio (centre 100)",
+                    y_label="RS-Momentum (centre 100)",
+                    x_center=100.0,
+                    y_center=100.0,
+                    quadrants=PhaseQuadrantLabels(
+                        top_left="IMPROVING",
+                        top_right="LEADING",
+                        bottom_left="LAGGING",
+                        bottom_right="WEAKENING",
+                    ),
+                    series=rrg_series,
+                    summary_label=f"Leading : {', '.join(leaders[:3]) or '—'}",
+                    summary_description="Visualise instantanément quels styles accélèrent face à l'indice parent.",
+                    as_of=fac_rrg[0]["points"][-1]["date"],
+                    footnote="Gros point = position actuelle · traînée = 8 semaines",
+                ),
+            )
+        )
+
+    rate_sid = "ECB_YC_B_U2_EUR_4F_G_N_A_SV_C_YM_PY_10Y" if focus_u == "EU" else "UST_NOMINAL_10Y"
+    rate_lbl = "Euro AAA 10Y" if focus_u == "EU" else "US 10Y"
+    rate_src = load_series(rate_sid)
+    if rate_src is not None:
+        beta_items: list[BarItem] = []
+        for key, label, _, src in loaded:
+            beta = am.rate_sensitivity_beta(src.values, rrg_bench, rate_src.values, window=252)
+            if beta is not None:
+                beta_items.append(
+                    BarItem(
+                        id=f"rb_{key}",
+                        label=label,
+                        value=round(beta, 2),
+                        color="#22c55e" if beta >= 0 else "#ff5c5c",
+                        tone="positive" if beta >= 0 else "negative",
+                    )
+                )
+        beta_items.sort(key=lambda it: it.value, reverse=True)
+        if beta_items:
+            panels.append(
+                TerminalPanel(
+                    id="fac_rate_beta_bar",
+                    title=f"Sensibilité des Facteurs aux Taux ({rate_lbl} · 252J)",
+                    subtitle="Surperformance estimée (%) pour +100 pb de hausse du taux 10Y — vert = pro-taux (Value), rouge = longue duration implicite",
+                    kind="bar",
+                    span=6,
+                    default_period="1Y",
+                    effective_period="1Y",
+                    currency=u_ccy,
+                    custom=True,
+                    bar_chart=BarChartData(
+                        orientation="horizontal",
+                        items=beta_items,
+                        reference_line=0.0,
+                        suffix="%",
+                    ),
+                )
+            )
+
     # 3. Multi-horizon Factor Heatmap (or Compare across regions)
     if is_compare:
         cols = [HeatmapColumn(key=u, label=f"{_UNIVERSES[u][0]} ({_UNIVERSES[u][1]})") for u in selected]
@@ -278,9 +380,10 @@ def build_factors_panels(
             )
         )
 
-    # 4. Ken French Long/Short Pure Factor Premia (span 6) + Factor Risk Table (span 6)
+    # 4. Ken French Long/Short Pure Factor Premia (span 6) + Ken French Underwater Drawdowns (span 6) + Factor Risk Table (span 12)
     p_kf = _p("fac_kf_chart", "10Y")
     kf_lines: list[SeriesLine] = []
+    kf_dd_lines: list[SeriesLine] = []
     for name, sid, color, ind_id in _KEN_FRENCH[focus_u]:
         src = load_series(sid, currency_hint="USD")
         if src is None:
@@ -290,6 +393,11 @@ def build_factors_panels(
             kf_lines.append(
                 SeriesLine(name=name, points=calc.downsample_points(wealth), color=color, currency="USD", indicator_id=ind_id)
             )
+            dd_ser = am.drawdown_series(wealth)
+            if not dd_ser.empty:
+                kf_dd_lines.append(
+                    SeriesLine(name=name, points=calc.downsample_points(dd_ser), color=color, currency="USD", unit="%", indicator_id=ind_id)
+                )
     if kf_lines:
         kf_region_label = {"WORLD": "Developed", "US": "US", "EU": "Europe"}[focus_u]
         panels.append(
@@ -304,6 +412,24 @@ def build_factors_panels(
                 currency="USD",
                 reference_line=100.0,
                 series=kf_lines,
+            )
+        )
+    if kf_dd_lines:
+        panels.append(
+            TerminalPanel(
+                id="fac_kf_drawdowns",
+                title="Drawdowns des Primes Factorielles (Underwater · Ken French)",
+                subtitle=f"Pertes maximales depuis le sommet sur {calc.PERIOD_LABELS[p_kf]} — révèle les retournements (« momentum crashes », cycles Value)",
+                kind="timeseries",
+                span=6,
+                default_period="10Y",
+                effective_period=p_kf,
+                currency="USD",
+                unit="%",
+                y_suffix="%",
+                custom=True,
+                reference_line=0.0,
+                series=kf_dd_lines,
             )
         )
 
@@ -335,7 +461,7 @@ def build_factors_panels(
             title="Risque & Score de Momentum Factoriel",
             subtitle=f"Volatilité 63J, drawdown, distance SMA 200J et momentum ajusté du risque ({u_ccy})",
             kind="table",
-            span=6,
+            span=12,
             default_period="3Y",
             effective_period=period or "3Y",
             currency=u_ccy,

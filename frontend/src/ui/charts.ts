@@ -30,6 +30,15 @@ export type TimeSeriesLine = {
   points: [string, number][];
   color?: string;
   dashed?: boolean;
+  kind?: "line" | "area" | "baseline" | "histogram";
+  baselineValue?: number;
+};
+
+export type ReferenceBandItem = {
+  low: number;
+  high: number;
+  label?: string | null;
+  color?: string | null;
 };
 
 export function toLine(

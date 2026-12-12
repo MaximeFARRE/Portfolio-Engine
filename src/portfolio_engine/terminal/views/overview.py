@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import pandas as pd
+
+from portfolio_engine.terminal import analytics_math as am
 from portfolio_engine.terminal import calc
 from portfolio_engine.terminal.contracts import (
     HeatmapColumn,
@@ -178,6 +181,99 @@ def build_overview_panels(
             )
         )
 
+    # 1b. Instant Multi-Dimension Market Regime Strip (Macro, Curve Shift, VIX Term, 60/40 Corr)
+    regime_kpis: list[KpiItem] = []
+    # Curve Shift regime (US 2Y vs 10Y-2Y over 3M)
+    us2 = load_series("UST_NOMINAL_2Y", currency_hint="USD")
+    us10 = load_series("UST_NOMINAL_10Y", currency_hint="USD")
+    if us2 and us10:
+        cdf = pd.concat({"y2": us2.values, "y10": us10.values}, axis=1, sort=True).dropna()
+        w_cdf = cdf.resample("W-FRI").last().dropna()
+        if len(w_cdf) >= 14:
+            dy2 = float((w_cdf["y2"].iloc[-1] - w_cdf["y2"].iloc[-14]) * 100.0)
+            dsl = float(((w_cdf["y10"].iloc[-1] - w_cdf["y2"].iloc[-1]) - (w_cdf["y10"].iloc[-14] - w_cdf["y2"].iloc[-14])) * 100.0)
+            q_id, q_lbl, _ = am.classify_curve_shift(dy2, dsl)
+            regime_kpis.append(
+                KpiItem(
+                    id="ov_reg_curve",
+                    label="Régime Courbe US (3M)",
+                    formatted=q_lbl,
+                    delta_formatted=f"2Y {dy2:+.0f} pb · pente {dsl:+.0f} pb",
+                    delta_tone="negative" if q_id == "bull_steepener" else ("neutral" if "bear" in q_id else "positive"),
+                    currency="USD",
+                    date=w_cdf.index[-1].date().isoformat(),
+                    custom=True,
+                    indicator_id="us_10y_2y",
+                )
+            )
+    vix_tr = resolve_indicator("vix_term_ratio")
+    if vix_tr is not None and not vix_tr.values.empty:
+        vr = float(vix_tr.values.iloc[-1])
+        is_back = vr > 1.0
+        regime_kpis.append(
+            KpiItem(
+                id="ov_reg_vix",
+                label="Structure Volatilité VIX",
+                value=round(vr, 2),
+                formatted="Backwardation" if is_back else "Contango",
+                delta_formatted=f"VIX/VIX3M = {vr:.2f}x",
+                delta_tone="negative" if is_back else "positive",
+                date=vix_tr.values.index[-1].date().isoformat(),
+                custom=True,
+                indicator_id="vix_term_ratio",
+            )
+        )
+    eb_corr = resolve_indicator("equity_bond_corr_63d")
+    if eb_corr is not None and not eb_corr.values.empty:
+        cv = float(eb_corr.values.iloc[-1])
+        regime_kpis.append(
+            KpiItem(
+                id="ov_reg_6040",
+                label="Régime 60/40 (Actions/Oblig.)",
+                value=round(cv, 2),
+                formatted="Diversifiant" if cv < -0.1 else ("Corrélé (+)" if cv > 0.15 else "Neutre"),
+                delta_formatted=f"Corr. 63J = {cv:+.2f}",
+                delta_tone="positive" if cv < -0.1 else ("negative" if cv > 0.15 else "neutral"),
+                currency="USD",
+                date=eb_corr.values.index[-1].date().isoformat(),
+                custom=True,
+                indicator_id="equity_bond_corr_63d",
+            )
+        )
+    net_liq = resolve_indicator("us_net_fed_liquidity")
+    if net_liq is not None and len(net_liq.values) >= 14:
+        lv = float(net_liq.values.iloc[-1])
+        l3m = float(net_liq.values.iloc[-1] - net_liq.values.iloc[-13])
+        regime_kpis.append(
+            KpiItem(
+                id="ov_reg_liq",
+                label="Liquidité Nette Fed (3M)",
+                value=round(lv, 2),
+                formatted=f"{lv:.2f} T$",
+                delta=round(l3m, 2),
+                delta_formatted=f"{l3m:+.2f} T$ sur 3M",
+                delta_tone=calc.tone_for_delta(l3m),
+                currency="USD",
+                date=net_liq.values.index[-1].date().isoformat(),
+                custom=True,
+                indicator_id="us_net_fed_liquidity",
+            )
+        )
+    if regime_kpis:
+        panels.append(
+            TerminalPanel(
+                id="overview_regime_badges",
+                title="Lecture Instantanée des Régimes de Marché",
+                subtitle="Synthèse temps réel : déformation de courbe, structure VIX, diversification 60/40 et impulsion de liquidité Fed",
+                kind="kpi_strip",
+                span=12,
+                default_period="1Y",
+                effective_period=period or "1Y",
+                custom=True,
+                kpis=regime_kpis,
+            )
+        )
+
     # 2. Global Equities table
     eq_rows: list[TableRow] = []
     for ind_id, label, ccy in _EQUITY_ROWS:
@@ -289,9 +385,9 @@ def build_overview_panels(
     risk_items = [
         _kpi_from_indicator("custom_market_risk", label="Risque Marché", delta_mode="abs", delta_label="1J", invert_tone=True, include_percentile=True),
         _kpi_from_indicator("custom_bond_stress", label="Stress Obligataire", delta_mode="abs", delta_label="1J", invert_tone=True, include_percentile=True),
-        _kpi_from_indicator("us_hy_oas", label="US HY Spread", delta_mode="bps", delta_label="1J", invert_tone=True, include_percentile=True),
+        _kpi_from_indicator("move_index", label="MOVE (Vol. Taux)", delta_mode="abs", delta_label="1J", invert_tone=True, include_percentile=True),
         _kpi_from_indicator("us_10y_2y", label="Pente US 10Y–2Y", delta_mode="bps", delta_label="1J"),
-        _kpi_from_indicator("stlfsi", label="St. Louis Stress", delta_mode="abs", delta_label="1S", invert_tone=True),
+        _kpi_from_indicator("nfci_chicago", label="Chicago Fed NFCI", delta_mode="abs", delta_label="1S", invert_tone=True, include_percentile=True),
         _kpi_from_indicator("cnn_fear_greed", label="Fear & Greed", delta_mode="abs", delta_label="1J"),
     ]
     risk_kpis = [item for item in risk_items if item is not None]

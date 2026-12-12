@@ -13,6 +13,7 @@ from portfolio_engine.terminal.contracts import (
     TableColumn,
     TableRow,
     TerminalPanel,
+    YieldCurveLine,
 )
 from portfolio_engine.terminal.indicators import resolve_indicator
 from portfolio_engine.terminal.store import load_series
@@ -265,20 +266,35 @@ def build_inflation_panels(
         dec_title = "Mesures d'Inflation US : CPI vs PCE (Global & Core)"
         dec_sub = "Comparaison des indices prix à la consommation et PCE (Fed, %)"
     else:
-        _, ecb_code = _HICP_COUNTRIES[focus]
-        for suffix, name, color, dashed in (
-            ("000000", "Global HICP", "#ff9800", False),
-            ("XEF000", "Core (hors alim/éner)", "#4da3ff", False),
-            ("011000", "Alimentation", "#22c55e", True),
-            ("045000", "Énergie / Gaz / Élec.", "#ff5c5c", True),
-        ):
-            src = load_series(f"ECB_ICP_M_{ecb_code}_N_{suffix}_4_ANR", currency_hint="EUR")
-            if src is not None:
-                dec_lines.append(
-                    SeriesLine(name=name, points=calc.downsample_points(calc.slice_period(src.values, p_dec)), color=color, dashed=dashed, currency="EUR")
-                )
-        dec_title = f"Décomposition Sectorielle HICP — {f_label}"
-        dec_sub = "Global, sous-jacent (Core), alimentation et énergie (Eurostat/BCE, YoY %)"
+        if focus == "EA":
+            for sid, name, color, dashed, ind_id in (
+                ("EUROSTAT_HICP_SERVICES_YOY_EA", "Services (Sticky)", "#ff5c5c", False, "ea_hicp_services_yoy"),
+                ("EUROSTAT_HICP_GOODS_YOY_EA", "Biens Industriels", "#4da3ff", False, None),
+                ("ECB_ICP_M_U2_N_XEF000_4_ANR", "Core (sous-jacent)", "#ffd54f", False, "ea_core_hicp_yoy"),
+                ("EUROSTAT_HICP_ENERGY_YOY_EA", "Énergie", "#26c6da", True, None),
+            ):
+                src = load_series(sid, currency_hint="EUR")
+                if src is not None:
+                    dec_lines.append(
+                        SeriesLine(name=name, points=calc.downsample_points(calc.slice_period(src.values, p_dec)), color=color, dashed=dashed, currency="EUR", indicator_id=ind_id)
+                    )
+            dec_title = "Inflation Zone Euro : Services (Sticky) vs Biens & Énergie"
+            dec_sub = "Distingue l'inflation inerte des services de la composante biens/énergie (Eurostat, YoY %)"
+        else:
+            _, ecb_code = _HICP_COUNTRIES[focus]
+            for suffix, name, color, dashed in (
+                ("000000", "Global HICP", "#ff9800", False),
+                ("XEF000", "Core (hors alim/éner)", "#4da3ff", False),
+                ("011000", "Alimentation", "#22c55e", True),
+                ("045000", "Énergie / Gaz / Élec.", "#ff5c5c", True),
+            ):
+                src = load_series(f"ECB_ICP_M_{ecb_code}_N_{suffix}_4_ANR", currency_hint="EUR")
+                if src is not None:
+                    dec_lines.append(
+                        SeriesLine(name=name, points=calc.downsample_points(calc.slice_period(src.values, p_dec)), color=color, dashed=dashed, currency="EUR")
+                    )
+            dec_title = f"Décomposition Sectorielle HICP — {f_label}"
+            dec_sub = "Global, sous-jacent (Core), alimentation et énergie (Eurostat/BCE, YoY %)"
 
     if dec_lines:
         panels.append(
@@ -297,19 +313,100 @@ def build_inflation_panels(
             )
         )
 
-    # 3. Breakeven Inflation Expectations (span 6) + International Comparison Table (span 6)
+    # 3. Term Structure of Expected Inflation (Cleveland Fed 1Y->30Y, span 6) + Inflation Pipeline PPI->CPI->Wages (span 6)
+    clev_tenors = (
+        ("1Y", "CLEVFED_EXP_INF_1Y"),
+        ("2Y", "CLEVFED_EXP_INF_2Y"),
+        ("5Y", "CLEVFED_EXP_INF_5Y"),
+        ("10Y", "CLEVFED_EXP_INF_10Y"),
+        ("30Y", "CLEVFED_EXP_INF_30Y"),
+    )
+    clev_loaded = [(lbl, s) for lbl, sid in clev_tenors if (s := load_series(sid, currency_hint="USD")) is not None]
+    if len(clev_loaded) >= 4:
+        anchor = max(s.values.index[-1] for _, s in clev_loaded)
+        exp_curves: list[YieldCurveLine] = []
+        for name, m_ago, color, dashed in (
+            ("Actuel", 0, "#ff9800", False),
+            ("Il y a 6 mois", 6, "#4da3ff", True),
+            ("Il y a 1 an", 12, "#90a4ae", True),
+        ):
+            target = anchor - pd.DateOffset(months=m_ago)
+            pts: list[tuple[str, float]] = []
+            for lbl, src in clev_loaded:
+                v = calc.value_on_or_before(src.values, target)
+                if v is not None:
+                    # CLEVFED_EXP_INF_* are decimal ratios -> * 100 for %
+                    pts.append((lbl, round(v * 100.0, 2)))
+            if len(pts) >= 4:
+                exp_curves.append(YieldCurveLine(name=name, as_of=target.date().isoformat(), points=pts, color=color, dashed=dashed, currency="USD"))
+        if exp_curves:
+            panels.append(
+                TerminalPanel(
+                    id="inf_exp_curve",
+                    title="Courbe à Terme des Anticipations d'Inflation (Cleveland Fed)",
+                    subtitle="Structure 1A → 30A : vérifie si l'inflation reste ancrée autour de 2 % ou s'il existe une bosse court/long terme",
+                    kind="yield_curve",
+                    span=6,
+                    default_period="1Y",
+                    effective_period="1Y",
+                    currency="USD",
+                    unit="%",
+                    y_suffix="%",
+                    curves=exp_curves,
+                )
+            )
+
+    p_pipe = _p("inf_pipeline_chart", "10Y")
+    pipe_lines: list[SeriesLine] = []
+    ppi_res = resolve_indicator("us_ppi_yoy")
+    if ppi_res is not None:
+        pipe_lines.append(SeriesLine(name="PPI Producteurs US (YoY)", points=calc.downsample_points(calc.slice_period(ppi_res.values, p_pipe)), color="#26c6da", dashed=True, currency="USD", indicator_id="us_ppi_yoy"))
+    cpi_res = resolve_indicator("us_cpi_yoy")
+    if cpi_res is not None:
+        pipe_lines.append(SeriesLine(name="CPI Consommateurs US (YoY)", points=calc.downsample_points(calc.slice_period(cpi_res.values, p_pipe)), color="#ff9800", currency="USD", indicator_id="us_cpi_yoy"))
+    wages_src = load_series("FRED_PUBLIC_CES0500000003", currency_hint="USD")
+    if wages_src is not None:
+        w_yoy = calc.yoy_change(wages_src.values.resample("ME").last().dropna(), 12).dropna()
+        if not w_yoy.empty:
+            pipe_lines.append(SeriesLine(name="Salaires Horaires US (YoY)", points=calc.downsample_points(calc.slice_period(w_yoy, p_pipe)), color="#b388ff", currency="USD"))
+    if pipe_lines:
+        panels.append(
+            TerminalPanel(
+                id="inf_pipeline_chart",
+                title="Chaîne de Transmission des Prix (Pipeline PPI → CPI → Salaires)",
+                subtitle="Détecte les pressions amont (PPI) et les risques de boucle prix-salaires (cible 2 %)",
+                kind="timeseries",
+                span=6,
+                default_period="10Y",
+                effective_period=p_pipe,
+                currency="USD",
+                unit="%",
+                y_suffix="%",
+                reference_line=2.0,
+                series=pipe_lines,
+            )
+        )
+
+    # 4. Breakeven Inflation Expectations + 5Y5Y Forward + Michigan 1Y (span 6) + International Comparison Table (span 6)
     p_be = _p("inf_breakeven_chart", "10Y")
     be_lines: list[SeriesLine] = []
-    for ind_id, name, color in (("us_breakeven_10y", "US Breakeven 10Y", "#ff9800"), ("us_breakeven_5y", "US Breakeven 5Y", "#4da3ff")):
+    for ind_id, name, color, dashed in (
+        ("us_5y5y_forward_inf", "US 5Y5Y Forward (Fed)", "#22c55e", False),
+        ("us_breakeven_10y", "US Breakeven 10Y", "#ff9800", False),
+        ("us_breakeven_5y", "US Breakeven 5Y", "#4da3ff", True),
+    ):
         res = resolve_indicator(ind_id)
         if res is not None:
-            be_lines.append(SeriesLine(name=name, points=calc.downsample_points(calc.slice_period(res.values, p_be)), color=color, currency="USD", indicator_id=ind_id))
+            be_lines.append(SeriesLine(name=name, points=calc.downsample_points(calc.slice_period(res.values, p_be)), color=color, dashed=dashed, currency="USD", indicator_id=ind_id))
+    mich = load_series("FRED_PUBLIC_MICH", currency_hint="USD")
+    if mich is not None:
+        be_lines.append(SeriesLine(name="Ménages Michigan 1A", points=calc.downsample_points(calc.slice_period(mich.values, p_be)), color="#ff5c5c", dashed=True, currency="USD"))
     if be_lines:
         panels.append(
             TerminalPanel(
                 id="inf_breakeven_chart",
-                title="Anticipations d'Inflation de Marché (Breakevens US)",
-                subtitle="Points morts d'inflation 5A et 10A issus du marché TIPS (USD, %)",
+                title="Anticipations d'Inflation : Marché (Breakevens & 5Y5Y) vs Ménages",
+                subtitle="Points morts TIPS, 5Y5Y Forward (ancrage Fed) et anticipations ménages Michigan 1A (USD, %)",
                 kind="timeseries",
                 span=6,
                 default_period="10Y",

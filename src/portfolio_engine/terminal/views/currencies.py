@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import pandas as pd
+
 from portfolio_engine.terminal import calc
 from portfolio_engine.terminal.contracts import (
     KpiItem,
     Period,
+    PhaseData,
+    PhaseSeries,
     SeriesLine,
     TableColumn,
     TableRow,
@@ -32,7 +36,12 @@ _CARRY_BANKS: tuple[tuple[str, str, str, str | None], ...] = (
     ("Suisse (BNS)", "BIS_POLICY_CH", "CHF", "ECB_EXR_D_CHF_EUR_SP00_A"),
     ("Canada (BoC)", "BIS_POLICY_CA", "CAD", "ECB_EXR_D_CAD_EUR_SP00_A"),
     ("Australie (RBA)", "BIS_POLICY_AU", "AUD", "ECB_EXR_D_AUD_EUR_SP00_A"),
+    ("Suède (Riksbank)", "BIS_POLICY_SE", "SEK", "ECB_EXR_D_SEK_EUR_SP00_A"),
+    ("Norvège (Norges)", "BIS_POLICY_NO", "NOK", "ECB_EXR_D_NOK_EUR_SP00_A"),
+    ("Nouvelle-Zélande", "BIS_POLICY_NZ", "NZD", "ECB_EXR_D_NZD_EUR_SP00_A"),
     ("Chine (PBoC)", "BIS_POLICY_CN", "CNY", "ECB_EXR_D_CNY_EUR_SP00_A"),
+    ("Brésil (BCB)", "BIS_POLICY_BR", "BRL", "ECB_EXR_D_BRL_EUR_SP00_A"),
+    ("Mexique (Banxico)", "BIS_POLICY_MX", "MXN", "ECB_EXR_D_MXN_EUR_SP00_A"),
 )
 
 
@@ -180,21 +189,38 @@ def build_currencies_panels(
             )
         )
 
-    # 3. Policy Rate Differentials vs Euro Area (span 6) + FX CFTC COT Positioning (span 6)
+    # 3. Carry vs Volatility Scatter Map (span 6) + EUR/USD vs Rate Differential Z-Score (span 6)
     estr = load_series("ECB_ESTR_RATE", currency_hint="EUR")
     estr_val = float(estr.values.iloc[-1]) if estr is not None else None
     carry_rows: list[TableRow] = []
-    for label, pol_sid, ccy, fx_sid in _CARRY_BANKS:
+    scatter_series: list[PhaseSeries] = []
+    _sc_colors = ("#ff9800", "#4da3ff", "#22c55e", "#ffd54f", "#b388ff", "#26c6da", "#ff5c5c", "#f48fb1", "#dce775", "#80cbc4", "#ff8a65", "#90a4ae")
+    for idx, (label, pol_sid, ccy, fx_sid) in enumerate(_CARRY_BANKS):
         pol = load_series(pol_sid, currency_hint=ccy)
         if pol is None:
             continue
         p_val = float(pol.values.iloc[-1])
-        diff_bps = round((p_val - estr_val) * 100.0, 0) if estr_val is not None else None
+        diff_pp = (p_val - estr_val) if estr_val is not None else None
+        diff_bps = round(diff_pp * 100.0, 0) if diff_pp is not None else None
         fx_3m = None
+        vol63 = None
         if fx_sid:
             fsrc = load_series(fx_sid, currency_hint=ccy)
             if fsrc is not None:
                 fx_3m = calc.period_return(fsrc.values, "3M")
+                vol63 = calc.annualized_volatility(fsrc.values, 63)
+        carry_to_vol = round(diff_pp / vol63, 2) if (diff_pp is not None and vol63 is not None and vol63 > 0) else None
+        if diff_pp is not None and vol63 is not None:
+            scatter_series.append(
+                PhaseSeries(
+                    id=ccy,
+                    label=ccy,
+                    color=_sc_colors[idx % len(_sc_colors)],
+                    current_x=round(diff_pp, 2),
+                    current_y=round(vol63, 1),
+                    points=[],
+                )
+            )
         carry_rows.append(
             TableRow(
                 id=pol_sid,
@@ -203,17 +229,77 @@ def build_currencies_panels(
                     "ccy": ccy,
                     "rate": round(p_val, 2),
                     "diff": diff_bps,
+                    "ctv": f"{carry_to_vol:+.2f}" if carry_to_vol is not None else "—",
                     "fx3m": round(fx_3m, 2) if fx_3m is not None else None,
                     "date": pol.last_date,
                 },
             )
         )
+
+    if scatter_series:
+        panels.append(
+            TerminalPanel(
+                id="fx_carry_vol_phase",
+                title="Carte Portage vs Volatilité FX (Carry-to-Vol vs €STR)",
+                subtitle="Différentiel de taux directeur vs €STR (X, pp) contre volatilité réalisée 63J (Y, %) — bas-droite = portage le plus efficient",
+                kind="phase",
+                span=6,
+                default_period="1Y",
+                effective_period="1Y",
+                custom=True,
+                phase=PhaseData(
+                    mode="scatter",
+                    x_label="Différentiel de taux vs €STR (pp)",
+                    y_label="Volatilité FX réalisée 63J (%)",
+                    x_suffix=" pp",
+                    y_suffix="%",
+                    x_center=0.0,
+                    y_center=8.0,
+                    series=scatter_series,
+                    footnote="Devises G10 & émergentes (taux directeurs BRI vs spot BCE)",
+                ),
+            )
+        )
+
+    p_rd = _p("fx_eurusd_rates", "5Y")
+    eurusd_s = load_series("ECB_EXR_D_USD_EUR_SP00_A", currency_hint="USD")
+    us10_s = load_series("UST_NOMINAL_10Y", currency_hint="USD")
+    ea10_s = load_series("ECB_YC_B_U2_EUR_4F_G_N_A_SV_C_YM_PY_10Y", currency_hint="EUR")
+    if eurusd_s and us10_s and ea10_s:
+        rd_df = pd.concat({"fx": eurusd_s.values, "us": us10_s.values, "ea": ea10_s.values}, axis=1, sort=True).dropna()
+        if len(rd_df) > 40:
+            # EUR-US 10Y spread moves in same direction as EUR/USD
+            ea_us = calc.slice_period(rd_df["ea"] - rd_df["us"], p_rd)
+            fx_w = calc.slice_period(rd_df["fx"], p_rd)
+            if len(ea_us) > 15 and len(fx_w) > 15 and float(ea_us.std(ddof=0)) > 0 and float(fx_w.std(ddof=0)) > 0:
+                z_fx = (fx_w - float(fx_w.mean())) / float(fx_w.std(ddof=0))
+                z_sp = (ea_us - float(ea_us.mean())) / float(ea_us.std(ddof=0))
+                panels.append(
+                    TerminalPanel(
+                        id="fx_eurusd_rates",
+                        title="EUR / USD vs Différentiel de Taux Euro − US 10Y (Z-Score)",
+                        subtitle=f"Relation taux/change sur {calc.PERIOD_LABELS[p_rd]} — identifie si l'euro est en avance ou en retard sur son différentiel souverain",
+                        kind="timeseries",
+                        span=6,
+                        default_period="5Y",
+                        effective_period=p_rd,
+                        unit="σ",
+                        y_suffix="σ",
+                        custom=True,
+                        reference_line=0.0,
+                        series=[
+                            SeriesLine(name="EUR / USD (Z-Score)", points=calc.downsample_points(z_fx), color="#4da3ff", indicator_id="eurusd"),
+                            SeriesLine(name="Spread Euro − US 10Y (Z-Score)", points=calc.downsample_points(z_sp), color="#ff9800", dashed=True, indicator_id="us_ea_10y_diff"),
+                        ],
+                    )
+                )
+
     if carry_rows:
         panels.append(
             TerminalPanel(
                 id="fx_carry_table",
-                title="Différentiels de Taux Directeurs vs Zone Euro",
-                subtitle="Taux directeurs BIS comparés à l'€STR BCE (pb) et momentum FX 3M",
+                title="Différentiels de Taux Directeurs & Carry-to-Vol vs Zone Euro",
+                subtitle="Taux directeurs BIS comparés à l'€STR BCE (pb), ratio Carry/Vol et momentum FX 3M",
                 kind="table",
                 span=6,
                 default_period="5Y",
@@ -223,8 +309,8 @@ def build_currencies_panels(
                     TableColumn(key="ccy", label="Dev.", align="left", kind="badge"),
                     TableColumn(key="rate", label="Taux", kind="percent"),
                     TableColumn(key="diff", label="vs €STR", kind="bps"),
+                    TableColumn(key="ctv", label="Carry/Vol", kind="text"),
                     TableColumn(key="fx3m", label="EUR/Dev 3M", kind="delta_percent"),
-                    TableColumn(key="date", label="Date", kind="text"),
                 ],
                 table_rows=carry_rows,
             )
@@ -232,29 +318,44 @@ def build_currencies_panels(
 
     p_cot = _p("fx_cot_chart", "3Y")
     cot_lines: list[SeriesLine] = []
-    for label, sid, color in (
-        ("Euro FX (Leveraged)", "COT_EUR_LEV_NET_PCT_OI", "#4da3ff"),
-        ("Euro FX (Asset Mgr)", "COT_EUR_AM_NET_PCT_OI", "#26c6da"),
-        ("Yen JPY (Leveraged)", "COT_JPY_LEV_NET_PCT_OI", "#ff9800"),
-        ("Yen JPY (Asset Mgr)", "COT_JPY_AM_NET_PCT_OI", "#ffd54f"),
-    ):
-        src = load_series(sid)
-        if src is not None:
-            win = calc.slice_period(src.values, p_cot)
-            if not win.empty:
-                cot_lines.append(SeriesLine(name=label, points=calc.downsample_points(win), color=color, unit="% OI"))
+    eur_lev = load_series("COT_EUR_LEV_NET_PCT_OI")
+    eur_am = load_series("COT_EUR_AM_NET_PCT_OI")
+    jpy_lev = load_series("COT_JPY_LEV_NET_PCT_OI")
+    jpy_am = load_series("COT_JPY_AM_NET_PCT_OI")
+    if eur_lev and eur_am:
+        div_eur = pd.concat({"l": eur_lev.values, "a": eur_am.values}, axis=1, sort=True).dropna()
+        if not div_eur.empty:
+            win = calc.slice_period(div_eur["l"] - div_eur["a"], p_cot)
+            cot_lines.append(
+                SeriesLine(
+                    name="EUR : Leveraged − Asset Mgr",
+                    points=calc.downsample_points(win),
+                    color="#4da3ff",
+                    kind="baseline",
+                    baseline_value=0.0,
+                    unit="% OI",
+                )
+            )
+    if jpy_lev and jpy_am:
+        div_jpy = pd.concat({"l": jpy_lev.values, "a": jpy_am.values}, axis=1, sort=True).dropna()
+        if not div_jpy.empty:
+            win = calc.slice_period(div_jpy["l"] - div_jpy["a"], p_cot)
+            cot_lines.append(
+                SeriesLine(name="JPY : Leveraged − Asset Mgr", points=calc.downsample_points(win), color="#ff9800", dashed=True, unit="% OI")
+            )
     if cot_lines:
         panels.append(
             TerminalPanel(
                 id="fx_cot_chart",
-                title="Positionnement CFTC COT Devises (% Open Interest)",
-                subtitle="Futures Euro FX et Yen japonais (Leveraged Money & Asset Managers)",
+                title="Divergence COT Devises (Hedge Funds vs Institutionnels)",
+                subtitle="Écart Leveraged Money − Asset Managers (% OI) sur Euro FX et Yen — les extrêmes précèdent souvent les retournements",
                 kind="timeseries",
                 span=6,
                 default_period="3Y",
                 effective_period=p_cot,
                 unit="% OI",
                 y_suffix="%",
+                custom=True,
                 reference_line=0.0,
                 series=cot_lines,
             )

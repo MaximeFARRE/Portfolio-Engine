@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pandas as pd
+
 from portfolio_engine.terminal import calc
 from portfolio_engine.terminal.contracts import (
     GeoMode,
@@ -12,7 +14,7 @@ from portfolio_engine.terminal.contracts import (
     TableRow,
     TerminalPanel,
 )
-from portfolio_engine.terminal.indicators import resolve_indicator
+from portfolio_engine.terminal.indicators import load_recession_spans, resolve_indicator
 from portfolio_engine.terminal.store import load_series
 
 _COUNTRIES: dict[str, tuple[str, str, str, str | None, str | None]] = {
@@ -299,6 +301,73 @@ def build_growth_panels(
                 y_suffix="%",
                 reference_line=0.0,
                 series=ip_lines,
+            )
+        )
+
+    # 2b. Chicago Fed National Activity Index (CFNAI + MA3, span 6) + US Leading Cycle Indicators (Permits & Real Retail Sales YoY, span 6)
+    rec_spans = load_recession_spans()
+    p_cfnai = _p("gr_cfnai_chart", "10Y")
+    cfnai_src = load_series("FRED_PUBLIC_CFNAI", currency_hint="USD")
+    if cfnai_src is not None:
+        ma3 = cfnai_src.values.rolling(3).mean().dropna()
+        w_raw = calc.slice_period(cfnai_src.values, p_cfnai)
+        w_ma3 = calc.slice_period(ma3, p_cfnai)
+        if not w_ma3.empty:
+            panels.append(
+                TerminalPanel(
+                    id="gr_cfnai_chart",
+                    title="Activité Composite US — Chicago Fed CFNAI (85 Indicateurs)",
+                    subtitle="Histogramme mensuel + moyenne 3M (seuil récession historique = −0,70 · tendance = 0)",
+                    kind="timeseries",
+                    span=6,
+                    default_period="10Y",
+                    effective_period=p_cfnai,
+                    currency="USD",
+                    indicator_id="us_cfnai",
+                    reference_line=-0.7,
+                    recession_spans=rec_spans,
+                    series=[
+                        SeriesLine(name="CFNAI Mensuel", points=calc.downsample_points(w_raw), color="#4da3ff", kind="histogram"),
+                        SeriesLine(name="CFNAI Moy. 3M", points=calc.downsample_points(w_ma3), color="#ff9800", indicator_id="us_cfnai"),
+                    ],
+                )
+            )
+
+    p_lead = _p("gr_leading_us_chart", "10Y")
+    lead_lines: list[SeriesLine] = []
+    permit = load_series("FRED_PUBLIC_PERMIT", currency_hint="USD")
+    if permit is not None:
+        p_yoy = calc.yoy_change(permit.values.resample("ME").last().dropna(), 12).dropna()
+        w_p = calc.slice_period(p_yoy, p_lead)
+        if not w_p.empty:
+            lead_lines.append(SeriesLine(name="Permis de Construire US (YoY %)", points=calc.downsample_points(w_p), color="#ff9800", currency="USD", unit="%"))
+    rsafs = load_series("FRED_PUBLIC_RSAFS", currency_hint="USD")
+    cpi_s = load_series("FRED_PUBLIC_CPIAUCSL", currency_hint="USD")
+    if rsafs is not None and cpi_s is not None:
+        r_df = pd.concat({"r": rsafs.values.resample("ME").last(), "c": cpi_s.values.resample("ME").last()}, axis=1, sort=True).dropna()
+        if len(r_df) > 15:
+            real_sales = r_df["r"] / r_df["c"]
+            rs_yoy = calc.yoy_change(real_sales, 12).dropna()
+            w_rs = calc.slice_period(rs_yoy, p_lead)
+            if not w_rs.empty:
+                lead_lines.append(SeriesLine(name="Ventes au Détail Réelles US (YoY %)", points=calc.downsample_points(w_rs), color="#22c55e", currency="USD", unit="%"))
+    if lead_lines:
+        panels.append(
+            TerminalPanel(
+                id="gr_leading_us_chart",
+                title="Indicateurs Avancés US — Logement & Consommation Réelle (YoY %)",
+                subtitle="Permis de construire (pivote 12–18M avant récession) et ventes au détail déflatées du CPI",
+                kind="timeseries",
+                span=6,
+                default_period="10Y",
+                effective_period=p_lead,
+                currency="USD",
+                unit="%",
+                y_suffix="%",
+                custom=True,
+                reference_line=0.0,
+                recession_spans=rec_spans,
+                series=lead_lines,
             )
         )
 

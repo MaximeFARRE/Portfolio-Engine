@@ -1,6 +1,8 @@
 import { Sparkles } from "lucide-react";
 import type { TerminalPanel, TerminalPeriod } from "../../api/client";
 import { TimeSeriesChart } from "../../ui/TimeSeriesChart";
+import { PhaseChart } from "./PhaseChart";
+import { TerminalBarChart } from "./TerminalBarChart";
 import { YieldCurveChart } from "./YieldCurveChart";
 
 const LOCAL_PERIODS: { id: TerminalPeriod; label: string }[] = [
@@ -261,17 +263,34 @@ export function PanelRenderer({
         <TimeSeriesChart
           height={250}
           referenceLine={panel.reference_line ?? undefined}
+          referenceBands={panel.reference_bands ?? undefined}
           suffix={panel.y_suffix ?? undefined}
           series={(panel.series ?? []).map((s) => ({
             name: s.name,
             points: s.points.map(([d, v]) => [d, v] as [string, number]),
             color: s.color ?? undefined,
             dashed: Boolean(s.dashed),
+            kind: s.kind ?? "line",
+            baselineValue: s.baseline_value ?? undefined,
           }))}
         />
       )}
 
-      {panel.kind === "yield_curve" && <YieldCurveChart curves={panel.curves ?? []} />}
+      {panel.kind === "yield_curve" && (
+        <YieldCurveChart
+          curves={panel.curves ?? []}
+          ySuffix={panel.y_suffix ?? "%"}
+          xLabel={panel.x_label ?? undefined}
+        />
+      )}
+
+      {panel.kind === "bar" && panel.bar_chart && (
+        <TerminalBarChart data={panel.bar_chart} onInspect={onInspect} />
+      )}
+
+      {panel.kind === "phase" && panel.phase && (
+        <PhaseChart phase={panel.phase} onInspect={onInspect} />
+      )}
 
       {panel.kind === "table" && (
         <div className="table-wrap">

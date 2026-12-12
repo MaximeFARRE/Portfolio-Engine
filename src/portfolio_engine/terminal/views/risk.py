@@ -2,18 +2,25 @@
 
 from __future__ import annotations
 
+import pandas as pd
+
+from portfolio_engine.terminal import analytics_math as am
 from portfolio_engine.terminal import calc
 from portfolio_engine.terminal.contracts import (
+    BarChartData,
+    BarItem,
     HeatmapColumn,
     HeatmapRow,
     KpiItem,
     Period,
+    ReferenceBand,
     SeriesLine,
     TableColumn,
     TableRow,
     TerminalPanel,
+    YieldCurveLine,
 )
-from portfolio_engine.terminal.indicators import resolve_indicator
+from portfolio_engine.terminal.indicators import load_recession_spans, resolve_indicator
 from portfolio_engine.terminal.store import load_series
 
 _CROSS_RISK_ASSETS: tuple[tuple[str, str, str, str], ...] = (
@@ -68,6 +75,7 @@ def build_risk_panels(
 
     panels: list[TerminalPanel] = []
     warnings: list[str] = []
+    rec_spans = load_recession_spans()
 
     # 1. KPI Strip (8 key risk & sentiment indicators)
     kpis = [
@@ -75,12 +83,12 @@ def build_risk_panels(
         for k in (
             _kpi("custom_market_risk", "Baromètre Risque Marché", invert=True),
             _kpi("vix", "Cboe VIX", invert=True),
+            _kpi("move_index", "MOVE (Vol. Oblig.)", invert=True),
             _kpi("vix_term_ratio", "Structure VIX / VIX3M", invert=True),
-            _kpi("vvix", "Cboe VVIX", invert=True),
-            _kpi("put_call_equity", "Put/Call Equity", invert=True),
+            _kpi("variance_risk_premium", "Variance Risk Prem.", invert=False),
+            _kpi("equity_bond_corr_63d", "Corr. Actions/Oblig.", invert=True),
+            _kpi("nfci_chicago", "Chicago Fed NFCI", invert=True),
             _kpi("cnn_fear_greed", "CNN Fear & Greed", invert=False),
-            _kpi("stlfsi", "St. Louis Stress Index", invert=True),
-            _kpi("us_hy_oas", "US High Yield OAS", invert=True),
         )
         if k is not None
     ]
@@ -89,7 +97,7 @@ def build_risk_panels(
             TerminalPanel(
                 id="risk_kpi_strip",
                 title="Thermomètre Risque, Volatilité & Sentiment",
-                subtitle="Volatilité implicite, options, stress financier, crédit et baromètre maison (percentiles historiques)",
+                subtitle="Volatilité implicite actions/taux (VIX, MOVE), VRP, corrélation 60/40, NFCI et baromètre maison",
                 kind="kpi_strip",
                 span=12,
                 default_period="3Y",
@@ -98,35 +106,197 @@ def build_risk_panels(
             )
         )
 
-    # 2. Implied Volatility Term Structure (span 6) + House Risk Barometer (span 6)
-    p_vol = _p("risk_vol_chart", "3Y")
-    vol_lines: list[SeriesLine] = []
-    for label, sid, color, dashed in (
-        ("VIX (30J)", "CBOE_VIX", "#ff9800", False),
-        ("VIX3M (3M)", "CBOE_VIX3M", "#4da3ff", False),
-        ("VIX9D (9J)", "CBOE_VIX9D", "#ff5c5c", True),
-    ):
-        src = load_series(sid)
-        if src is not None:
-            win = calc.slice_period(src.values, p_vol)
-            if not win.empty:
-                vol_lines.append(SeriesLine(name=label, points=calc.downsample_points(win), color=color, dashed=dashed))
-    if vol_lines:
+    # 2. VIX Term Structure Snapshot Curve (span 6) + Cross-Asset Implied Vol Thermometer (Bullet 0-100, span 6)
+    vix9d = load_series("CBOE_VIX9D")
+    vix30 = load_series("CBOE_VIX")
+    vix3m = load_series("CBOE_VIX3M")
+    if vix9d and vix30 and vix3m:
+        anchor = max(vix9d.values.index[-1], vix30.values.index[-1], vix3m.values.index[-1])
+        vix_curves: list[YieldCurveLine] = []
+        for name, offset_days, color, dashed in (
+            ("Actuel", 0, "#ff9800", False),
+            ("Il y a 1 semaine", 7, "#4da3ff", True),
+            ("Il y a 1 mois", 30, "#ffd54f", True),
+        ):
+            target = anchor - pd.Timedelta(days=offset_days)
+            pts: list[tuple[str, float]] = []
+            for lbl, src in (("9J (VIX9D)", vix9d), ("30J (VIX)", vix30), ("3M (VIX3M)", vix3m)):
+                val = calc.value_on_or_before(src.values, target)
+                if val is not None:
+                    pts.append((lbl, round(val, 2)))
+            if len(pts) == 3:
+                vix_curves.append(
+                    YieldCurveLine(name=name, as_of=target.date().isoformat(), points=pts, color=color, dashed=dashed)
+                )
+        # Historical median curve
+        vix_curves.append(
+            YieldCurveLine(
+                name="Médiane historique",
+                as_of="Hist.",
+                points=[
+                    ("9J (VIX9D)", round(float(vix9d.values.median()), 2)),
+                    ("30J (VIX)", round(float(vix30.values.median()), 2)),
+                    ("3M (VIX3M)", round(float(vix3m.values.median()), 2)),
+                ],
+                color="#90a4ae",
+                dashed=True,
+            )
+        )
+        is_backwardation = float(vix30.values.iloc[-1]) > float(vix3m.values.iloc[-1])
         panels.append(
             TerminalPanel(
-                id="risk_vol_chart",
-                title="Structure de Terme de la Volatilité Implicite (Cboe)",
-                subtitle="VIX9D, VIX et VIX3M — VIX9D > VIX3M traduit un pic de stress court terme",
-                kind="timeseries",
+                id="risk_vix_term_curve",
+                title="Courbe de Structure à Terme du VIX (Contango vs Backwardation)",
+                subtitle=(
+                    "ALERTE BACKWARDATION (VIX > VIX3M) : stress aigu court terme"
+                    if is_backwardation
+                    else "Contango normal (pente ascendante 9J → 30J → 3M) — compare Actuel vs -1S, -1M et médiane"
+                ),
+                kind="yield_curve",
                 span=6,
-                default_period="3Y",
-                effective_period=p_vol,
+                default_period="1Y",
+                effective_period="1Y",
                 unit="pts",
-                reference_line=20.0,
-                series=vol_lines,
+                y_suffix=" pts",
+                custom=True,
+                curves=vix_curves,
             )
         )
 
+    therm_items: list[BarItem] = []
+    for ind_id, lbl in (
+        ("vix", "Actions US (VIX)"),
+        ("move_index", "Obligations US (MOVE)"),
+        ("gvz_gold_vol", "Or Implicite (GVZ)"),
+        ("ovx_oil_vol", "Pétrole Implicite (OVX)"),
+        ("nfci_chicago", "Conditions Fin. (NFCI)"),
+        ("us_baa10y_spread", "Crédit BAA−10Y"),
+    ):
+        res = resolve_indicator(ind_id)
+        if res is None or res.values.empty:
+            continue
+        pct = calc.historical_percentile(res.values)
+        if pct is None:
+            continue
+        last_v = float(res.values.iloc[-1])
+        therm_items.append(
+            BarItem(
+                id=f"th_{ind_id}",
+                label=lbl,
+                value=round(pct, 1),
+                secondary_value=50.0,
+                color="#ff5c5c" if pct >= 75 else ("#ffd54f" if pct >= 50 else "#22c55e"),
+                indicator_id=ind_id,
+                sublabel=calc.format_value(last_v, res.format_kind),
+            )
+        )
+    if therm_items:
+        panels.append(
+            TerminalPanel(
+                id="risk_vol_thermometer",
+                title="Thermomètre de Stress Multi-Classes (Percentiles Historiques 0–100)",
+                subtitle="Identifie instantanément d'où provient le stress : Actions, Taux, Or, Pétrole, Liquidité ou Crédit",
+                kind="bar",
+                span=6,
+                default_period="5Y",
+                effective_period="5Y",
+                custom=True,
+                bar_chart=BarChartData(
+                    orientation="bullet",
+                    items=therm_items,
+                    reference_line=50.0,
+                    min_value=0.0,
+                    max_value=100.0,
+                    suffix="e pct",
+                ),
+            )
+        )
+
+    # 3. Rolling Equity / Bond Correlation (63D & 252D) (span 6) + Variance Risk Premium (VRP) (span 6)
+    p_corr = _p("risk_eq_bond_corr", "10Y")
+    eq_src = load_series("MSCI_USA_NET_USD", currency_hint="USD")
+    bd_src = load_series("SAFE_RATE_0710", currency_hint="USD")
+    if eq_src and bd_src:
+        c63 = am.rolling_correlation(eq_src.values, bd_src.values, window=63)
+        c252 = am.rolling_correlation(eq_src.values, bd_src.values, window=252)
+        corr_lines = []
+        if not c63.empty:
+            corr_lines.append(
+                SeriesLine(
+                    name="Corrélation 63J (Actions/UST 7–10A)",
+                    points=calc.downsample_points(calc.slice_period(c63, p_corr)),
+                    color="#ff9800",
+                    kind="baseline",
+                    baseline_value=0.0,
+                    indicator_id="equity_bond_corr_63d",
+                )
+            )
+        if not c252.empty:
+            corr_lines.append(
+                SeriesLine(
+                    name="Corrélation 252J (1 an)",
+                    points=calc.downsample_points(calc.slice_period(c252, p_corr)),
+                    color="#4da3ff",
+                    dashed=True,
+                )
+            )
+        if corr_lines:
+            panels.append(
+                TerminalPanel(
+                    id="risk_eq_bond_corr",
+                    title="Régime 60/40 — Corrélation Glissante Actions / Obligations US",
+                    subtitle="Zone négative (< 0) = diversification protectrice ; zone positive (> 0) = choc inflationniste / taux",
+                    kind="timeseries",
+                    span=6,
+                    default_period="10Y",
+                    effective_period=p_corr,
+                    currency="USD",
+                    custom=True,
+                    indicator_id="equity_bond_corr_63d",
+                    reference_line=0.0,
+                    recession_spans=rec_spans,
+                    series=corr_lines,
+                )
+            )
+
+    p_vrp = _p("risk_vrp_chart", "5Y")
+    vrp_res = resolve_indicator("variance_risk_premium")
+    if vrp_res is not None:
+        win_v = calc.slice_period(vrp_res.values, p_vrp)
+        band_v = am.percentile_band(vrp_res.values)
+        if not win_v.empty:
+            panels.append(
+                TerminalPanel(
+                    id="risk_vrp_chart",
+                    title="Variance Risk Premium (VIX − Volatilité Réalisée 21J)",
+                    subtitle="Prime d'assurance des options S&P 500 — négative lors des krachs, élevée quand la peur reste chère",
+                    kind="timeseries",
+                    span=6,
+                    default_period="5Y",
+                    effective_period=p_vrp,
+                    currency="USD",
+                    unit="pts",
+                    y_suffix=" pts",
+                    custom=True,
+                    indicator_id="variance_risk_premium",
+                    reference_line=0.0,
+                    reference_bands=[ReferenceBand(low=band_v[0], high=band_v[2], label="Zone 25e–75e pct")] if band_v else [],
+                    recession_spans=rec_spans,
+                    series=[
+                        SeriesLine(
+                            name="VRP (VIX − RVol 21J)",
+                            points=calc.downsample_points(win_v),
+                            color="#22c55e",
+                            kind="baseline",
+                            baseline_value=0.0,
+                            unit="pts",
+                            indicator_id="variance_risk_premium",
+                        )
+                    ],
+                )
+            )
+
+    # 4. House Risk Barometer (span 6) + NFCI Financial Conditions (span 6)
     p_bar = _p("risk_barometer_chart", "3Y")
     bar_res = resolve_indicator("custom_market_risk")
     if bar_res is not None:
@@ -146,7 +316,38 @@ def build_risk_panels(
                     custom=True,
                     indicator_id="custom_market_risk",
                     reference_line=50.0,
-                    series=[SeriesLine(name="Risque Marché (0–100)", points=calc.downsample_points(win), color="#b388ff")],
+                    series=[SeriesLine(name="Risque Marché (0–100)", points=calc.downsample_points(win), color="#b388ff", kind="area")],
+                )
+            )
+
+    p_nfci = _p("risk_nfci_chart", "10Y")
+    nfci_res = resolve_indicator("nfci_chicago")
+    if nfci_res is not None:
+        win_n = calc.slice_period(nfci_res.values, p_nfci)
+        if not win_n.empty:
+            panels.append(
+                TerminalPanel(
+                    id="risk_nfci_chart",
+                    title="Conditions Financières US — Chicago Fed NFCI",
+                    subtitle="Moyenne historique = 0 · > 0 = resserrement financier ; < 0 = conditions détendues (depuis 1971)",
+                    kind="timeseries",
+                    span=6,
+                    default_period="10Y",
+                    effective_period=p_nfci,
+                    currency="USD",
+                    indicator_id="nfci_chicago",
+                    reference_line=0.0,
+                    recession_spans=rec_spans,
+                    series=[
+                        SeriesLine(
+                            name="Chicago Fed NFCI",
+                            points=calc.downsample_points(win_n),
+                            color="#ff9800",
+                            kind="baseline",
+                            baseline_value=0.0,
+                            indicator_id="nfci_chicago",
+                        )
+                    ],
                 )
             )
 

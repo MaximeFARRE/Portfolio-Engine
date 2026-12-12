@@ -139,21 +139,28 @@ def _build_bond_stress(spec: IndicatorSpec) -> ResolvedIndicator | None:
     y10 = _loaded("UST_NOMINAL_10Y", "USD")
     y2 = _loaded("UST_NOMINAL_2Y", "USD")
     hy = _loaded("FRED_PUBLIC_BAMLH0A0HYM2", "USD")
+    baa = _loaded("FRED_PUBLIC_BAA10Y", "USD")
+    move = _loaded("YAHOO_MOVE", "USD")
     ig = _loaded("FRED_PUBLIC_BAMLC0A0CM", "USD")
-    if not (y10 and y2 and hy and ig):
+    # Prefer long-history credit (BAA10Y since 1986) if HY OAS is truncated (< 5Y) in local FDE.
+    credit = hy if (hy is not None and len(hy.values) >= 1200) else (baa or hy)
+    credit_label = "US High Yield OAS" if credit is hy else "Moody's BAA − US 10Y (long terme)"
+    third = move if move is not None else ig
+    third_label = "ICE BofA MOVE (Vol. Taux)" if third is move else "US Investment Grade OAS"
+    if not (y10 and y2 and credit and third):
         return None
 
     slope_df = pd.concat({"y10": y10.values, "y2": y2.values}, axis=1, sort=True).dropna()
     slope_bps = (slope_df["y10"] - slope_df["y2"]) * 100.0
-    hy_bps = hy.values * 100.0
-    ig_bps = ig.values * 100.0
+    credit_bps = credit.values * 100.0
+    third_vals = third.values if third is move else third.values * 100.0
 
     # Higher oriented value = higher bond stress
     score, pct_map = calc.compute_composite_score(
         [
             ("inv_slope", -slope_bps, 1.0),
-            ("hy_oas", hy_bps, 1.0),
-            ("ig_oas", ig_bps, 1.0),
+            ("credit_spread", credit_bps, 1.0),
+            ("rate_vol_or_ig", third_vals, 1.0),
         ],
         min_periods=120,
     )
@@ -173,29 +180,29 @@ def _build_bond_stress(spec: IndicatorSpec) -> ResolvedIndicator | None:
             currency="USD",
         ),
         IndicatorComponent(
-            id="us_hy_oas",
-            label="US High Yield OAS",
-            series_id=hy.series_id,
-            value=round(float(hy_bps.iloc[-1]), 1),
-            formatted=calc.format_value(float(hy_bps.iloc[-1]), "bps"),
-            percentile=round(float(pct_map["hy_oas"].iloc[-1]), 1) if "hy_oas" in pct_map else None,
+            id="us_hy_oas" if credit is hy else "us_baa10y_spread",
+            label=credit_label,
+            series_id=credit.series_id,
+            value=round(float(credit_bps.iloc[-1]), 1),
+            formatted=calc.format_value(float(credit_bps.iloc[-1]), "bps"),
+            percentile=round(float(pct_map["credit_spread"].iloc[-1]), 1) if "credit_spread" in pct_map else None,
             weight=33.3,
-            date=hy.last_date,
+            date=credit.last_date,
             currency="USD",
         ),
         IndicatorComponent(
-            id="us_ig_oas",
-            label="US Investment Grade OAS",
-            series_id=ig.series_id,
-            value=round(float(ig_bps.iloc[-1]), 1),
-            formatted=calc.format_value(float(ig_bps.iloc[-1]), "bps"),
-            percentile=round(float(pct_map["ig_oas"].iloc[-1]), 1) if "ig_oas" in pct_map else None,
+            id="move_index" if third is move else "us_ig_oas",
+            label=third_label,
+            series_id=third.series_id,
+            value=round(float(third_vals.iloc[-1]), 1),
+            formatted=calc.format_value(float(third_vals.iloc[-1]), "number" if third is move else "bps"),
+            percentile=round(float(pct_map["rate_vol_or_ig"].iloc[-1]), 1) if "rate_vol_or_ig" in pct_map else None,
             weight=33.3,
-            date=ig.last_date,
+            date=third.last_date,
             currency="USD",
         ),
     )
-    warnings = tuple(dict.fromkeys((*y10.health_warnings, *y2.health_warnings, *hy.health_warnings, *ig.health_warnings)))
+    warnings = tuple(dict.fromkeys((*y10.health_warnings, *y2.health_warnings, *credit.health_warnings, *third.health_warnings)))
     return ResolvedIndicator(
         id=spec.id,
         name=spec.name,
@@ -212,7 +219,7 @@ def _build_bond_stress(spec: IndicatorSpec) -> ResolvedIndicator | None:
         y_suffix="/100",
         frequency="J",
         provider="Portfolio Engine (FDE)",
-        source_series=(y10.series_id, y2.series_id, hy.series_id, ig.series_id),
+        source_series=(y10.series_id, y2.series_id, credit.series_id, third.series_id),
         components=components,
         health_warnings=warnings,
     )
@@ -1120,7 +1127,7 @@ INDICATOR_SPECS: tuple[IndicatorSpec, ...] = (
         y_suffix="/100",
         custom=True,
         default_period="5Y",
-        definition="Score maison (0–100) combinant à parts égales les percentiles causaux de l'inversion 10Y–2Y, du spread HY OAS et du spread IG OAS.",
+        definition="Score maison (0–100) combinant à parts égales les percentiles causaux de l'inversion 10Y–2Y, du spread crédit corporate (HY OAS ou BAA–10Y long terme) et de la volatilité obligataire (MOVE).",
         interpretation="0–35 : détente obligataire ; 35–65 : régime intermédiaire ; > 65 : tensions sur la courbe et/ou le crédit.",
         keywords=("maison", "stress", "obligataire", "credit", "composite"),
         builder=_build_bond_stress,
@@ -1198,13 +1205,31 @@ INDICATOR_SPECS: tuple[IndicatorSpec, ...] = (
     ),
 )
 
+from portfolio_engine.terminal.specs_analytics import ANALYTICS_SPECS  # noqa: E402
 from portfolio_engine.terminal.specs_econ1 import WAVE3_SPECS  # noqa: E402
 from portfolio_engine.terminal.specs_econ2 import WAVE4_SPECS  # noqa: E402
 from portfolio_engine.terminal.specs_equities import WAVE1_SPECS  # noqa: E402
 from portfolio_engine.terminal.specs_markets2 import WAVE2_SPECS  # noqa: E402
 
-ALL_SPECS: tuple[IndicatorSpec, ...] = (*INDICATOR_SPECS, *WAVE1_SPECS, *WAVE2_SPECS, *WAVE3_SPECS, *WAVE4_SPECS)
+ALL_SPECS: tuple[IndicatorSpec, ...] = (
+    *INDICATOR_SPECS,
+    *WAVE1_SPECS,
+    *WAVE2_SPECS,
+    *WAVE3_SPECS,
+    *WAVE4_SPECS,
+    *ANALYTICS_SPECS,
+)
 SPECS_BY_ID: dict[str, IndicatorSpec] = {spec.id: spec for spec in ALL_SPECS}
+
+
+def load_recession_spans() -> list[tuple[str, str]]:
+    """Return NBER US recession (start, end) spans when FRED_PUBLIC_USREC is present in FDE."""
+    from portfolio_engine.terminal import analytics_math as am
+
+    usrec = _loaded("FRED_PUBLIC_USREC")
+    if usrec is None:
+        return []
+    return am.extract_recession_spans(usrec.values)
 
 
 def resolve_indicator(indicator_id: str) -> ResolvedIndicator | None:

@@ -1683,6 +1683,78 @@ details.panel > summary span {
   color: var(--text);
 }
 
+.term-bullet-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.term-bullet-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  text-align: left;
+  width: 100%;
+}
+
+.term-bullet-row.is-clickable:hover {
+  border-color: var(--accent);
+}
+
+.term-bullet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.term-bullet-label {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.term-bullet-vals {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text);
+}
+
+.term-bullet-track {
+  position: relative;
+  height: 8px;
+  background: rgba(38, 43, 51, 0.9);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.term-bullet-zone {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(146, 154, 166, 0.14);
+}
+
+.term-bullet-ref {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: rgba(240, 242, 245, 0.55);
+  z-index: 2;
+}
+
+.term-bullet-fill {
+  position: relative;
+  height: 100%;
+  border-radius: 4px;
+  z-index: 1;
+}
+
 @media (max-width: 1100px) {
   .term-span-8,
   .term-span-6,

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import pandas as pd
+
+from portfolio_engine.terminal import analytics_math as am
 from portfolio_engine.terminal import calc
 from portfolio_engine.terminal.contracts import (
     KpiItem,
@@ -11,7 +14,7 @@ from portfolio_engine.terminal.contracts import (
     TableRow,
     TerminalPanel,
 )
-from portfolio_engine.terminal.indicators import resolve_indicator
+from portfolio_engine.terminal.indicators import load_recession_spans, resolve_indicator
 from portfolio_engine.terminal.store import load_series
 
 _CENTRAL_BANKS: tuple[tuple[str, str, str, str], ...] = (
@@ -68,13 +71,13 @@ def build_monetary_panels(
         k
         for k in (
             _kpi("custom_global_liquidity", "Liquidité Globale", pct=True),
+            _kpi("us_net_fed_liquidity", "Liquidité Nette Fed"),
+            _kpi("g3_central_bank_liquidity", "Bilans G3 (Fed+BCE+BoJ)"),
             _kpi("fed_funds", "Fed Funds"),
             _kpi("estr", "BCE €STR"),
             _kpi("custom_real_policy_us", "Taux Réel US"),
-            _kpi("custom_real_policy_ea", "Taux Réel Zone Euro"),
-            _kpi("us_m2_yoy", "US M2 (YoY)"),
-            _kpi("ea_m3_yoy", "Zone Euro M3 (YoY)"),
-            _kpi("fed_balance_sheet", "Bilan Fed (T$)"),
+            _kpi("us_sloos_tightening", "Fed SLOOS Crédit", invert=True),
+            _kpi("sofr_effr_spread", "Spread Repo SOFR−EFFR", invert=True),
         )
         if k is not None
     ]
@@ -141,6 +144,174 @@ def build_monetary_panels(
                     series=[SeriesLine(name="Liquidité Globale (0–100)", points=calc.downsample_points(win), color="#b388ff")],
                 )
             )
+
+    # 2b. Net Fed Liquidity (WALCL - TGA - RRP, span 6) + G3 Central Bank Liquidity in USD (span 6)
+    rec_spans = load_recession_spans()
+    p_net = _p("mon_net_fed_liq", "5Y")
+    walcl = load_series("FRED_PUBLIC_WALCL", currency_hint="USD")
+    tga = load_series("FRED_PUBLIC_WTREGEN", currency_hint="USD")
+    rrp = load_series("FRED_PUBLIC_RRPONTSYD", currency_hint="USD")
+    if walcl and tga and rrp:
+        nl_df = am.net_fed_liquidity_tn(walcl.values, tga.values, rrp.values)
+        if not nl_df.empty:
+            w_net = calc.slice_period(nl_df["net"], p_net)
+            w_walcl = calc.slice_period(nl_df["walcl"], p_net)
+            w_tga = calc.slice_period(nl_df["tga"], p_net)
+            w_rrp = calc.slice_period(nl_df["rrp"], p_net)
+            panels.append(
+                TerminalPanel(
+                    id="mon_net_fed_liq",
+                    title="Liquidité Nette Fed : Bilan (WALCL) − TGA − ON RRP (T$)",
+                    subtitle="Injections réelles de liquidité dollar dans le système financier (hebdomadaire, trillions USD)",
+                    kind="timeseries",
+                    span=6,
+                    default_period="5Y",
+                    effective_period=p_net,
+                    currency="USD",
+                    unit="T$",
+                    y_suffix=" T$",
+                    custom=True,
+                    indicator_id="us_net_fed_liquidity",
+                    series=[
+                        SeriesLine(name="Liquidité Nette Fed (T$)", points=calc.downsample_points(w_net), color="#22c55e", kind="area", currency="USD", indicator_id="us_net_fed_liquidity"),
+                        SeriesLine(name="Bilan Brut WALCL (T$)", points=calc.downsample_points(w_walcl), color="#ff9800", dashed=True, currency="USD"),
+                        SeriesLine(name="Compte Trésor TGA (T$)", points=calc.downsample_points(w_tga), color="#4da3ff", dashed=True, currency="USD"),
+                        SeriesLine(name="Reverse Repo RRP (T$)", points=calc.downsample_points(w_rrp), color="#b388ff", dashed=True, currency="USD"),
+                    ],
+                )
+            )
+
+    p_g3 = _p("mon_g3_liq", "10Y")
+    ecb_w = load_series("FRED_PUBLIC_ECBASSETSW", currency_hint="EUR")
+    boj_m = load_series("FRED_PUBLIC_JPNASSETS", currency_hint="JPY")
+    fx_eur = load_series("FRANKFURTER_ECB_EURUSD_D", currency_hint="USD")
+    fx_jpy = load_series("FRED_PUBLIC_DEXJPUS", currency_hint="JPY")
+    if walcl and ecb_w and boj_m and fx_eur and fx_jpy:
+        g3_df = am.g3_liquidity_tn_usd(walcl.values, ecb_w.values, boj_m.values, fx_eur.values, fx_jpy.values)
+        if not g3_df.empty:
+            panels.append(
+                TerminalPanel(
+                    id="mon_g3_liq",
+                    title="Liquidité Globale G3 en USD (Fed + BCE + BoJ · Trillions $)",
+                    subtitle="Agrégat des bilans des 3 grandes banques centrales convertis en USD aux taux de change courants",
+                    kind="timeseries",
+                    span=6,
+                    default_period="10Y",
+                    effective_period=p_g3,
+                    currency="USD",
+                    unit="T$",
+                    y_suffix=" T$",
+                    custom=True,
+                    indicator_id="g3_central_bank_liquidity",
+                    series=[
+                        SeriesLine(name="Total G3 (T$ USD)", points=calc.downsample_points(calc.slice_period(g3_df["total_usd"], p_g3)), color="#ff9800", kind="area", currency="USD", indicator_id="g3_central_bank_liquidity"),
+                        SeriesLine(name="Fed (T$)", points=calc.downsample_points(calc.slice_period(g3_df["fed_usd"], p_g3)), color="#22c55e", dashed=True, currency="USD"),
+                        SeriesLine(name="BCE (T$ USD)", points=calc.downsample_points(calc.slice_period(g3_df["ecb_usd"], p_g3)), color="#4da3ff", dashed=True, currency="USD"),
+                        SeriesLine(name="BoJ (T$ USD)", points=calc.downsample_points(calc.slice_period(g3_df["boj_usd"], p_g3)), color="#ffd54f", dashed=True, currency="USD"),
+                    ],
+                )
+            )
+
+    # 2c. Fed SLOOS Credit Tightening & Credit Card Delinquencies (span 6) + NY Fed Repo Plumbing Stress (span 6)
+    p_sloos = _p("mon_sloos_chart", "20Y")
+    sloos_res = resolve_indicator("us_sloos_tightening")
+    cc_res = resolve_indicator("us_cc_delinquency")
+    sloos_lines: list[SeriesLine] = []
+    if sloos_res is not None:
+        sloos_lines.append(
+            SeriesLine(
+                name="Fed SLOOS (% Banques Durcissant C&I)",
+                points=calc.downsample_points(calc.slice_period(sloos_res.values, p_sloos)),
+                color="#ff5c5c",
+                kind="baseline",
+                baseline_value=0.0,
+                currency="USD",
+                unit="%",
+                indicator_id="us_sloos_tightening",
+            )
+        )
+    if cc_res is not None:
+        sloos_lines.append(
+            SeriesLine(
+                name="Impayés Cartes Crédit US (% ×5)",
+                points=calc.downsample_points(calc.slice_period(cc_res.values * 5.0, p_sloos)),
+                color="#ffd54f",
+                dashed=True,
+                currency="USD",
+                indicator_id="us_cc_delinquency",
+            )
+        )
+    if sloos_lines:
+        panels.append(
+            TerminalPanel(
+                id="mon_sloos_chart",
+                title="Cycle Bancaire : Fed SLOOS (Durcissement Crédit) & Impayés",
+                subtitle="> 0 % = banques restrictives (précède de 2–3 trimestres les pics de défauts HY) · impayés cartes ×5 pour lecture visuelle",
+                kind="timeseries",
+                span=6,
+                default_period="20Y",
+                effective_period=p_sloos,
+                currency="USD",
+                unit="%",
+                y_suffix="%",
+                indicator_id="us_sloos_tightening",
+                reference_line=0.0,
+                recession_spans=rec_spans,
+                series=sloos_lines,
+            )
+        )
+
+    p_repo = _p("mon_repo_stress", "3Y")
+    repo_lines: list[SeriesLine] = []
+    sofr_effr = resolve_indicator("sofr_effr_spread")
+    if sofr_effr is not None:
+        repo_lines.append(
+            SeriesLine(
+                name="SOFR − EFFR (pb)",
+                points=calc.downsample_points(calc.slice_period(sofr_effr.values, p_repo)),
+                color="#ff9800",
+                kind="baseline",
+                baseline_value=0.0,
+                currency="USD",
+                unit="pb",
+                indicator_id="sofr_effr_spread",
+            )
+        )
+    p99 = load_series("NYFED_SOFR_P99", currency_hint="USD")
+    p01 = load_series("NYFED_SOFR_P01", currency_hint="USD")
+    if p99 and p01:
+        disp_df = pd.concat({"hi": p99.values, "lo": p01.values}, axis=1, sort=True).dropna()
+        if not disp_df.empty:
+            disp_bps = (disp_df["hi"] - disp_df["lo"]) * 100.0
+            repo_lines.append(
+                SeriesLine(
+                    name="Dispersion SOFR P99−P01 (pb)",
+                    points=calc.downsample_points(calc.slice_period(disp_bps, p_repo)),
+                    color="#b388ff",
+                    dashed=True,
+                    currency="USD",
+                    unit="pb",
+                )
+            )
+    if repo_lines:
+        panels.append(
+            TerminalPanel(
+                id="mon_repo_stress",
+                title="Plomberie Monétaire NY Fed — Stress Repo (SOFR − EFFR & P99−P01)",
+                subtitle="Détecte les tensions de liquidité interbancaire et la raréfaction des réserves (pb)",
+                kind="timeseries",
+                span=6,
+                default_period="3Y",
+                effective_period=p_repo,
+                currency="USD",
+                unit="pb",
+                y_suffix=" pb",
+                custom=True,
+                indicator_id="sofr_effr_spread",
+                reference_line=0.0,
+                series=repo_lines,
+            )
+        )
 
     # 3. Money Supply YoY (US M2 & Euro M1/M2/M3) (span 6) + Central Bank Balance Sheets Base 100 (span 6)
     p_ms = _p("mon_money_supply", "10Y")

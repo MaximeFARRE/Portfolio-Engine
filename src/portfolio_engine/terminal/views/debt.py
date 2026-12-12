@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from portfolio_engine.terminal import analytics_math as am
 from portfolio_engine.terminal import calc
 from portfolio_engine.terminal.contracts import (
     KpiItem,
@@ -11,6 +12,7 @@ from portfolio_engine.terminal.contracts import (
     TableRow,
     TerminalPanel,
 )
+from portfolio_engine.terminal.indicators import load_recession_spans, resolve_indicator
 from portfolio_engine.terminal.store import load_series
 
 _PUBLIC_DEBT_WB: tuple[tuple[str, str, str, str], ...] = (
@@ -119,6 +121,26 @@ def build_debt_panels(
                     indicator_id="bis_private_debt_us" if sid == "BIS_CREDIT_PRIVATE_GDP_US" else None,
                 )
             )
+    # 1b. Add r-g and BIS Credit Gap KPIs into the top strip
+    for ind_id, lbl in (("us_r_minus_g", "Dynamique US (r − g)"), ("bis_credit_gap_us", "BIS Credit Gap US")):
+        res = resolve_indicator(ind_id)
+        if res is not None and not res.values.empty:
+            v = float(res.values.iloc[-1])
+            kpis.append(
+                KpiItem(
+                    id=ind_id,
+                    label=lbl,
+                    value=round(v, 2),
+                    formatted=calc.format_value(v, res.format_kind),
+                    delta_tone=calc.tone_for_delta(v, invert=True),
+                    currency=res.currency,
+                    unit=res.unit,
+                    date=res.values.index[-1].date().isoformat(),
+                    frequency=res.frequency,
+                    custom=True,
+                    indicator_id=ind_id,
+                )
+            )
     if kpis:
         panels.append(
             TerminalPanel(
@@ -187,6 +209,86 @@ def build_debt_panels(
                 y_suffix=" T$",
                 indicator_id="us_public_debt",
                 series=us_lines,
+            )
+        )
+
+    # 2b. Debt Sustainability r - g (US 10Y - Nominal GDP YoY, span 6) + BIS Credit-to-GDP Gap (One-Sided HP Filter, span 6)
+    rec_spans = load_recession_spans()
+    p_rg = _p("debt_r_minus_g", "20Y")
+    rg_res = resolve_indicator("us_r_minus_g")
+    if rg_res is not None and not rg_res.values.empty:
+        win_rg = calc.slice_period(rg_res.values, p_rg)
+        if not win_rg.empty:
+            panels.append(
+                TerminalPanel(
+                    id="debt_r_minus_g",
+                    title="Soutenabilité de la Dette US : Dynamique r − g (US 10Y − PIB Nominal)",
+                    subtitle="> 0 pp (rouge) : effet boule de neige où les taux dépassent la croissance nominale ; < 0 pp : dilution mécanique de la dette",
+                    kind="timeseries",
+                    span=6,
+                    default_period="20Y",
+                    effective_period=p_rg,
+                    currency="USD",
+                    unit="pp",
+                    y_suffix=" pp",
+                    custom=True,
+                    indicator_id="us_r_minus_g",
+                    reference_line=0.0,
+                    recession_spans=rec_spans,
+                    series=[
+                        SeriesLine(
+                            name="US r − g (pp)",
+                            points=calc.downsample_points(win_rg),
+                            color="#ff5c5c",
+                            kind="baseline",
+                            baseline_value=0.0,
+                            currency="USD",
+                            indicator_id="us_r_minus_g",
+                        )
+                    ],
+                )
+            )
+
+    p_gap = _p("debt_bis_credit_gap", "MAX")
+    gap_lines: list[SeriesLine] = []
+    for label, sid, ccy, color in (
+        ("États-Unis", "BIS_CREDIT_PRIVATE_GDP_US", "USD", "#ff9800"),
+        ("Zone Euro", "BIS_CREDIT_PRIVATE_GDP_XM", "EUR", "#4da3ff"),
+        ("Chine", "BIS_CREDIT_PRIVATE_GDP_CN", "CNY", "#ff5c5c"),
+        ("Japon", "BIS_CREDIT_PRIVATE_GDP_JP", "JPY", "#ffd54f"),
+    ):
+        src = load_series(sid, currency_hint=ccy)
+        if src is None:
+            continue
+        gap = am.hp_filter_one_sided_gap(src.values, lamb=400_000.0, min_periods=20)
+        if not gap.empty:
+            win_g = calc.slice_period(gap, p_gap)
+            if not win_g.empty:
+                gap_lines.append(
+                    SeriesLine(
+                        name=label,
+                        points=calc.downsample_points(win_g),
+                        color=color,
+                        unit="pp",
+                        indicator_id="bis_credit_gap_us" if sid == "BIS_CREDIT_PRIVATE_GDP_US" else None,
+                    )
+                )
+    if gap_lines:
+        panels.append(
+            TerminalPanel(
+                id="debt_bis_credit_gap",
+                title="BIS Credit-to-GDP Gap — Alerte Levier Privé (Filtre HP Unilatéral)",
+                subtitle="Écart du crédit privé/PIB à sa tendance (λ = 400 000, strictement causal) — seuil officiel BRI d'alerte bancaire = +10 pp",
+                kind="timeseries",
+                span=6,
+                default_period="MAX",
+                effective_period=p_gap,
+                unit="pp",
+                y_suffix=" pp",
+                custom=True,
+                indicator_id="bis_credit_gap_us",
+                reference_line=10.0,
+                series=gap_lines,
             )
         )
 

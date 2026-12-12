@@ -818,6 +818,55 @@ export interface components {
             kind: "backtest";
             config: components["schemas"]["BacktestConfig"];
         };
+        /** BarChartData */
+        BarChartData: {
+            /**
+             * Orientation
+             * @default vertical
+             * @enum {string}
+             */
+            orientation: "vertical" | "horizontal" | "bullet";
+            /** Items */
+            items?: components["schemas"]["BarItem"][];
+            /** Reference Line */
+            reference_line?: number | null;
+            /** Reference Label */
+            reference_label?: string | null;
+            /** Min Value */
+            min_value?: number | null;
+            /** Max Value */
+            max_value?: number | null;
+            /**
+             * Suffix
+             * @default
+             */
+            suffix: string;
+            /** Primary Legend */
+            primary_legend?: string | null;
+            /** Secondary Legend */
+            secondary_legend?: string | null;
+        };
+        /** BarItem */
+        BarItem: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Value */
+            value: number;
+            /** Secondary Value */
+            secondary_value?: number | null;
+            /** Secondary Label */
+            secondary_label?: string | null;
+            /** Color */
+            color?: string | null;
+            /** Tone */
+            tone?: ("positive" | "negative" | "neutral") | null;
+            /** Indicator Id */
+            indicator_id?: string | null;
+            /** Sublabel */
+            sublabel?: string | null;
+        };
         /** BenchmarkLine */
         BenchmarkLine: {
             /** Name */
@@ -1975,6 +2024,89 @@ export interface components {
             /** Test */
             test: string[];
         };
+        /** PhaseData */
+        PhaseData: {
+            /**
+             * Mode
+             * @default quadrant
+             * @enum {string}
+             */
+            mode: "quadrant" | "trajectory" | "scatter";
+            /** X Label */
+            x_label: string;
+            /** Y Label */
+            y_label: string;
+            /**
+             * X Suffix
+             * @default
+             */
+            x_suffix: string;
+            /**
+             * Y Suffix
+             * @default
+             */
+            y_suffix: string;
+            /**
+             * X Center
+             * @default 0
+             */
+            x_center: number;
+            /**
+             * Y Center
+             * @default 0
+             */
+            y_center: number;
+            quadrants?: components["schemas"]["PhaseQuadrantLabels"] | null;
+            /** Series */
+            series?: components["schemas"]["PhaseSeries"][];
+            /** Summary Label */
+            summary_label?: string | null;
+            /** Summary Description */
+            summary_description?: string | null;
+            /** As Of */
+            as_of?: string | null;
+            /** Footnote */
+            footnote?: string | null;
+        };
+        /** PhaseQuadrantLabels */
+        PhaseQuadrantLabels: {
+            /** Top Left */
+            top_left: string;
+            /** Top Right */
+            top_right: string;
+            /** Bottom Left */
+            bottom_left: string;
+            /** Bottom Right */
+            bottom_right: string;
+        };
+        /** PhaseSeries */
+        PhaseSeries: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Color */
+            color?: string | null;
+            /** Indicator Id */
+            indicator_id?: string | null;
+            /** Current X */
+            current_x: number;
+            /** Current Y */
+            current_y: number;
+            /** Quadrant */
+            quadrant?: string | null;
+            /** Points */
+            points?: components["schemas"]["PhaseTrajectoryPoint"][];
+        };
+        /** PhaseTrajectoryPoint */
+        PhaseTrajectoryPoint: {
+            /** Date */
+            date: string;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+        };
         /**
          * PortfolioDetailResponse
          * @description Full factsheet payload for one live strategy portfolio.
@@ -2307,6 +2439,17 @@ export interface components {
             comparison_warning: string | null;
             /** Provenance Warning */
             provenance_warning: string | null;
+        };
+        /** ReferenceBand */
+        ReferenceBand: {
+            /** Low */
+            low: number;
+            /** High */
+            high: number;
+            /** Label */
+            label?: string | null;
+            /** Color */
+            color?: string | null;
         };
         /**
          * RefreshPortfolioResult
@@ -2680,6 +2823,14 @@ export interface components {
              * @default false
              */
             dashed: boolean;
+            /**
+             * Kind
+             * @default line
+             * @enum {string}
+             */
+            kind: "line" | "area" | "baseline" | "histogram";
+            /** Baseline Value */
+            baseline_value?: number | null;
             /** Currency */
             currency?: string | null;
             /** Unit */
@@ -3069,7 +3220,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "kpi_strip" | "timeseries" | "yield_curve" | "heatmap" | "table" | "regime";
+            kind: "kpi_strip" | "timeseries" | "yield_curve" | "heatmap" | "table" | "regime" | "bar" | "phase";
             /**
              * Span
              * @default 12
@@ -3101,8 +3252,19 @@ export interface components {
             indicator_id?: string | null;
             /** Reference Line */
             reference_line?: number | null;
+            /** Reference Bands */
+            reference_bands?: components["schemas"]["ReferenceBand"][];
+            /** Recession Spans */
+            recession_spans?: [
+                string,
+                string
+            ][];
             /** Y Suffix */
             y_suffix?: string | null;
+            /** Y Label */
+            y_label?: string | null;
+            /** X Label */
+            x_label?: string | null;
             /** Kpis */
             kpis?: components["schemas"]["KpiItem"][];
             /** Series */
@@ -3124,6 +3286,8 @@ export interface components {
             /** Table Rows */
             table_rows?: components["schemas"]["TableRow"][];
             regime?: components["schemas"]["RegimeData"] | null;
+            bar_chart?: components["schemas"]["BarChartData"] | null;
+            phase?: components["schemas"]["PhaseData"] | null;
         };
         /** TerminalViewResponse */
         TerminalViewResponse: {

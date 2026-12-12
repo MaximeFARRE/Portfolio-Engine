@@ -8,7 +8,15 @@ const WIDTH = 680;
 const HEIGHT = 260;
 const PAD = { top: 20, right: 20, bottom: 32, left: 48 };
 
-export function YieldCurveChart({ curves }: { curves: Curve[] }) {
+export function YieldCurveChart({
+  curves,
+  ySuffix = "%",
+  xLabel,
+}: {
+  curves: Curve[];
+  ySuffix?: string;
+  xLabel?: string;
+}) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
   if (!curves.length) return <p className="helper">Courbe indisponible.</p>;
@@ -25,10 +33,13 @@ export function YieldCurveChart({ curves }: { curves: Curve[] }) {
 
   const rawMin = Math.min(...allValues);
   const rawMax = Math.max(...allValues);
-  const margin = Math.max(0.25, (rawMax - rawMin) * 0.14);
-  const yMin = Math.floor((rawMin - margin) * 4) / 4;
-  const yMax = Math.ceil((rawMax + margin) * 4) / 4;
+  const rawSpan = Math.max(0.25, rawMax - rawMin);
+  const margin = Math.max(0.25, rawSpan * 0.14);
+  const step = rawSpan > 15 ? 1 : 0.25;
+  const yMin = Math.floor((rawMin - margin) / step) * step;
+  const yMax = Math.ceil((rawMax + margin) / step) * step;
   const ySpan = Math.max(0.25, yMax - yMin);
+  const decimals = rawSpan > 15 ? 1 : 2;
 
   const plotW = WIDTH - PAD.left - PAD.right;
   const plotH = HEIGHT - PAD.top - PAD.bottom;
@@ -62,7 +73,9 @@ export function YieldCurveChart({ curves }: { curves: Curve[] }) {
               <span>{curve.name}</span>
               <span className="term-meta">{curve.as_of}</span>
               {val !== undefined && (
-                <strong style={{ color: "var(--text)" }}>{val.toFixed(2)} %</strong>
+                <strong style={{ color: "var(--text)" }}>
+                  {val.toFixed(decimals)}{ySuffix}
+                </strong>
               )}
             </span>
           );
@@ -96,7 +109,7 @@ export function YieldCurveChart({ curves }: { curves: Curve[] }) {
                 fontSize={10}
                 fontFamily="IBM Plex Mono, monospace"
               >
-                {tick.toFixed(2)}%
+                {tick.toFixed(decimals)}{ySuffix}
               </text>
             </g>
           );
@@ -184,6 +197,18 @@ export function YieldCurveChart({ curves }: { curves: Curve[] }) {
             </g>
           );
         })}
+        {xLabel && (
+          <text
+            x={PAD.left + plotW / 2}
+            y={HEIGHT - 1}
+            textAnchor="middle"
+            fill={CHART_THEME.text}
+            fontSize={9}
+            fontFamily="IBM Plex Mono, monospace"
+          >
+            {xLabel}
+          </text>
+        )}
       </svg>
     </div>
   );

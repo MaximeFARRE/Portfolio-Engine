@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import pandas as pd
+
+from portfolio_engine.terminal import analytics_math as am
 from portfolio_engine.terminal import calc
 from portfolio_engine.terminal.contracts import (
     GeoMode,
@@ -9,6 +12,11 @@ from portfolio_engine.terminal.contracts import (
     HeatmapRow,
     KpiItem,
     Period,
+    PhaseData,
+    PhaseQuadrantLabels,
+    PhaseSeries,
+    PhaseTrajectoryPoint,
+    ReferenceBand,
     SeriesLine,
     TableColumn,
     TableRow,
@@ -211,9 +219,122 @@ def build_sectors_panels(
             )
         )
 
-    # 3. Relative Strength vs Parent (span 6) + Risk & Rotation Score Table (span 6)
-    p_rel = _p("sec_rel_chart", "1Y")
+    # 3. Relative Rotation Graph (RRG, span 6) + Cyclicals/Defensives & Dispersion/Correlation (span 6)
     parent = load_series(parent_sid, currency_hint=u_ccy) if parent_sid else None
+    rrg_bench = (
+        parent.values
+        if parent is not None
+        else pd.concat([calc.base_100(src.values) for _, _, src in loaded], axis=1, sort=True).dropna().mean(axis=1)
+    )
+    rrg_raw = am.compute_rrg({label: src.values for _, label, src in loaded}, rrg_bench, trail=8)
+    _rrg_colors = (
+        "#ff9800", "#4da3ff", "#22c55e", "#ffd54f", "#b388ff",
+        "#26c6da", "#ff5c5c", "#f48fb1", "#dce775", "#80cbc4", "#ff8a65",
+    )
+    if rrg_raw:
+        rrg_series = [
+            PhaseSeries(
+                id=item["id"],
+                label=item["id"],
+                color=_rrg_colors[idx % len(_rrg_colors)],
+                current_x=item["current_x"],
+                current_y=item["current_y"],
+                quadrant=item["quadrant"],
+                points=[PhaseTrajectoryPoint(**pt) for pt in item["points"]],
+            )
+            for idx, item in enumerate(rrg_raw)
+        ]
+        leaders = [s.label for s in rrg_series if s.quadrant == "leading"]
+        improving = [s.label for s in rrg_series if s.quadrant == "improving"]
+        panels.append(
+            TerminalPanel(
+                id="sec_rrg_phase",
+                title=f"Relative Rotation Graph (RRG) — 11 Secteurs {u_label}",
+                subtitle="Force relative (RS-Ratio, X) vs accélération (RS-Momentum, Y) — traînée hebdomadaire sur 8 semaines",
+                kind="phase",
+                span=6,
+                default_period="1Y",
+                effective_period="1Y",
+                currency=u_ccy,
+                custom=True,
+                phase=PhaseData(
+                    mode="quadrant",
+                    x_label="RS-Ratio (Force Relative · centre 100)",
+                    y_label="RS-Momentum (Accélération · centre 100)",
+                    x_center=100.0,
+                    y_center=100.0,
+                    quadrants=PhaseQuadrantLabels(
+                        top_left="IMPROVING",
+                        top_right="LEADING",
+                        bottom_left="LAGGING",
+                        bottom_right="WEAKENING",
+                    ),
+                    series=rrg_series,
+                    summary_label=f"Leading : {', '.join(leaders[:3]) or '—'}",
+                    summary_description=(
+                        f"En amélioration (Improving) : {', '.join(improving[:4])}"
+                        if improving
+                        else "Rotation horaire classique : Improving → Leading → Weakening → Lagging."
+                    ),
+                    as_of=rrg_raw[0]["points"][-1]["date"],
+                    footnote="Gros point = position actuelle · traînée = 8 dernières semaines",
+                ),
+            )
+        )
+
+    # Cyclicals vs Defensives + Average Sector Correlation
+    p_cyc = _p("sec_cyc_def_chart", "3Y")
+    by_key = {k: src for k, _, src in loaded}
+    cyc_keys = ("TECHNOLOGY", "CONSUMER_DISCRETIONARY", "INDUSTRIALS", "FINANCIALS", "MATERIALS")
+    def_keys = ("HEALTH_CARE", "CONSUMER_STAPLES", "UTILITIES")
+    cyc_list = [calc.base_100(by_key[k].values) for k in cyc_keys if k in by_key]
+    def_list = [calc.base_100(by_key[k].values) for k in def_keys if k in by_key]
+    if len(cyc_list) >= 3 and len(def_list) >= 2:
+        c_idx = pd.concat(cyc_list, axis=1, sort=True).dropna().mean(axis=1)
+        d_idx = pd.concat(def_list, axis=1, sort=True).dropna().mean(axis=1)
+        cd_df = pd.concat({"c": c_idx, "d": d_idx}, axis=1, sort=True).dropna()
+        cd_df = cd_df[cd_df["d"] > 0]
+        if len(cd_df) > 20:
+            cd_ratio = calc.base_100(calc.slice_period(cd_df["c"] / cd_df["d"], p_cyc))
+            cd_sma = calc.slice_period(calc.sma_series(calc.base_100(cd_df["c"] / cd_df["d"]), 200), p_cyc)
+            cd_lines = [
+                SeriesLine(
+                    name="Cycliques / Défensifs",
+                    points=calc.downsample_points(cd_ratio),
+                    color="#ff9800",
+                    kind="baseline",
+                    baseline_value=100.0,
+                    currency=u_ccy,
+                    indicator_id="equity_cyclicals_defensives" if focus_u == "WORLD" else None,
+                )
+            ]
+            if not cd_sma.empty:
+                # Rebase SMA onto same window scale cleanly using raw ratio SMA
+                raw_ratio = cd_df["c"] / cd_df["d"]
+                win_start = cd_ratio.index[0]
+                base_val = float(raw_ratio.loc[win_start])
+                sma_rebased = (raw_ratio.rolling(200).mean().loc[win_start:] / base_val) * 100.0
+                if len(sma_rebased.dropna()) >= 2:
+                    cd_lines.append(SeriesLine(name="SMA 200J", points=calc.downsample_points(sma_rebased.dropna()), color="#ffd54f", dashed=True))
+            panels.append(
+                TerminalPanel(
+                    id="sec_cyc_def_chart",
+                    title=f"Baromètre Cyclique : Cycliques / Défensifs ({u_label})",
+                    subtitle=f"Panier équipondéré Cycliques vs Défensifs en Base 100 ({calc.PERIOD_LABELS[p_cyc]}) — thermomètre boursier de croissance",
+                    kind="timeseries",
+                    span=6,
+                    default_period="3Y",
+                    effective_period=p_cyc,
+                    currency=u_ccy,
+                    custom=True,
+                    indicator_id="equity_cyclicals_defensives" if focus_u == "WORLD" else None,
+                    reference_line=100.0,
+                    series=cd_lines,
+                )
+            )
+
+    # 3b. Relative Strength vs Parent (span 6) + Risk & Rotation Score Table (span 6)
+    p_rel = _p("sec_rel_chart", "1Y")
     rel_lines: list[SeriesLine] = []
     spotlight = (
         ("TECHNOLOGY", "Technology", "#ff9800"),
@@ -221,7 +342,6 @@ def build_sectors_panels(
         ("HEALTH_CARE", "Health Care", "#22c55e"),
         ("ENERGY", "Energy", "#ffd54f"),
     )
-    by_key = {k: src for k, _, src in loaded}
     for key, label, color in spotlight:
         src = by_key.get(key)
         if src is None:
@@ -257,7 +377,6 @@ def build_sectors_panels(
         vol = calc.annualized_volatility(src.values, 63)
         dd = calc.current_drawdown(src.values)
         dist = calc.sma_distance(src.values, 200)
-        # Rotation score = volatility-adjusted average momentum (3M & 6M)
         rot = None
         if r3m is not None and r6m is not None and vol is not None and vol > 0:
             rot = round(((r3m + r6m) / 2.0) / vol * 10.0, 2)
@@ -300,6 +419,36 @@ def build_sectors_panels(
             table_rows=risk_rows,
         )
     )
+
+    # 4. Rolling Average Intra-Sector Correlation & Dispersion (span 12) + 1-Year Correlation Matrix (span 12)
+    p_disp = _p("sec_dispersion_corr", "5Y")
+    avg_corr = am.rolling_average_pairwise_correlation({label: src.values for _, label, src in loaded}, window=63)
+    if not avg_corr.empty:
+        win_c = calc.slice_period(avg_corr, p_disp)
+        band_c = am.percentile_band(avg_corr)
+        panels.append(
+            TerminalPanel(
+                id="sec_dispersion_corr",
+                title=f"Régime Macro vs Stock-Picking — Corrélation Moyenne Intra-Sectorielle ({u_label})",
+                subtitle="Corrélation moyenne glissante 63J entre les 11 secteurs (> 0,70 = stress systémique / macro-driven ; < 0,40 = forte rotation)",
+                kind="timeseries",
+                span=12,
+                default_period="5Y",
+                effective_period=p_disp,
+                currency=u_ccy,
+                custom=True,
+                reference_line=0.5,
+                reference_bands=[ReferenceBand(low=band_c[0], high=band_c[2], label="Zone 25e–75e pct")] if band_c else [],
+                series=[
+                    SeriesLine(
+                        name="Corrélation moyenne 63J",
+                        points=calc.downsample_points(win_c),
+                        color="#b388ff",
+                        kind="area",
+                    )
+                ],
+            )
+        )
 
     # 4. 1-Year Sector Correlation Matrix (span 12)
     corr_map = calc.return_correlation_matrix({label: src.values for _, label, src in loaded}, window=252)

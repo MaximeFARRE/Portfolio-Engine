@@ -1,14 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  AreaSeries,
+  BaselineSeries,
   ColorType,
+  HistogramSeries,
   LineSeries,
   LineStyle,
   PriceScaleMode,
   createChart,
   type ISeriesApi,
+  type SeriesType,
   type Time,
 } from "lightweight-charts";
-import { CHART_THEME, PALETTE, type TimeSeriesLine } from "./charts";
+import { CHART_THEME, PALETTE, type ReferenceBandItem, type TimeSeriesLine } from "./charts";
 import { number } from "./data";
 
 function normalizePoints(points: [string, number][]): { time: Time; value: number }[] {
@@ -24,12 +28,22 @@ function normalizePoints(points: [string, number][]): { time: Time; value: numbe
     .map(([time, value]) => ({ time: time as Time, value }));
 }
 
+function hexToRgba(hex: string, alpha: number): string {
+  const clean = hex.replace("#", "");
+  if (clean.length !== 6) return `rgba(255, 152, 0, ${alpha})`;
+  const r = Number.parseInt(clean.slice(0, 2), 16);
+  const g = Number.parseInt(clean.slice(2, 4), 16);
+  const b = Number.parseInt(clean.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
 export function TimeSeriesChart({
   series: lines,
   height = 310,
   percent = false,
   log = false,
   referenceLine,
+  referenceBands,
   suffix,
 }: {
   series: TimeSeriesLine[];
@@ -37,6 +51,7 @@ export function TimeSeriesChart({
   percent?: boolean;
   log?: boolean;
   referenceLine?: number;
+  referenceBands?: ReferenceBandItem[];
   suffix?: string;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -82,35 +97,109 @@ export function TimeSeriesChart({
       },
     });
 
-    const handles: { name: string; api: ISeriesApi<"Line"> }[] = [];
+    const priceFormat = percent
+      ? {
+          type: "custom" as const,
+          formatter: (v: number) => `${(v * 100).toFixed(1)}%`,
+        }
+      : suffix
+        ? {
+            type: "custom" as const,
+            formatter: (v: number) =>
+              `${v.toFixed(suffix.includes("pb") || suffix.includes("/100") || suffix === "k" ? 0 : 2)}${suffix}`,
+          }
+        : { type: "price" as const, precision: 2, minMove: 0.01 };
+
+    const handles: { name: string; api: ISeriesApi<SeriesType> }[] = [];
     for (const line of validLines) {
-      const api = chart.addSeries(LineSeries, {
-        color: line.color,
-        lineWidth: 2,
-        lineStyle: line.dashed ? LineStyle.Dotted : LineStyle.Solid,
-        priceFormat: percent
-          ? {
-              type: "custom",
-              formatter: (v: number) => `${(v * 100).toFixed(1)}%`,
-            }
-          : suffix
-            ? {
-                type: "custom",
-                formatter: (v: number) => `${v.toFixed(suffix.includes("pb") || suffix.includes("/100") ? 0 : 2)}${suffix}`,
-              }
-            : { type: "price", precision: 2, minMove: 0.01 },
-        lastValueVisible: validLines.length <= 4,
-        priceLineVisible: false,
-      });
-      api.setData(line.data);
-      if (referenceLine !== undefined && handles.length === 0) {
-        api.createPriceLine({
-          price: referenceLine,
-          color: "rgba(255, 77, 79, 0.55)",
-          lineWidth: 1,
-          lineStyle: LineStyle.Dashed,
-          axisLabelVisible: true,
+      const kind = line.kind ?? "line";
+      let api: ISeriesApi<SeriesType>;
+
+      if (kind === "histogram") {
+        const hist = chart.addSeries(HistogramSeries, {
+          priceFormat,
+          lastValueVisible: false,
+          priceLineVisible: false,
         });
+        hist.setData(
+          line.data.map((pt) => ({
+            time: pt.time,
+            value: pt.value,
+            color: pt.value >= 0 ? "rgba(77, 163, 255, 0.55)" : "rgba(255, 92, 92, 0.55)",
+          })),
+        );
+        api = hist;
+      } else if (kind === "baseline") {
+        const baseVal = line.baselineValue ?? referenceLine ?? 0;
+        const base = chart.addSeries(BaselineSeries, {
+          baseValue: { type: "price", price: baseVal },
+          topLineColor: "#22c55e",
+          topFillColor1: "rgba(34, 197, 94, 0.28)",
+          topFillColor2: "rgba(34, 197, 94, 0.03)",
+          bottomLineColor: "#ff5c5c",
+          bottomFillColor1: "rgba(255, 92, 92, 0.03)",
+          bottomFillColor2: "rgba(255, 92, 92, 0.28)",
+          lineWidth: 2,
+          priceFormat,
+          lastValueVisible: validLines.length <= 4,
+          priceLineVisible: false,
+        });
+        base.setData(line.data);
+        api = base;
+      } else if (kind === "area") {
+        const area = chart.addSeries(AreaSeries, {
+          lineColor: line.color,
+          topColor: hexToRgba(line.color, 0.28),
+          bottomColor: hexToRgba(line.color, 0.02),
+          lineWidth: 2,
+          priceFormat,
+          lastValueVisible: validLines.length <= 4,
+          priceLineVisible: false,
+        });
+        area.setData(line.data);
+        api = area;
+      } else {
+        const ln = chart.addSeries(LineSeries, {
+          color: line.color,
+          lineWidth: 2,
+          lineStyle: line.dashed ? LineStyle.Dotted : LineStyle.Solid,
+          priceFormat,
+          lastValueVisible: validLines.length <= 4,
+          priceLineVisible: false,
+        });
+        ln.setData(line.data);
+        api = ln;
+      }
+
+      if (handles.length === 0) {
+        if (referenceLine !== undefined) {
+          api.createPriceLine({
+            price: referenceLine,
+            color: "rgba(255, 77, 79, 0.55)",
+            lineWidth: 1,
+            lineStyle: LineStyle.Dashed,
+            axisLabelVisible: true,
+          });
+        }
+        for (const band of referenceBands ?? []) {
+          const bandColor = band.color ?? "rgba(146, 154, 166, 0.45)";
+          api.createPriceLine({
+            price: band.low,
+            color: bandColor,
+            lineWidth: 1,
+            lineStyle: LineStyle.SparseDotted,
+            axisLabelVisible: false,
+            title: band.label ? `${band.label} (bas)` : "",
+          });
+          api.createPriceLine({
+            price: band.high,
+            color: bandColor,
+            lineWidth: 1,
+            lineStyle: LineStyle.SparseDotted,
+            axisLabelVisible: false,
+            title: band.label ? `${band.label} (haut)` : "",
+          });
+        }
       }
       handles.push({ name: line.name, api });
     }
@@ -143,7 +232,7 @@ export function TimeSeriesChart({
       chart.remove();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lines, height, percent, log, referenceLine, suffix]);
+  }, [lines, height, percent, log, referenceLine, referenceBands, suffix]);
 
   if (!validLines.length) return <p className="helper">Données indisponibles.</p>;
 
@@ -158,10 +247,15 @@ export function TimeSeriesChart({
             {hover && hover.values[line.name] !== undefined && (
               <strong style={{ color: "var(--text)" }}>
                 {suffix
-                  ? `${hover.values[line.name].toFixed(suffix.includes("pb") || suffix.includes("/100") ? 0 : 2)}${suffix}`
+                  ? `${hover.values[line.name].toFixed(suffix.includes("pb") || suffix.includes("/100") || suffix === "k" ? 0 : 2)}${suffix}`
                   : number(hover.values[line.name], percent)}
               </strong>
             )}
+          </span>
+        ))}
+        {(referenceBands ?? []).map((band, i) => (
+          <span className="term-meta" key={i}>
+            · {band.label ?? "Bande"} [{band.low.toFixed(1)} ; {band.high.toFixed(1)}]
           </span>
         ))}
       </div>

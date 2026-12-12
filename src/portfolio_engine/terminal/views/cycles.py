@@ -13,9 +13,11 @@ from portfolio_engine.terminal.contracts import (
     RegimeData,
     RegimePoint,
     SeriesLine,
+    TableColumn,
+    TableRow,
     TerminalPanel,
 )
-from portfolio_engine.terminal.indicators import resolve_indicator
+from portfolio_engine.terminal.indicators import load_recession_spans, resolve_indicator
 from portfolio_engine.terminal.store import load_series
 
 _REGIME_ASSETS: tuple[tuple[str, str, str], ...] = (
@@ -109,13 +111,13 @@ def build_cycles_panels(
         k
         for k in (
             _kpi("custom_recession_score", "Risque de Récession US", invert=True),
+            _kpi("nyfed_recession_prob", "Probit Récession 12M (NY Fed)", invert=True),
             _kpi("custom_global_liquidity", "Liquidité Globale", invert=False),
             _kpi("custom_bond_stress", "Stress Obligataire", invert=True),
+            _kpi("us_cfnai", "Chicago Fed CFNAI", invert=False),
             _kpi("custom_sahm_us", "Règle de Sahm US", invert=True),
+            _kpi("us_sloos_tightening", "Fed SLOOS Crédit", invert=True),
             _kpi("us_10y_3m", "Pente US 10Y–3M", invert=False),
-            _kpi("us_10y_2y", "Pente US 10Y–2Y", invert=False),
-            _kpi("custom_real_policy_us", "Taux Réel US", invert=False),
-            _kpi("fr_oecd_cli", "OECD CLI France", invert=False),
         )
         if k is not None
     ]
@@ -178,29 +180,105 @@ def build_cycles_panels(
             )
         )
 
-    p_rec = _p("cyc_recession_chart", "10Y")
+    rec_spans = load_recession_spans()
+    p_rec = _p("cyc_recession_chart", "20Y")
     rec_res = resolve_indicator("custom_recession_score")
+    probit_res = resolve_indicator("nyfed_recession_prob")
+    rec_lines: list[SeriesLine] = []
     if rec_res is not None:
         win = calc.slice_period(rec_res.values, p_rec)
         if not win.empty:
-            panels.append(
-                TerminalPanel(
-                    id="cyc_recession_chart",
-                    title="Score de Risque de Récession US (Composite Maison)",
-                    subtitle="Composite causal 0–100 : pentes 10Y–3M & 10Y–2Y + Sahm + US HY OAS (seuil 65)",
-                    kind="timeseries",
-                    span=6,
-                    default_period="10Y",
-                    effective_period=p_rec,
-                    currency="USD",
-                    unit="/ 100",
-                    y_suffix="/100",
-                    custom=True,
-                    indicator_id="custom_recession_score",
-                    reference_line=65.0,
-                    series=[SeriesLine(name="Risque Récession US (0–100)", points=calc.downsample_points(win), color="#ff5c5c")],
-                )
+            rec_lines.append(
+                SeriesLine(name="Score Récession Maison (/100)", points=calc.downsample_points(win), color="#ff5c5c", kind="area", indicator_id="custom_recession_score")
             )
+    if probit_res is not None:
+        win_p = calc.slice_period(probit_res.values, p_rec)
+        if not win_p.empty:
+            rec_lines.append(
+                SeriesLine(name="Probit NY Fed 12M (%)", points=calc.downsample_points(win_p), color="#ffd54f", dashed=True, indicator_id="nyfed_recession_prob")
+            )
+    if rec_lines:
+        panels.append(
+            TerminalPanel(
+                id="cyc_recession_chart",
+                title="Risque de Récession US — Composite Maison & Modèle Probit NY Fed",
+                subtitle="Score causal 0–100 (10Y–3M, 10Y–2Y, Sahm, crédit long terme) + probabilité Probit 12M officielle (seuil 50)",
+                kind="timeseries",
+                span=6,
+                default_period="20Y",
+                effective_period=p_rec,
+                currency="USD",
+                unit="% / 100",
+                y_suffix="",
+                custom=True,
+                indicator_id="custom_recession_score",
+                reference_line=50.0,
+                recession_spans=rec_spans,
+                series=rec_lines,
+            )
+        )
+
+    # 2b. Sequential Cycle Dashboard (Leading -> Coincident -> Lagging) (span 12)
+    seq_specs: tuple[tuple[str, str, str, bool], ...] = (
+        ("1 · Avancé (Monétaire)", "custom_real_policy_us", "Taux Directeur Réel US", True),
+        ("1 · Avancé (Monétaire)", "us_net_fed_liquidity", "Liquidité Nette Fed (T$)", False),
+        ("2 · Avancé (Courbe & Banques)", "us_10y_3m", "Pente US 10Y–3M", False),
+        ("2 · Avancé (Courbe & Banques)", "us_butterfly_2s5s10s", "Courbure Butterfly 2s5s10s", False),
+        ("2 · Avancé (Courbe & Banques)", "us_sloos_tightening", "Fed SLOOS Durcissement Crédit", True),
+        ("3 · Coïncident (Activité)", "us_cfnai", "Chicago Fed CFNAI", False),
+        ("3 · Coïncident (Activité)", "us_indpro_yoy", "Production Industrielle US (YoY)", False),
+        ("4 · Retardé (Emploi & Défauts)", "us_initial_claims", "Initial Jobless Claims (k)", True),
+        ("4 · Retardé (Emploi & Défauts)", "custom_sahm_us", "Règle de Sahm US", True),
+        ("4 · Retardé (Emploi & Défauts)", "us_baa10y_spread", "Spread Crédit Moody's BAA−10Y", True),
+    )
+    seq_rows: list[TableRow] = []
+    for stage, ind_id, label, high_is_stress in seq_specs:
+        res = resolve_indicator(ind_id)
+        if res is None or res.values.empty:
+            continue
+        val = float(res.values.iloc[-1])
+        pct = calc.historical_percentile(res.values)
+        stress_pct = pct if (pct is not None and high_is_stress) else ((100.0 - pct) if pct is not None else None)
+        regime_tag = "—"
+        if stress_pct is not None:
+            regime_tag = "ALERTE" if stress_pct >= 75 else ("VIGILANCE" if stress_pct >= 50 else "CALME")
+        seq_rows.append(
+            TableRow(
+                id=f"seq_{ind_id}",
+                indicator_id=ind_id,
+                cells={
+                    "stage": stage,
+                    "indicator": label,
+                    "value": calc.format_value(val, res.format_kind),
+                    "stress_pct": round(stress_pct, 1) if stress_pct is not None else None,
+                    "signal": regime_tag,
+                    "date": res.values.index[-1].date().isoformat(),
+                },
+            )
+        )
+    if seq_rows:
+        panels.append(
+            TerminalPanel(
+                id="cyc_sequence_table",
+                title="Séquence Temporelle du Cycle Économique (Avancés → Coïncidents → Retardés)",
+                subtitle="Suit la propagation d'un cycle : la tension part du monétaire et de la courbe avant d'atteindre l'activité puis l'emploi (percentile orienté en stress 0–100)",
+                kind="table",
+                span=12,
+                default_period="MAX",
+                effective_period="MAX",
+                currency="USD",
+                custom=True,
+                table_columns=[
+                    TableColumn(key="stage", label="Phase du Cycle", align="left", kind="badge"),
+                    TableColumn(key="indicator", label="Indicateur", align="left", kind="text"),
+                    TableColumn(key="value", label="Dernier", kind="text"),
+                    TableColumn(key="stress_pct", label="Tension Hist.", kind="percentile"),
+                    TableColumn(key="signal", label="Statut", align="left", kind="badge"),
+                    TableColumn(key="date", label="Date", kind="text"),
+                ],
+                table_rows=seq_rows,
+            )
+        )
 
     # 3. Empirical Asset Class Performance per Macro Regime (span 12)
     if not regime_df.empty:

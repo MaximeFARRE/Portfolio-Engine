@@ -6,8 +6,9 @@ from pydantic import BaseModel, Field
 
 Period = Literal["1W", "1M", "3M", "6M", "YTD", "1Y", "3Y", "5Y", "10Y", "20Y", "MAX"]
 GeoMode = Literal["focus", "compare"]
-PanelKind = Literal["kpi_strip", "timeseries", "yield_curve", "heatmap", "table", "regime"]
+PanelKind = Literal["kpi_strip", "timeseries", "yield_curve", "heatmap", "table", "regime", "bar", "phase"]
 DeltaTone = Literal["positive", "negative", "neutral"]
+SeriesKind = Literal["line", "area", "baseline", "histogram"]
 
 
 class RegionOption(BaseModel):
@@ -77,9 +78,82 @@ class SeriesLine(BaseModel):
     points: list[tuple[str, float]]
     color: str | None = None
     dashed: bool = False
+    kind: SeriesKind = "line"
+    baseline_value: float | None = None
     currency: str | None = None
     unit: str | None = None
     indicator_id: str | None = None
+
+
+class ReferenceBand(BaseModel):
+    low: float
+    high: float
+    label: str | None = None
+    color: str | None = None
+
+
+class BarItem(BaseModel):
+    id: str
+    label: str
+    value: float
+    secondary_value: float | None = None
+    secondary_label: str | None = None
+    color: str | None = None
+    tone: DeltaTone | None = None
+    indicator_id: str | None = None
+    sublabel: str | None = None
+
+
+class BarChartData(BaseModel):
+    orientation: Literal["vertical", "horizontal", "bullet"] = "vertical"
+    items: list[BarItem] = Field(default_factory=list)
+    reference_line: float | None = None
+    reference_label: str | None = None
+    min_value: float | None = None
+    max_value: float | None = None
+    suffix: str = ""
+    primary_legend: str | None = None
+    secondary_legend: str | None = None
+
+
+class PhaseTrajectoryPoint(BaseModel):
+    date: str
+    x: float
+    y: float
+
+
+class PhaseSeries(BaseModel):
+    id: str
+    label: str
+    color: str | None = None
+    indicator_id: str | None = None
+    current_x: float
+    current_y: float
+    quadrant: str | None = None
+    points: list[PhaseTrajectoryPoint] = Field(default_factory=list)
+
+
+class PhaseQuadrantLabels(BaseModel):
+    top_left: str
+    top_right: str
+    bottom_left: str
+    bottom_right: str
+
+
+class PhaseData(BaseModel):
+    mode: Literal["quadrant", "trajectory", "scatter"] = "quadrant"
+    x_label: str
+    y_label: str
+    x_suffix: str = ""
+    y_suffix: str = ""
+    x_center: float = 0.0
+    y_center: float = 0.0
+    quadrants: PhaseQuadrantLabels | None = None
+    series: list[PhaseSeries] = Field(default_factory=list)
+    summary_label: str | None = None
+    summary_description: str | None = None
+    as_of: str | None = None
+    footnote: str | None = None
 
 
 class YieldCurveLine(BaseModel):
@@ -152,7 +226,11 @@ class TerminalPanel(BaseModel):
     custom: bool = False
     indicator_id: str | None = None
     reference_line: float | None = None
+    reference_bands: list[ReferenceBand] = Field(default_factory=list)
+    recession_spans: list[tuple[str, str]] = Field(default_factory=list)
     y_suffix: str | None = None
+    y_label: str | None = None
+    x_label: str | None = None
     kpis: list[KpiItem] = Field(default_factory=list)
     series: list[SeriesLine] = Field(default_factory=list)
     curves: list[YieldCurveLine] = Field(default_factory=list)
@@ -162,6 +240,8 @@ class TerminalPanel(BaseModel):
     table_columns: list[TableColumn] = Field(default_factory=list)
     table_rows: list[TableRow] = Field(default_factory=list)
     regime: RegimeData | None = None
+    bar_chart: BarChartData | None = None
+    phase: PhaseData | None = None
 
 
 class TerminalViewResponse(BaseModel):
