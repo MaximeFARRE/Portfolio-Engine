@@ -1,0 +1,40 @@
+series_id,provider,frequency,currency,value_kind,first_date,last_date,n_obs
+AQR_BAB_EUROPE,aqr,M,USD,long-short factor monthly return,1930-12-31,2026-10-31,453
+AQR_BAB_USA,aqr,M,USD,long-short factor monthly return,1930-12-31,2026-10-31,1151
+AQR_QMJ_EUROPE,aqr,M,USD,long-short factor monthly return,1957-07-31,2026-10-31,400
+AQR_QMJ_USA,aqr,M,USD,long-short factor monthly return,1957-07-31,2026-10-31,832
+FRENCH_EUROPE_CMA,ken_french,D,USD,long-short factor daily return,1990-07-02,2026-10-30,9480
+FRENCH_EUROPE_HML,ken_french,D,USD,long-short factor daily return,1990-07-02,2026-10-30,9480
+FRENCH_EUROPE_MKT_RF,ken_french,D,USD,long-short factor daily return,1990-07-02,2026-10-30,9480
+FRENCH_EUROPE_RF,ken_french,D,USD,risk-free daily return,1990-07-02,2026-10-30,9480
+FRENCH_EUROPE_RMW,ken_french,D,USD,long-short factor daily return,1990-07-02,2026-10-30,9480
+FRENCH_EUROPE_SMB,ken_french,D,USD,long-short factor daily return,1990-07-02,2026-10-30,9480
+FRENCH_EUROPE_WML,ken_french,D,USD,long-short factor daily return,1990-11-01,2026-10-30,9392
+FRENCH_US_CMA,ken_french,D,USD,long-short factor daily return,1963-07-01,2026-10-30,15941
+FRENCH_US_HML,ken_french,D,USD,long-short factor daily return,1926-07-01,2026-10-30,26361
+FRENCH_US_MKT_RF,ken_french,D,USD,long-short factor daily return,1926-07-01,2026-10-30,26361
+FRENCH_US_MOM,ken_french,D,USD,long-short factor daily return,1926-11-03,2026-10-30,26260
+FRENCH_US_RF,ken_french,D,USD,risk-free daily return,1926-07-01,2026-10-30,26360
+FRENCH_US_RMW,ken_french,D,USD,long-short factor daily return,1963-07-01,2026-10-30,15941
+FRENCH_US_SMB,ken_french,D,USD,long-short factor daily return,1926-07-01,2026-10-30,26361
+MSCI_EUROPE_ENHANCED_VALUE_NET_EUR,msci,D,EUR,index level,1998-12-31,2026-12-11,7292
+MSCI_EUROPE_GROWTH_NET_EUR,msci,D,EUR,index level,2000-12-29,2026-12-11,6771
+MSCI_EUROPE_HIGH_DIVIDEND_NET_EUR,msci,D,EUR,index level,2000-12-29,2026-12-11,6771
+MSCI_EUROPE_MID_CAP_NET_USD,msci,D,USD,index level,1997-01-01,2026-12-11,7813
+MSCI_EUROPE_MIN_VOL_NET_EUR,msci,D,EUR,index level,1998-12-31,2026-12-11,7292
+MSCI_EUROPE_MOMENTUM_NET_EUR,msci,D,EUR,index level,1998-12-31,2026-12-11,7292
+MSCI_EUROPE_NET_EUR,msci,D,EUR,index level,2000-12-29,2026-12-11,6771
+MSCI_EUROPE_NET_USD,msci,D,USD,index level,2000-12-29,2026-12-11,6771
+MSCI_EUROPE_QUALITY_NET_EUR,msci,D,EUR,index level,1998-12-31,2026-12-11,7292
+MSCI_EUROPE_SMALL_CAP_NET_EUR,msci,D,EUR,index level,2000-12-29,2026-12-11,6771
+MSCI_EUROPE_SMALL_CAP_NET_USD,msci,D,USD,index level,2000-12-29,2026-12-11,6771
+MSCI_EUROPE_VALUE_NET_EUR,msci,D,EUR,index level,2000-12-29,2026-12-11,6771
+MSCI_USA_ENHANCED_VALUE_NET_USD,msci,D,USD,index level,1997-12-01,2026-12-11,7575
+MSCI_USA_GROWTH_NET_USD,msci,D,USD,index level,2000-12-29,2026-12-11,6771
+MSCI_USA_HIGH_DIVIDEND_NET_USD,msci,D,USD,index level,1997-01-01,2026-12-11,7813
+MSCI_USA_MIN_VOL_NET_USD,msci,D,USD,index level,1997-01-01,2026-12-11,7813
+MSCI_USA_MOMENTUM_NET_USD,msci,D,USD,index level,1997-01-01,2026-12-11,7813
+MSCI_USA_NET_USD,msci,D,USD,index level,2000-12-29,2026-12-11,6771
+MSCI_USA_QUALITY_NET_USD,msci,D,USD,index level,1997-01-01,2026-12-11,7813
+MSCI_USA_SMALL_CAP_NET_USD,msci,D,USD,index level,2000-12-29,2026-12-11,6771
+MSCI_USA_VALUE_NET_USD,msci,D,USD,index level,2000-12-29,2026-12-11,6771
