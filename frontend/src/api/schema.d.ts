@@ -466,6 +466,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/terminal/sectors/rotation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Terminal Sector Rotation */
+        get: operations["terminal_sector_rotation_api_v1_terminal_sectors_rotation_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/live/portfolios": {
         parameters: {
             query?: never;
@@ -2736,6 +2753,118 @@ export interface components {
              */
             kind: "strategy-search";
             config: components["schemas"]["SearchConfig"];
+        };
+        /** SectorRotationResponse */
+        SectorRotationResponse: {
+            summary: components["schemas"]["SectorRotationSummary"];
+            /** Rows */
+            rows?: components["schemas"]["SectorRotationRow"][];
+            /** Warnings */
+            warnings?: string[];
+        };
+        /** SectorRotationRow */
+        SectorRotationRow: {
+            /** Sector Key */
+            sector_key: string;
+            /** Sector Label */
+            sector_label: string;
+            /** Series Id */
+            series_id: string;
+            /** Momentum Score */
+            momentum_score: number;
+            /** Intl Score */
+            intl_score: number;
+            /** Macro Score */
+            macro_score: number;
+            /** Danger Score */
+            danger_score: number;
+            /** Attractiveness Score */
+            attractiveness_score: number;
+            /** Danger Z */
+            danger_z: number;
+            /** Attractiveness Z */
+            attractiveness_z: number;
+            /** Base Weight Pct */
+            base_weight_pct: number;
+            /** Target Weight Pct */
+            target_weight_pct: number;
+            /** Active Weight Pts */
+            active_weight_pts: number;
+            /** Prev Target Weight Pct */
+            prev_target_weight_pct?: number | null;
+            /** Weight Change Pts */
+            weight_change_pts?: number | null;
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "exclude" | "underweight" | "neutral" | "overweight";
+            /** Decision Label */
+            decision_label: string;
+        };
+        /** SectorRotationSummary */
+        SectorRotationSummary: {
+            /**
+             * Region
+             * @enum {string}
+             */
+            region: "US" | "EU";
+            /** Region Label */
+            region_label: string;
+            /** Currency */
+            currency: string;
+            /** Benchmark Id */
+            benchmark_id: string;
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "dual" | "conditional" | "bottom3";
+            /** Method Label */
+            method_label: string;
+            /**
+             * Base
+             * @enum {string}
+             */
+            base: "capw" | "ew";
+            /** Base Quality Note */
+            base_quality_note: string;
+            /** As Of Cutoff */
+            as_of_cutoff: string;
+            /** Prev Cutoff */
+            prev_cutoff?: string | null;
+            /** N Sectors */
+            n_sectors: number;
+            /** N Held */
+            n_held: number;
+            /** N Excluded */
+            n_excluded: number;
+            /** Excluded Sectors */
+            excluded_sectors?: string[];
+            /** Max Weight Pct */
+            max_weight_pct: number;
+            /** Max Active Gap Pts */
+            max_active_gap_pts: number;
+            /** Active Share Pct */
+            active_share_pct: number;
+            /** Hhi */
+            hhi: number;
+            /** Effective N */
+            effective_n: number;
+            /**
+             * Fallback Triggered
+             * @default false
+             */
+            fallback_triggered: boolean;
+            /** Changes Summary */
+            changes_summary: string;
+            /**
+             * Model Version
+             * @default lot11_m3_dual_v1
+             */
+            model_version: string;
+            /** Data Hash */
+            data_hash: string;
         };
         /** SelectionDiagnostics */
         SelectionDiagnostics: {
@@ -5556,6 +5685,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IndicatorDetailResponse"];
+                };
+            };
+            /** @description Unknown series or experiment */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Final test protocol conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid input or local workload limit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local calculation already running */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local storage unavailable or busy */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    terminal_sector_rotation_api_v1_terminal_sectors_rotation_get: {
+        parameters: {
+            query?: {
+                region?: "US" | "EU";
+                method?: "dual" | "conditional" | "bottom3";
+                base?: "capw" | "ew";
+                as_of?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SectorRotationResponse"];
                 };
             };
             /** @description Unknown series or experiment */

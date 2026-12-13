@@ -82,6 +82,12 @@ def main() -> None:
     live_reb.add_argument("config", type=Path)
     live_del = live_actions.add_parser("delete")
     live_del.add_argument("id")
+
+    sec_rot = commands.add_parser("sectors-rotation", help="Compute validated GICS sector rotation allocation")
+    sec_rot.add_argument("--region", choices=("US", "EU"), default="US")
+    sec_rot.add_argument("--method", choices=("dual", "conditional", "bottom3"), default="dual")
+    sec_rot.add_argument("--base", choices=("capw", "ew"), default="capw")
+    sec_rot.add_argument("--as-of", dest="as_of", help="Optional strict causal cutoff date (YYYY-MM-DD)")
     args = parser.parse_args()
     try:
         if args.command == "data":
@@ -104,6 +110,17 @@ def main() -> None:
             else:
                 print(json.dumps({**describe_strategy(args.name),
                                   "config": "See README for inputs and availability requirements"}))
+            return
+        if args.command == "sectors-rotation":
+            from portfolio_engine.terminal.sector_rotation import compute_sector_rotation
+
+            output = compute_sector_rotation(
+                region=args.region,
+                method=args.method,
+                base=args.base,
+                as_of=args.as_of,
+            ).model_dump()
+            print(json.dumps(output, allow_nan=False, separators=(",", ":")))
             return
         if args.command == "live":
             from portfolio_engine.live import (

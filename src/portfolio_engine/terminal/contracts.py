@@ -294,3 +294,61 @@ class IndicatorDetailResponse(BaseModel):
     points: list[tuple[str, float]] = Field(default_factory=list)
     components: list[IndicatorComponent] = Field(default_factory=list)
     health_warnings: list[str] = Field(default_factory=list)
+
+
+SectorRotationRegion = Literal["US", "EU"]
+SectorRotationMethod = Literal["dual", "conditional", "bottom3"]
+SectorRotationBase = Literal["capw", "ew"]
+SectorDecision = Literal["exclude", "underweight", "neutral", "overweight"]
+
+
+class SectorRotationRow(BaseModel):
+    sector_key: str
+    sector_label: str
+    series_id: str
+    momentum_score: float
+    intl_score: float
+    macro_score: float
+    danger_score: float
+    attractiveness_score: float
+    danger_z: float
+    attractiveness_z: float
+    base_weight_pct: float
+    target_weight_pct: float
+    active_weight_pts: float
+    prev_target_weight_pct: float | None = None
+    weight_change_pts: float | None = None
+    decision: SectorDecision
+    decision_label: str
+
+
+class SectorRotationSummary(BaseModel):
+    region: SectorRotationRegion
+    region_label: str
+    currency: str
+    benchmark_id: str
+    method: SectorRotationMethod
+    method_label: str
+    base: SectorRotationBase
+    base_quality_note: str
+    as_of_cutoff: str
+    prev_cutoff: str | None = None
+    n_sectors: int
+    n_held: int
+    n_excluded: int
+    excluded_sectors: list[str] = Field(default_factory=list)
+    max_weight_pct: float
+    max_active_gap_pts: float
+    active_share_pct: float
+    hhi: float
+    effective_n: float
+    fallback_triggered: bool = False
+    changes_summary: str
+    model_version: str = "lot11_m3_dual_v1"
+    data_hash: str
+
+
+class SectorRotationResponse(BaseModel):
+    summary: SectorRotationSummary
+    rows: list[SectorRotationRow] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)

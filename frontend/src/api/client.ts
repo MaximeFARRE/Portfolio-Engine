@@ -33,6 +33,9 @@ export type IndicatorDetail = components["schemas"]["IndicatorDetailResponse"];
 export type CatalogIndicator = components["schemas"]["CatalogIndicator"];
 export type TerminalPeriod = TerminalPanel["effective_period"];
 export type TerminalGeoMode = TerminalView["geo_mode"];
+export type SectorRotationResponse = components["schemas"]["SectorRotationResponse"];
+export type SectorRotationRow = components["schemas"]["SectorRotationRow"];
+export type SectorRotationSummary = components["schemas"]["SectorRotationSummary"];
 export type LivePortfolioSummary = components["schemas"]["PortfolioSummary"];
 export type LivePortfolioDetail = components["schemas"]["PortfolioDetailResponse"];
 export type LiveCreatePortfolioRequest = components["schemas"]["CreatePortfolioRequest"];
@@ -205,6 +208,24 @@ export const getTerminalIndicator = (
     `/api/v1/terminal/indicators/${encodeURIComponent(indicatorId)}?period=${encodeURIComponent(period)}`,
     { signal },
   );
+
+export const getSectorRotation = (
+  params: {
+    region?: "US" | "EU";
+    method?: "dual" | "conditional" | "bottom3";
+    base?: "capw" | "ew";
+    asOf?: string;
+  } = {},
+  signal?: AbortSignal,
+) => {
+  const qs = new URLSearchParams();
+  if (params.region) qs.set("region", params.region);
+  if (params.method) qs.set("method", params.method);
+  if (params.base) qs.set("base", params.base);
+  if (params.asOf) qs.set("as_of", params.asOf);
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return request<SectorRotationResponse>(`/api/v1/terminal/sectors/rotation${suffix}`, { signal });
+};
 
 export const getDataRefreshStatus = (signal?: AbortSignal) =>
   request<DataRefreshStatus>("/api/v1/data/refresh", { signal });

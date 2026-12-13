@@ -481,5 +481,6 @@ def evaluate_and_propose(
     return result
 
 
-# Register built-in UCITS aggressive multi-asset signal rules on module import.
+# Register built-in UCITS aggressive multi-asset and GICS sector rotation signal rules on module import.
+import portfolio_engine.live.sector_rotation_rules as _sector_rotation_rules  # noqa: E402, F401
 import portfolio_engine.live.ucits_rules as _ucits_rules  # noqa: E402, F401

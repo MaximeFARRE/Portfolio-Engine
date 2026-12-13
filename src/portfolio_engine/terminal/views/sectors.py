@@ -22,6 +22,7 @@ from portfolio_engine.terminal.contracts import (
     TableRow,
     TerminalPanel,
 )
+from portfolio_engine.terminal.sector_rotation import build_sector_rotation_panels
 from portfolio_engine.terminal.store import load_series
 
 _SECTOR_KEYS: tuple[tuple[str, str], ...] = (
@@ -160,6 +161,13 @@ def build_sectors_panels(
                 kpis=kpis,
             )
         )
+
+    # 1b. Validated GICS Sector Rotation Allocation Table (US & EU, Lot 11 frozen model)
+    if not is_compare and focus_u in ("US", "EU"):
+        try:
+            panels.extend(build_sector_rotation_panels(focus_u))  # type: ignore[arg-type]
+        except ValueError as exc:
+            warnings.append(f"Allocation sectorielle {focus_u} indisponible : {exc}")
 
     # 2. Heatmap (Compare regions on 1Y, or multi-horizon on focus universe)
     if is_compare:

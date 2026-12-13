@@ -67,9 +67,14 @@ from portfolio_engine.terminal.contracts import (
     GeoMode,
     IndicatorDetailResponse,
     Period,
+    SectorRotationBase,
+    SectorRotationMethod,
+    SectorRotationRegion,
+    SectorRotationResponse,
     TerminalCatalogResponse,
     TerminalViewResponse,
 )
+from portfolio_engine.terminal.sector_rotation import compute_sector_rotation
 
 Kind = Literal[*KINDS]
 JsonObject = dict[str, JsonValue]
@@ -715,6 +720,15 @@ def create_app(
     @api.get("/terminal/indicators/{indicator_id}", tags=["Terminal"])
     def terminal_indicator(indicator_id: Name, period: Period = "MAX") -> IndicatorDetailResponse:
         return get_indicator_detail(indicator_id, period=period)
+
+    @api.get("/terminal/sectors/rotation", tags=["Terminal"])
+    def terminal_sector_rotation(
+        region: SectorRotationRegion = "US",
+        method: SectorRotationMethod = "dual",
+        base: SectorRotationBase = "capw",
+        as_of: IsoDate | None = None,
+    ) -> SectorRotationResponse:
+        return compute_sector_rotation(region=region, method=method, base=base, as_of=as_of)
 
     @api.get("/live/portfolios", tags=["Live"])
     def list_live_portfolios(

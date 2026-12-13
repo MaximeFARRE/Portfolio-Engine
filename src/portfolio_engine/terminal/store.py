@@ -12,6 +12,7 @@ _CACHE_TTL_SECONDS = 300.0
 _LOCK = RLock()
 _SERIES_CACHE: dict[str, tuple[float, "LoadedSeries"]] = {}
 _HEALTH_CACHE: tuple[float, dict[str, list[str]]] | None = None
+_CACHE_GENERATION = 0
 
 _FREQ_LABELS = {
     "D": "J",
@@ -53,12 +54,19 @@ class LoadedSeries:
     health_warnings: tuple[str, ...] = ()
 
 
+def cache_generation() -> int:
+    """Return a monotonically increasing counter bumped whenever the cache is cleared."""
+    with _LOCK:
+        return _CACHE_GENERATION
+
+
 def clear_cache() -> None:
     """Clear in-memory series and health caches."""
-    global _HEALTH_CACHE
+    global _HEALTH_CACHE, _CACHE_GENERATION
     with _LOCK:
         _SERIES_CACHE.clear()
         _HEALTH_CACHE = None
+        _CACHE_GENERATION += 1
 
 
 def _health_map() -> dict[str, list[str]]:
