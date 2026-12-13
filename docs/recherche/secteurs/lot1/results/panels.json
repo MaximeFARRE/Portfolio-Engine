@@ -1,0 +1,58 @@
+{
+  "US": {
+    "first": "2000-12-29",
+    "last": "2026-12-11",
+    "sessions": 6770,
+    "history_first": "2000-12-29",
+    "calendar": "common observed sessions; completeness unverified",
+    "calendar_policy": "intersection",
+    "calendar_exclusions": {
+      "MSCI_USA_TECHNOLOGY_NET_USD": [],
+      "MSCI_USA_FINANCIALS_NET_USD": [],
+      "MSCI_USA_INDUSTRIALS_NET_USD": [],
+      "MSCI_USA_COMMUNICATION_NET_USD": [],
+      "MSCI_USA_CONSUMER_DISCRETIONARY_NET_USD": [],
+      "MSCI_USA_HEALTH_CARE_NET_USD": [],
+      "MSCI_USA_CONSUMER_STAPLES_NET_USD": [],
+      "MSCI_USA_ENERGY_NET_USD": [
+        "2016-12-08"
+      ],
+      "MSCI_USA_MATERIALS_NET_USD": [],
+      "MSCI_USA_UTILITIES_NET_USD": [],
+      "MSCI_USA_NET_USD": []
+    },
+    "hash": "4002797d29df444a1a2119ea3333d9446e9c15744b56d38f40c84547a98c8d5c",
+    "calendar_proxy": "SP500_TOTAL_RETURN",
+    "proxy_sessions": 6525,
+    "excluded_unchanged_parent": 244,
+    "retained_unchanged_parent": 0,
+    "execution_dates_changed": 33
+  },
+  "EU": {
+    "first": "2000-12-29",
+    "last": "2026-12-11",
+    "sessions": 6771,
+    "history_first": "2000-12-29",
+    "calendar": "common observed sessions; completeness unverified",
+    "calendar_policy": "intersection",
+    "calendar_exclusions": {
+      "MSCI_EUROPE_TECHNOLOGY_NET_EUR": [],
+      "MSCI_EUROPE_FINANCIALS_NET_EUR": [],
+      "MSCI_EUROPE_INDUSTRIALS_NET_EUR": [],
+      "MSCI_EUROPE_COMMUNICATION_NET_EUR": [],
+      "MSCI_EUROPE_CONSUMER_DISCRETIONARY_NET_EUR": [],
+      "MSCI_EUROPE_HEALTH_CARE_NET_EUR": [],
+      "MSCI_EUROPE_CONSUMER_STAPLES_NET_EUR": [],
+      "MSCI_EUROPE_ENERGY_NET_EUR": [],
+      "MSCI_EUROPE_MATERIALS_NET_EUR": [],
+      "MSCI_EUROPE_UTILITIES_NET_EUR": [],
+      "MSCI_EUROPE_NET_EUR": []
+    },
+    "hash": "6cdfefbd700c911d41e1b9fa81bc75e9180f6c2e67d9d16da9f2dd240691fa73",
+    "calendar_proxy": "STOXX_EUROPE600_NET_EUR",
+    "proxy_sessions": 6663,
+    "excluded_unchanged_parent": 59,
+    "retained_unchanged_parent": 0,
+    "execution_dates_changed": 22
+  }
+}
