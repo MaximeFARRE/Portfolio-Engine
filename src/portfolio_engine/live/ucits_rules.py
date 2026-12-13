@@ -23,8 +23,8 @@ from portfolio_engine.terminal.indicators import resolve_indicator
 # ---------------------------------------------------------------------------
 # 100% UCITS EUR investable universe (strictly zero cryptocurrency)
 # ---------------------------------------------------------------------------
-UCITS_LQQ = "YAHOO_LQQ_PA"                        # Amundi Nasdaq-100 Daily (2x) UCITS ETF Acc (EUR)
-UCITS_CL2 = "YAHOO_CL2_PA"                        # Amundi MSCI USA Daily (2x) UCITS ETF Acc (EUR)
+UCITS_LQQ = "AMUNDI_LQQ_ADJUSTED_NAV"             # Amundi Nasdaq-100 Daily (2x) UCITS ETF Acc (EUR, split-adjusted NAV)
+UCITS_CL2 = "AMUNDI_CL2_ADJUSTED_NAV"             # Amundi MSCI USA Daily (2x) UCITS ETF Acc (EUR, split-adjusted NAV)
 UCITS_NDX1X = "AMUNDI_LU1829221024_ADJUSTED_NAV"  # Amundi Core Nasdaq-100 UCITS ETF
 UCITS_GOLD = "YAHOO_SGLD_L"                       # Invesco Physical Gold ETC
 UCITS_BOND_LONG = "YAHOO_IBGL_AS"                 # iShares € Govt Bond 15-30yr UCITS ETF (EUR)
