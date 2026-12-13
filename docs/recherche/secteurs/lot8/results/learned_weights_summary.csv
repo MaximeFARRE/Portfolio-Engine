@@ -1,0 +1,5 @@
+region,stat,ridge_rmom_mkt_12_1m,log_neg_rmom_mkt_12_1m,ridge_rmom_mkt_style_6m,log_neg_rmom_mkt_style_6m,ridge_trend_degrad_flag,log_neg_trend_degrad_flag,ridge_intl_other_rmom_12_1m,log_neg_intl_other_rmom_12_1m,ridge_neg_vol_ratio_21_126,log_neg_neg_vol_ratio_21_126,ridge_macro_beta_credit_baa,log_neg_macro_beta_credit_baa,ridge_macro_fixed_6m,log_neg_macro_fixed_6m
+US,mean_2008_2026,-0.0007,0.0391,0.0025,0.0213,-0.0009,0.0226,0.0016,0.0878,0.0013,-0.0049,0.0026,0.0993,0.0001,-0.0477
+US,last_2026_11,0.0011,0.1021,0.0012,0.033,-0.0019,-0.0199,0.0015,0.0359,0.0013,0.0168,0.0009,0.064,0.0029,-0.0128
+EU,mean_2008_2026,0.0001,0.128,-0.0015,-0.0355,0.0023,0.1501,0.0018,0.071,0.001,-0.0149,0.0042,0.0585,-0.0018,-0.0312
+EU,last_2026_11,0.001,0.0824,0.0001,-0.0094,0.0018,0.128,0.002,0.0561,0.0006,-0.0292,0.0033,0.0785,-0.0007,-0.0111
