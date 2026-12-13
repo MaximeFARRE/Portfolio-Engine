@@ -1,0 +1,4 @@
+strategy,ex_us_ew_10bps,ex_eu_ew_10bps,ex_us_capw_10bps,ex_eu_capw_10bps,ir_us_ew,ir_eu_ew,ir_us_capw,ir_eu_capw,wf_pos_us_ew,wf_pos_eu_ew,fee_25bps_us_eu_ew,calendar_grids_pos,mc_p_us_eu_ew,causality_repro
+B_Cond_th-0.5,0.98,1.35,0.53,1.36,0.24,0.39,0.1,0.34,4/6,5/6,+0.69% / +1.08%,9/12,0.038 / 0.008,"PASS (20+ tests, bit-for-bit)"
+F_Dual_Cond_lam0.5,1.04,1.28,0.68,1.67,0.21,0.29,0.12,0.34,4/6,5/6,+0.68% / +0.95%,12/12,0.020 / 0.008,"PASS (20+ tests, bit-for-bit)"
+A_Bot3,1.09,0.76,1.38,0.66,0.3,0.24,0.32,0.17,5/6,6/6,+0.86% / +0.52%,12/12,0.018 / 0.060,"PASS (20+ tests, bit-for-bit)"

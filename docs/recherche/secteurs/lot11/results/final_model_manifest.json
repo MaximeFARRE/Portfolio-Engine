@@ -1,0 +1,21 @@
+{
+  "recommended_primary_universal": {
+    "name": "F_Dual_Cond_lam0.5",
+    "danger_score": "M3_Rmom_Intl_Macro (35% rmom_mkt_12_1m + 30% intl_other_rmom_12_1m + 20% macro_beta_credit_baa + 15% macro_fixed_6m)",
+    "attractiveness_score": "Score_Attractiveness (30% rmom_mkt_12_1m + 20% rmom_mkt_style_6m + 25% intl_other_rmom_12_1m + 15% macro_beta_credit_baa + 10% macro_fixed_6m)",
+    "weighting_rule": "Method F Dual Decision: exclude if danger <= -0.5; tilt eligible sectors by exp(0.5 * attract); normalize sum=1 (zero artificial caps/floors)",
+    "rebalancing": "Quarterly (or Staggered 3-tranche quarterly to eliminate calendar sensitivity)"
+  },
+  "recommended_parsimonious_exclusion": {
+    "name": "B_Cond_th-0.5",
+    "danger_score": "M3_Rmom_Intl_Macro",
+    "weighting_rule": "Method B Conditional Exclusion: exclude if danger <= -0.5; proportional redistribution among survivors",
+    "rebalancing": "Quarterly"
+  },
+  "recommended_low_turnover_ref": {
+    "name": "A_Bot3",
+    "danger_score": "M3_Rmom_Intl_Macro",
+    "weighting_rule": "Method A Bottom-3 Exclusion: exclude 3 lowest danger scores; proportional redistribution",
+    "rebalancing": "Quarterly"
+  }
+}
