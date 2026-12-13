@@ -88,6 +88,23 @@ def main() -> None:
     sec_rot.add_argument("--method", choices=("dual", "conditional", "bottom3"), default="dual")
     sec_rot.add_argument("--base", choices=("capw", "ew"), default="capw")
     sec_rot.add_argument("--as-of", dest="as_of", help="Optional strict causal cutoff date (YYYY-MM-DD)")
+
+    sec_pros = commands.add_parser("sectors-prospective", help="Manage Lot 13 prospective decision ledger and paper portfolios")
+    pros_actions = sec_pros.add_subparsers(dest="action", required=True)
+    pros_rec = pros_actions.add_parser("record")
+    pros_rec.add_argument("--region", choices=("US", "EU", "ALL"), default="ALL")
+    pros_rec.add_argument("--method", choices=("dual", "conditional", "bottom3"), default="dual")
+    pros_rec.add_argument("--base", choices=("capw", "ew"), default="capw")
+    pros_rec.add_argument("--as-of", dest="as_of")
+    pros_rec.add_argument("--ledger", type=Path)
+    pros_ver = pros_actions.add_parser("verify")
+    pros_ver.add_argument("--ledger", type=Path)
+    pros_eval = pros_actions.add_parser("evaluate")
+    pros_eval.add_argument("--ledger", type=Path)
+    pros_sync = pros_actions.add_parser("sync-paper")
+    pros_sync.add_argument("--region", choices=("US", "EU", "ALL"), default="ALL")
+    pros_sync.add_argument("--db", type=Path)
+    pros_sync.add_argument("--propose", action="store_true")
     args = parser.parse_args()
     try:
         if args.command == "data":
@@ -120,6 +137,45 @@ def main() -> None:
                 base=args.base,
                 as_of=args.as_of,
             ).model_dump()
+            print(json.dumps(output, allow_nan=False, separators=(",", ":")))
+            return
+        if args.command == "sectors-prospective":
+            from portfolio_engine.live import LiveStore
+            from portfolio_engine.terminal.prospective import (
+                evaluate_prospective_ledger,
+                record_prospective_decision,
+                sync_sector_paper_portfolios,
+                verify_prospective_ledger,
+            )
+
+            if args.action == "record":
+                regs = ("US", "EU") if args.region == "ALL" else (args.region,)
+                items = []
+                for reg in regs:
+                    rec, created = record_prospective_decision(
+                        region=reg,  # type: ignore[arg-type]
+                        method=args.method,
+                        base=args.base,
+                        as_of=args.as_of,
+                        ledger_path=args.ledger,
+                    )
+                    items.append({"created": created, "record": rec.model_dump()})
+                output = {"recorded": items}
+            elif args.action == "verify":
+                ok, errs = verify_prospective_ledger(ledger_path=args.ledger)
+                output = {"chain_valid": ok, "errors": errs}
+            elif args.action == "evaluate":
+                output = evaluate_prospective_ledger(ledger_path=args.ledger).model_dump()
+            else:
+                regs = ("US", "EU") if args.region == "ALL" else (args.region,)
+                live_store = LiveStore(args.db) if args.db else LiveStore()
+                output = {
+                    "portfolios": sync_sector_paper_portfolios(
+                        live_store,
+                        regions=regs,  # type: ignore[arg-type]
+                        propose_rebalance=bool(args.propose),
+                    )
+                }
             print(json.dumps(output, allow_nan=False, separators=(",", ":")))
             return
         if args.command == "live":

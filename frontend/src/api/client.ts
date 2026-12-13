@@ -36,6 +36,8 @@ export type TerminalGeoMode = TerminalView["geo_mode"];
 export type SectorRotationResponse = components["schemas"]["SectorRotationResponse"];
 export type SectorRotationRow = components["schemas"]["SectorRotationRow"];
 export type SectorRotationSummary = components["schemas"]["SectorRotationSummary"];
+export type ProspectiveLedgerResponse = components["schemas"]["ProspectiveLedgerResponse"];
+export type ProspectiveDecisionRecord = components["schemas"]["ProspectiveDecisionRecord"];
 export type LivePortfolioSummary = components["schemas"]["PortfolioSummary"];
 export type LivePortfolioDetail = components["schemas"]["PortfolioDetailResponse"];
 export type LiveCreatePortfolioRequest = components["schemas"]["CreatePortfolioRequest"];
@@ -226,6 +228,9 @@ export const getSectorRotation = (
   const suffix = qs.toString() ? `?${qs.toString()}` : "";
   return request<SectorRotationResponse>(`/api/v1/terminal/sectors/rotation${suffix}`, { signal });
 };
+
+export const getSectorProspective = (signal?: AbortSignal) =>
+  request<ProspectiveLedgerResponse>("/api/v1/terminal/sectors/prospective", { signal });
 
 export const getDataRefreshStatus = (signal?: AbortSignal) =>
   request<DataRefreshStatus>("/api/v1/data/refresh", { signal });

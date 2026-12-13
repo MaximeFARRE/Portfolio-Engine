@@ -352,3 +352,68 @@ class SectorRotationResponse(BaseModel):
     summary: SectorRotationSummary
     rows: list[SectorRotationRow] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
+
+
+class ProspectiveAllocationItem(BaseModel):
+    sector_key: str
+    sector_label: str
+    series_id: str
+    danger_score: float
+    attractiveness_score: float
+    base_weight_pct: float
+    target_weight_pct: float
+    active_weight_pts: float
+    decision: SectorDecision
+
+
+class ProspectiveDecisionRecord(BaseModel):
+    decision_id: str
+    recorded_at_utc: str
+    protocol_version: str
+    model_version: str
+    region: SectorRotationRegion
+    currency: str
+    benchmark_id: str
+    method: SectorRotationMethod
+    base: SectorRotationBase
+    as_of_cutoff: str
+    prev_cutoff: str | None = None
+    data_hash: str
+    prev_record_hash: str
+    record_hash: str
+    n_held: int
+    n_excluded: int
+    excluded_sectors: list[str] = Field(default_factory=list)
+    max_weight_pct: float
+    active_share_pct: float
+    effective_n: float
+    hhi: float
+    fallback_triggered: bool = False
+    changes_summary: str
+    allocations: list[ProspectiveAllocationItem] = Field(default_factory=list)
+
+
+class ProspectiveEvaluationItem(BaseModel):
+    decision_id: str
+    region: SectorRotationRegion
+    method: SectorRotationMethod
+    base: SectorRotationBase
+    as_of_cutoff: str
+    eval_date: str | None = None
+    trading_days_elapsed: int = 0
+    status: Literal["pending_forward_data", "active_tracking"]
+    portfolio_return_pct: float | None = None
+    benchmark_return_pct: float | None = None
+    active_return_pct: float | None = None
+    excluded_return_pct: float | None = None
+
+
+class ProspectiveLedgerResponse(BaseModel):
+    ledger_path: str
+    protocol_version: str
+    model_version: str
+    chain_valid: bool
+    chain_errors: list[str] = Field(default_factory=list)
+    n_records: int
+    records: list[ProspectiveDecisionRecord] = Field(default_factory=list)
+    evaluations: list[ProspectiveEvaluationItem] = Field(default_factory=list)

@@ -67,6 +67,7 @@ from portfolio_engine.terminal.contracts import (
     GeoMode,
     IndicatorDetailResponse,
     Period,
+    ProspectiveLedgerResponse,
     SectorRotationBase,
     SectorRotationMethod,
     SectorRotationRegion,
@@ -74,6 +75,7 @@ from portfolio_engine.terminal.contracts import (
     TerminalCatalogResponse,
     TerminalViewResponse,
 )
+from portfolio_engine.terminal.prospective import evaluate_prospective_ledger
 from portfolio_engine.terminal.sector_rotation import compute_sector_rotation
 
 Kind = Literal[*KINDS]
@@ -729,6 +731,10 @@ def create_app(
         as_of: IsoDate | None = None,
     ) -> SectorRotationResponse:
         return compute_sector_rotation(region=region, method=method, base=base, as_of=as_of)
+
+    @api.get("/terminal/sectors/prospective", tags=["Terminal"])
+    def terminal_sector_prospective() -> ProspectiveLedgerResponse:
+        return evaluate_prospective_ledger()
 
     @api.get("/live/portfolios", tags=["Live"])
     def list_live_portfolios(

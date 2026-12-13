@@ -483,6 +483,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/terminal/sectors/prospective": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Terminal Sector Prospective */
+        get: operations["terminal_sector_prospective_api_v1_terminal_sectors_prospective_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/live/portfolios": {
         parameters: {
             query?: never;
@@ -2382,6 +2399,154 @@ export interface components {
             holdings?: components["schemas"]["HoldingTarget"][] | null;
             /** Rationale */
             rationale?: string | null;
+        };
+        /** ProspectiveAllocationItem */
+        ProspectiveAllocationItem: {
+            /** Sector Key */
+            sector_key: string;
+            /** Sector Label */
+            sector_label: string;
+            /** Series Id */
+            series_id: string;
+            /** Danger Score */
+            danger_score: number;
+            /** Attractiveness Score */
+            attractiveness_score: number;
+            /** Base Weight Pct */
+            base_weight_pct: number;
+            /** Target Weight Pct */
+            target_weight_pct: number;
+            /** Active Weight Pts */
+            active_weight_pts: number;
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "exclude" | "underweight" | "neutral" | "overweight";
+        };
+        /** ProspectiveDecisionRecord */
+        ProspectiveDecisionRecord: {
+            /** Decision Id */
+            decision_id: string;
+            /** Recorded At Utc */
+            recorded_at_utc: string;
+            /** Protocol Version */
+            protocol_version: string;
+            /** Model Version */
+            model_version: string;
+            /**
+             * Region
+             * @enum {string}
+             */
+            region: "US" | "EU";
+            /** Currency */
+            currency: string;
+            /** Benchmark Id */
+            benchmark_id: string;
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "dual" | "conditional" | "bottom3";
+            /**
+             * Base
+             * @enum {string}
+             */
+            base: "capw" | "ew";
+            /** As Of Cutoff */
+            as_of_cutoff: string;
+            /** Prev Cutoff */
+            prev_cutoff?: string | null;
+            /** Data Hash */
+            data_hash: string;
+            /** Prev Record Hash */
+            prev_record_hash: string;
+            /** Record Hash */
+            record_hash: string;
+            /** N Held */
+            n_held: number;
+            /** N Excluded */
+            n_excluded: number;
+            /** Excluded Sectors */
+            excluded_sectors?: string[];
+            /** Max Weight Pct */
+            max_weight_pct: number;
+            /** Active Share Pct */
+            active_share_pct: number;
+            /** Effective N */
+            effective_n: number;
+            /** Hhi */
+            hhi: number;
+            /**
+             * Fallback Triggered
+             * @default false
+             */
+            fallback_triggered: boolean;
+            /** Changes Summary */
+            changes_summary: string;
+            /** Allocations */
+            allocations?: components["schemas"]["ProspectiveAllocationItem"][];
+        };
+        /** ProspectiveEvaluationItem */
+        ProspectiveEvaluationItem: {
+            /** Decision Id */
+            decision_id: string;
+            /**
+             * Region
+             * @enum {string}
+             */
+            region: "US" | "EU";
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "dual" | "conditional" | "bottom3";
+            /**
+             * Base
+             * @enum {string}
+             */
+            base: "capw" | "ew";
+            /** As Of Cutoff */
+            as_of_cutoff: string;
+            /** Eval Date */
+            eval_date?: string | null;
+            /**
+             * Trading Days Elapsed
+             * @default 0
+             */
+            trading_days_elapsed: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending_forward_data" | "active_tracking";
+            /** Portfolio Return Pct */
+            portfolio_return_pct?: number | null;
+            /** Benchmark Return Pct */
+            benchmark_return_pct?: number | null;
+            /** Active Return Pct */
+            active_return_pct?: number | null;
+            /** Excluded Return Pct */
+            excluded_return_pct?: number | null;
+        };
+        /** ProspectiveLedgerResponse */
+        ProspectiveLedgerResponse: {
+            /** Ledger Path */
+            ledger_path: string;
+            /** Protocol Version */
+            protocol_version: string;
+            /** Model Version */
+            model_version: string;
+            /** Chain Valid */
+            chain_valid: boolean;
+            /** Chain Errors */
+            chain_errors?: string[];
+            /** N Records */
+            n_records: number;
+            /** Records */
+            records?: components["schemas"]["ProspectiveDecisionRecord"][];
+            /** Evaluations */
+            evaluations?: components["schemas"]["ProspectiveEvaluationItem"][];
         };
         /** RangeSpec */
         RangeSpec: {
@@ -5755,6 +5920,71 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SectorRotationResponse"];
+                };
+            };
+            /** @description Unknown series or experiment */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Final test protocol conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid input or local workload limit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local calculation already running */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Local storage unavailable or busy */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    terminal_sector_prospective_api_v1_terminal_sectors_prospective_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProspectiveLedgerResponse"];
                 };
             };
             /** @description Unknown series or experiment */
