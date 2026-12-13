@@ -479,3 +479,7 @@ def evaluate_and_propose(
         )
         result = get_portfolio_signals(store, portfolio_id, period=period)
     return result
+
+
+# Register built-in UCITS aggressive multi-asset signal rules on module import.
+import portfolio_engine.live.ucits_rules as _ucits_rules  # noqa: E402, F401
