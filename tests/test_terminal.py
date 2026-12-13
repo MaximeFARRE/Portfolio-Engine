@@ -234,3 +234,15 @@ def test_wave4_api_monetary_debt_cycles():
         assert len(d["points"]) > 15
         if ind_id.startswith("custom_"):
             assert len(d["components"]) == 4
+
+
+def test_market_risk_falls_back_to_long_history_credit_when_hy_is_truncated():
+    from portfolio_engine.terminal.indicators import resolve_indicator
+
+    res = resolve_indicator("custom_market_risk")
+    assert res is not None
+    # VIX3M starts in 2009-09; with BAA10Y fallback (when HY OAS has < 1200 obs),
+    # custom_market_risk must span well over 10 years (> 3000 daily sessions), not start in 2024.
+    assert len(res.values) > 3000
+    assert res.values.index[0].year <= 2011
+    assert len(res.components) == 4

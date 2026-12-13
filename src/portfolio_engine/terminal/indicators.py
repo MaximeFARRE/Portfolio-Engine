@@ -230,19 +230,23 @@ def _build_market_risk(spec: IndicatorSpec) -> ResolvedIndicator | None:
     vix3m = _loaded("CBOE_VIX3M")
     stl = _loaded("FRED_PUBLIC_STLFSI4")
     hy = _loaded("FRED_PUBLIC_BAMLH0A0HYM2", "USD")
-    if not (vix and vix3m and stl and hy):
+    baa = _loaded("FRED_PUBLIC_BAA10Y", "USD")
+    # Prefer long-history credit (BAA10Y since 1986) if HY OAS is truncated (< 5Y) in local FDE.
+    credit = hy if (hy is not None and len(hy.values) >= 1200) else (baa or hy)
+    credit_label = "US High Yield OAS" if credit is hy else "Moody's BAA − US 10Y (long terme)"
+    if not (vix and vix3m and stl and credit):
         return None
 
     term_df = pd.concat({"vix": vix.values, "vix3m": vix3m.values}, axis=1, sort=True).dropna()
     term_ratio = (term_df["vix"] / term_df["vix3m"]).replace([float("inf"), float("-inf")], pd.NA).dropna()
-    hy_bps = hy.values * 100.0
+    credit_bps = credit.values * 100.0
 
     score, pct_map = calc.compute_composite_score(
         [
             ("vix", vix.values, 1.0),
             ("vix_term", term_ratio, 1.0),
             ("stlfsi", stl.values, 1.0),
-            ("hy_oas", hy_bps, 1.0),
+            ("hy_oas", credit_bps, 1.0),
         ],
         min_periods=120,
     )
@@ -284,18 +288,18 @@ def _build_market_risk(spec: IndicatorSpec) -> ResolvedIndicator | None:
             currency=None,
         ),
         IndicatorComponent(
-            id="us_hy_oas",
-            label="US High Yield OAS",
-            series_id=hy.series_id,
-            value=round(float(hy_bps.iloc[-1]), 1),
-            formatted=calc.format_value(float(hy_bps.iloc[-1]), "bps"),
+            id="us_hy_oas" if credit is hy else "us_baa10y_spread",
+            label=credit_label,
+            series_id=credit.series_id,
+            value=round(float(credit_bps.iloc[-1]), 1),
+            formatted=calc.format_value(float(credit_bps.iloc[-1]), "bps"),
             percentile=round(float(pct_map["hy_oas"].iloc[-1]), 1) if "hy_oas" in pct_map else None,
             weight=25.0,
-            date=hy.last_date,
+            date=credit.last_date,
             currency="USD",
         ),
     )
-    warnings = tuple(dict.fromkeys((*vix.health_warnings, *vix3m.health_warnings, *stl.health_warnings, *hy.health_warnings)))
+    warnings = tuple(dict.fromkeys((*vix.health_warnings, *vix3m.health_warnings, *stl.health_warnings, *credit.health_warnings)))
     return ResolvedIndicator(
         id=spec.id,
         name=spec.name,
@@ -312,7 +316,7 @@ def _build_market_risk(spec: IndicatorSpec) -> ResolvedIndicator | None:
         y_suffix="/100",
         frequency="J",
         provider="Portfolio Engine (FDE)",
-        source_series=(vix.series_id, vix3m.series_id, stl.series_id, hy.series_id),
+        source_series=(vix.series_id, vix3m.series_id, stl.series_id, credit.series_id),
         components=components,
         health_warnings=warnings,
     )
