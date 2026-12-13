@@ -246,3 +246,22 @@ def test_market_risk_falls_back_to_long_history_credit_when_hy_is_truncated():
     assert len(res.values) > 3000
     assert res.values.index[0].year <= 2011
     assert len(res.components) == 4
+
+
+def test_europe_sector_strength_uses_native_eur_parent(monkeypatch):
+    from types import SimpleNamespace
+    from portfolio_engine.terminal.views import sectors
+
+    dates = pd.bdate_range("2022-01-03", periods=320)
+
+    def load(sid, *, currency_hint):
+        assert currency_hint == "EUR"
+        values = pd.Series(100 + np.arange(len(dates)) ** 1.1, index=dates)
+        if sid == "MSCI_EUROPE_NET_EUR":
+            values = values * 2
+        return SimpleNamespace(values=values, last_date=str(dates[-1].date()))
+
+    monkeypatch.setattr(sectors, "load_series", load)
+    panels, _ = sectors.build_sectors_panels(regions=["EU"])
+    chart = next(p for p in panels if p.id == "sec_rel_chart")
+    assert chart.series[0].points[-1][1] == pytest.approx(100)

@@ -41,7 +41,7 @@ _SECTOR_KEYS: tuple[tuple[str, str], ...] = (
 _UNIVERSES: dict[str, tuple[str, str, str | None]] = {
     "WORLD": ("MSCI World", "USD", "MSCI_WORLD_NET_USD"),
     "US": ("MSCI USA", "USD", "MSCI_USA_NET_USD"),
-    "EU": ("MSCI Europe", "EUR", None),  # Europe sectors are EUR; avoid mixing with USD parent
+    "EU": ("MSCI Europe", "EUR", "MSCI_EUROPE_NET_EUR"),
 }
 
 
