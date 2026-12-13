@@ -1,7 +1,0 @@
-signal,eu_macro_ic_3m,eu_macro_t_nw,eu_macro_excl_ew_ann,eu_macro_perm_p,us_macro_on_eu_ic_3m,us_macro_on_eu_t_nw,us_macro_on_eu_excl_ew_ann,us_macro_on_eu_perm_p
-macro_fixed_3m,-0.0032,-0.1,0.41,0.0989,0.0122,0.39,0.21,0.2617
-macro_fixed_6m,0.0048,0.14,0.19,0.2887,0.0192,0.57,0.3,0.1718
-macro_dyn_3y_3m,-0.0118,-0.38,-0.34,0.8821,-0.0135,-0.44,-0.16,0.6873
-macro_dyn_5y_3m,0.0056,0.17,0.29,0.1888,0.0018,0.05,0.35,0.1459
-macro_pred_ridge_lvl,0.0377,1.1,0.92,0.008,0.0326,0.97,0.71,0.023
-macro_pred_ridge_full,0.0084,0.26,0.45,0.1029,-0.0253,-0.84,0.12,0.3656

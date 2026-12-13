@@ -1,7 +1,0 @@
-experiment,train_regions,target_region,blocks_pos,pct_blocks_pos,cagr_pct,ex_vs_base_pct,ex_vs_parent_pct,vol_pct,sharpe,max_dd_pct,ir_vs_base,selected_sequence
-Exp1_US_to_US,US,US,6/6,100.0,13.6,1.57,0.72,16.09,0.87,-34.0,0.48,2010-2012:C1_RmomIntl_Bot3 | 2013-2015:C1_RmomIntl_Bot3 | 2016-2018:C1_RmomIntl_Bot3 | 2019-2021:C3_M3_Bot3 | 2022-2024:C3_M3_Bot3 | 2025-2026:C3_M3_Bot3
-Exp2_EU_to_EU,EU,EU,5/6,83.3,9.02,0.27,0.93,15.95,0.62,-38.4,0.09,2010-2012:C1_RmomIntl_Bot3 | 2013-2015:C1_RmomIntl_Bot3 | 2016-2018:C1_RmomIntl_Bot3 | 2019-2021:C8_MacroHeavy_Dual | 2022-2024:C7_MacroHeavy_Cond | 2025-2026:C7_MacroHeavy_Cond
-Exp3_US_to_EU,US,EU,6/6,100.0,9.44,0.69,1.35,15.71,0.65,-35.9,0.24,2010-2012:C1_RmomIntl_Bot3 | 2013-2015:C1_RmomIntl_Bot3 | 2016-2018:C1_RmomIntl_Bot3 | 2019-2021:C3_M3_Bot3 | 2022-2024:C3_M3_Bot3 | 2025-2026:C3_M3_Bot3
-Exp4_EU_to_US,EU,US,5/6,83.3,13.07,1.04,0.19,16.21,0.84,-35.5,0.27,2010-2012:C1_RmomIntl_Bot3 | 2013-2015:C1_RmomIntl_Bot3 | 2016-2018:C1_RmomIntl_Bot3 | 2019-2021:C8_MacroHeavy_Dual | 2022-2024:C7_MacroHeavy_Cond | 2025-2026:C7_MacroHeavy_Cond
-Exp5_Common_to_US,US+EU,US,6/6,100.0,13.6,1.57,0.72,16.09,0.87,-34.0,0.48,2010-2012:C1_RmomIntl_Bot3 | 2013-2015:C1_RmomIntl_Bot3 | 2016-2018:C1_RmomIntl_Bot3 | 2019-2021:C3_M3_Bot3 | 2022-2024:C3_M3_Bot3 | 2025-2026:C3_M3_Bot3
-Exp5_Common_to_EU,US+EU,EU,6/6,100.0,9.44,0.69,1.35,15.71,0.65,-35.9,0.24,2010-2012:C1_RmomIntl_Bot3 | 2013-2015:C1_RmomIntl_Bot3 | 2016-2018:C1_RmomIntl_Bot3 | 2019-2021:C3_M3_Bot3 | 2022-2024:C3_M3_Bot3 | 2025-2026:C3_M3_Bot3

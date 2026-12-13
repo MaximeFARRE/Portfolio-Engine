@@ -41,23 +41,40 @@ from portfolio_engine.terminal.sector_rotation import (
 
 PROTOCOL_VERSION = "lot13_prospective_v1"
 GENESIS_HASH = "0" * 64
-REPO_ROOT = Path(__file__).resolve().parents[3]
-DEFAULT_LEDGER_PATH = REPO_ROOT / "docs" / "recherche" / "secteurs" / "lot13" / "prospective_decisions.jsonl"
+DEFAULT_LEDGER_PATH = Path.home() / ".portfolio_engine" / "sector_prospective.jsonl"
 
-PAPER_PORTFOLIO_SPECS: dict[SectorRotationRegion, dict[str, str]] = {
+PAPER_PORTFOLIO_SPECS: dict[SectorRotationRegion, dict[str, Any]] = {
     "US": {
-        "name": "Paper — Rotation Sectorielle GICS USA (M3 Dual)",
+        "name": "Rotation Sectorielle GICS USA (M3 Dual)",
         "lineup": "GICS Sector Rotation",
         "currency": "USD",
         "benchmark_id": "MSCI_USA_NET_USD",
         "signal_rule_id": "sector_rotation_us",
+        "indicator_ids": [
+            "us_baa10y_spread",
+            "us_10y",
+            "us_10y_2y",
+            "vix",
+            "ratio_copper_gold_daily",
+            "brent_usd",
+            "equity_cyclicals_defensives",
+        ],
     },
     "EU": {
-        "name": "Paper — Rotation Sectorielle GICS Europe (M3 Dual)",
+        "name": "Rotation Sectorielle GICS Europe (M3 Dual)",
         "lineup": "GICS Sector Rotation",
         "currency": "EUR",
         "benchmark_id": "MSCI_EUROPE_NET_EUR",
         "signal_rule_id": "sector_rotation_eu",
+        "indicator_ids": [
+            "us_baa10y_spread",
+            "bund_10y",
+            "ea_10y_2y",
+            "vstoxx",
+            "ratio_copper_gold_daily",
+            "brent_usd",
+            "eurusd",
+        ],
     },
 }
 
@@ -355,7 +372,7 @@ def sync_sector_paper_portfolios(
     propose_rebalance: bool = False,
 ) -> list[dict[str, Any]]:
     """Idempotently provision and refresh US & EU paper portfolios in `LiveStore`."""
-    from portfolio_engine.live.contracts import CreatePortfolioRequest, HoldingTarget
+    from portfolio_engine.live.contracts import CreatePortfolioRequest, HoldingTarget, UpdatePortfolioRequest
     from portfolio_engine.live.signals import evaluate_and_propose
     from portfolio_engine.live.valuation import refresh_portfolios
 
@@ -368,12 +385,18 @@ def sync_sector_paper_portfolios(
 
     for region in regions:
         spec = PAPER_PORTFOLIO_SPECS[region]
-        rule_id = spec["signal_rule_id"]
+        rule_id = str(spec["signal_rule_id"])
+        indicator_ids = list(spec["indicator_ids"])
         rot = compute_sector_rotation(region=region, method=method, base=base)
         s = rot.summary
 
         if rule_id in existing_by_rule:
             portfolio = existing_by_rule[rule_id]
+            if not (portfolio.get("indicator_ids") or []):
+                portfolio = store.update_portfolio(
+                    portfolio["id"],
+                    UpdatePortfolioRequest(indicator_ids=indicator_ids),
+                )
             action = "existing"
         else:
             held = [r for r in rot.rows if r.target_weight_pct > 0.0]
@@ -390,19 +413,20 @@ def sync_sector_paper_portfolios(
             ]
             portfolio = store.create_portfolio(
                 CreatePortfolioRequest(
-                    name=spec["name"],
+                    name=str(spec["name"]),
                     management_type="benchmarked",
-                    lineup=spec["lineup"],
-                    currency=spec["currency"],
+                    lineup=str(spec["lineup"]),
+                    currency=str(spec["currency"]),
                     inception_date=s.as_of_cutoff,
                     initial_nav=100.0,
                     management_fee_bps=0.0,
                     transaction_fee_bps=transaction_fee_bps,
-                    benchmark_id=spec["benchmark_id"],
+                    benchmark_id=str(spec["benchmark_id"]),
                     signal_rule_id=rule_id,
+                    indicator_ids=indicator_ids,
                     drift_threshold_bps=drift_threshold_bps,
                     notes=(
-                        f"Portefeuille papier prospectif Lot 13 ({PROTOCOL_VERSION} / {s.model_version}). "
+                        f"Stratégie live Rotation Sectorielle GICS ({s.model_version}, sans bornage w ≥ 0, ∑w = 1). "
                         f"Cutoff initial {s.as_of_cutoff}, empreinte {s.data_hash[:12]}."
                     ),
                     initial_holdings=holdings,

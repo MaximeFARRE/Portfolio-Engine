@@ -1,7 +1,0 @@
-region,signal,lag0_ic_3m,lag1_ic_3m,lag0_excl_ew_ann,lag1_excl_ew_ann
-US,intl_other_rmom_12_1m,0.0424,0.0454,0.61,0.51
-US,intl_confirm_rmom_12_1m,0.0508,0.0504,0.54,0.43
-US,intl_double_weak_rmom,0.0464,0.0446,0.32,0.38
-EU,intl_other_rmom_12_1m,0.0554,0.0594,0.48,0.64
-EU,intl_confirm_rmom_12_1m,0.0561,0.0597,0.63,0.72
-EU,intl_double_weak_rmom,0.0533,0.056,0.59,0.61
